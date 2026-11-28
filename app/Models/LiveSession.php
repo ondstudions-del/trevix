@@ -7,7 +7,7 @@ final class LiveSession extends Model
 {
     public const KINDS = ['audio', 'video', 'live'];
 
-    public const LIVE_MODES = ['camera', 'voice_chat'];
+    public const LIVE_MODES = ['camera', 'voice_chat', 'obs'];
 
     public const MAX_VOICE_SPEAKERS = 8;
 
@@ -15,6 +15,7 @@ final class LiveSession extends Model
     public const CALL_RING_TIMEOUT_SEC = 60;
 
     private const SESSION_COLS = 'id, room_name, kind, host_user_id, peer_user_id, status, title, description, hashtags, category, cover_url, live_mode,
+        obs_ingress_id, obs_rtmp_url, obs_stream_key, obs_overlay_token, is_adult,
         likes_count, viewers_peak, gifts_total_cents, unique_viewers, join_count, created_at, started_at, ended_at';
 
     public static function find(int $id): ?array
@@ -26,7 +27,7 @@ final class LiveSession extends Model
     }
 
     /**
-     * @param array{description?:?string, hashtags?:?string, category?:?string, cover_url?:?string, live_mode?:string} $meta
+     * @param array{description?:?string, hashtags?:?string, category?:?string, cover_url?:?string, live_mode?:string, is_adult?:int} $meta
      */
     public static function insert(
         string $roomName,
@@ -41,9 +42,10 @@ final class LiveSession extends Model
         if (!in_array($liveMode, self::LIVE_MODES, true)) {
             $liveMode = 'camera';
         }
+        $isAdult = !empty($meta['is_adult']) ? 1 : 0;
         self::execute(
-            'INSERT INTO live_sessions (room_name, kind, host_user_id, peer_user_id, status, title, description, hashtags, category, cover_url, live_mode)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO live_sessions (room_name, kind, host_user_id, peer_user_id, status, title, description, hashtags, category, cover_url, live_mode, is_adult)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $roomName,
                 $kind,
@@ -56,9 +58,51 @@ final class LiveSession extends Model
                 $meta['category'] ?? null,
                 $meta['cover_url'] ?? null,
                 $liveMode,
+                $isAdult,
             ]
         );
         return (int) self::db()->lastInsertId();
+    }
+
+    /** @return list<string> */
+    public static function allObsIngressIds(): array
+    {
+        $rows = self::fetchAll(
+            "SELECT DISTINCT obs_ingress_id FROM live_sessions WHERE obs_ingress_id IS NOT NULL AND obs_ingress_id <> ''"
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $id = trim((string) ($row['obs_ingress_id'] ?? ''));
+            if ($id !== '') {
+                $out[$id] = true;
+            }
+        }
+        return array_keys($out);
+    }
+
+    public static function setObsIngress(int $id, string $ingressId, string $rtmpUrl, string $streamKey): void
+    {
+        self::execute(
+            'UPDATE live_sessions SET obs_ingress_id = ?, obs_rtmp_url = ?, obs_stream_key = ? WHERE id = ?',
+            [$ingressId, $rtmpUrl, $streamKey, $id]
+        );
+    }
+
+    public static function setObsOverlayToken(int $id, string $token): void
+    {
+        self::execute('UPDATE live_sessions SET obs_overlay_token = ? WHERE id = ?', [$token, $id]);
+    }
+
+    public static function findByOverlayToken(string $token): ?array
+    {
+        $token = trim($token);
+        if ($token === '' || strlen($token) > 64) {
+            return null;
+        }
+        return self::fetchOne(
+            'SELECT ' . self::SESSION_COLS . ' FROM live_sessions WHERE obs_overlay_token = ? LIMIT 1',
+            [$token]
+        );
     }
 
     public static function updateStatus(int $id, string $status, ?string $startedAt, ?string $endedAt): void
@@ -130,7 +174,7 @@ final class LiveSession extends Model
         $limit = max(1, min(50, $limit));
         return self::fetchAll(
             'SELECT s.id, s.room_name, s.kind, s.host_user_id, s.peer_user_id, s.status, s.title,
-                    s.description, s.hashtags, s.category, s.cover_url, s.live_mode,
+                    s.description, s.hashtags, s.category, s.cover_url, s.live_mode, s.is_adult,
                     s.likes_count, s.viewers_peak, s.gifts_total_cents, s.unique_viewers, s.join_count,
                     s.created_at, s.started_at, s.ended_at,
                     u.username, u.display_name, u.avatar_path, u.is_verified,
@@ -270,6 +314,49 @@ final class LiveSession extends Model
         return (int) self::fetchValue(
             "SELECT COUNT(*) FROM live_session_speakers WHERE session_id = ? AND status = 'active'",
             [$sessionId]
+        );
+    }
+
+    public static function countSpeakerSlotsUsed(int $sessionId): int
+    {
+        return (int) self::fetchValue(
+            "SELECT COUNT(*) FROM live_session_speakers WHERE session_id = ? AND status IN ('invited', 'active')",
+            [$sessionId]
+        );
+    }
+
+    public static function touchAudience(int $sessionId, int $userId): void
+    {
+        self::execute(
+            'INSERT INTO live_session_audience (session_id, user_id) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE last_seen = CURRENT_TIMESTAMP',
+            [$sessionId, $userId]
+        );
+    }
+
+    public static function isInAudience(int $sessionId, int $userId): bool
+    {
+        return (bool) self::fetchValue(
+            'SELECT 1 FROM live_session_audience WHERE session_id = ? AND user_id = ? LIMIT 1',
+            [$sessionId, $userId]
+        );
+    }
+
+    /** @return list<array{user_id:int, username:string, display_name:string, avatar_path:?string, is_verified:int, speaker_status:?string}> */
+    public static function listAudience(int $sessionId, int $limit = 80): array
+    {
+        $limit = max(1, min(100, $limit));
+        return self::fetchAll(
+            "SELECT a.user_id, u.username, u.display_name, u.avatar_path, u.is_verified,
+                    sp.status AS speaker_status
+             FROM live_session_audience a
+             JOIN users u ON u.id = a.user_id AND u.status = 'active'
+             LEFT JOIN live_session_speakers sp
+                ON sp.session_id = a.session_id AND sp.user_id = a.user_id AND sp.status <> 'removed'
+             WHERE a.session_id = ? AND a.user_id <> (SELECT host_user_id FROM live_sessions WHERE id = ? LIMIT 1)
+             ORDER BY a.last_seen DESC
+             LIMIT $limit",
+            [$sessionId, $sessionId]
         );
     }
 

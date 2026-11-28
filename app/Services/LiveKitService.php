@@ -9,7 +9,9 @@ use Trevix\Api\Present;
 use Trevix\Core\ActionError;
 use Trevix\Models\Conversation;
 use Trevix\Models\Gift;
+use Trevix\Models\LiveObsStaging;
 use Trevix\Models\LiveSession;
+use Trevix\Models\Post;
 use Trevix\Models\User;
 
 final class LiveKitService
@@ -42,6 +44,7 @@ final class LiveKitService
             'title'      => $session['title'] !== null ? (string) $session['title'] : null,
             'cover_url'  => $session['cover_url'] !== null ? (string) $session['cover_url'] : null,
             'live_mode'  => (string) ($session['live_mode'] ?? 'camera'),
+            'is_adult'   => !empty($session['is_adult']),
             'likes'      => (int) ($session['likes_count'] ?? 0),
             'started_at' => $session['started_at'] !== null ? (string) $session['started_at'] : (string) $session['created_at'],
         ];
@@ -138,8 +141,117 @@ final class LiveKitService
         return self::present($fresh ?? $session, $user);
     }
 
+    /** Reserva RTMP para OBS antes de «Iniciar LIVE» (servidor + clave en la app). */
+    public static function prepareObsLive(array $host): array
+    {
+        self::requireConfigured();
+        if (!self::kindEnabled('live')) {
+            throw new ActionError('El live está desactivado.', 403);
+        }
+        if (!User::isStreamer($host)) {
+            throw new ActionError('Solo las cuentas Stream pueden emitir en vivo.', 403);
+        }
+        $uid = (int) $host['id'];
+        $staging = LiveObsStaging::forHost($uid);
+        if ($staging !== null && trim((string) ($staging['obs_rtmp_url'] ?? '')) !== '' && trim((string) ($staging['obs_stream_key'] ?? '')) !== '') {
+            return self::obsBundleFromRows($staging, null);
+        }
+        // Sala fija por host: antes se generaba room aleatorio y se acumulaban ingress en LiveKit (cuota «ingress minutes»).
+        $room = ($staging !== null && trim((string) ($staging['room_name'] ?? '')) !== '')
+            ? (string) $staging['room_name']
+            : ('trevix-live-obs-' . $uid);
+        try {
+            $ing = LiveKitIngress::ensureRtmpForRoom($room);
+        } catch (ActionError $e) {
+            if (self::isIngressQuotaError($e)) {
+                throw new ActionError(
+                    'Cuota de Ingress agotada en LiveKit. Espera 5–15 min sin crear otro RTMP, o amplía el plan Ingress en livekit.io.',
+                    503,
+                );
+            }
+            throw $e;
+        } catch (\Throwable) {
+            throw new ActionError(
+                'No se pudo preparar RTMP para OBS. Activa Ingress en LiveKit o inténtalo de nuevo.',
+                502,
+            );
+        }
+        LiveObsStaging::upsert($uid, $room, $ing['ingress_id'], $ing['rtmp_url'], $ing['stream_key']);
+        return self::obsBundleFromRows([
+            'obs_rtmp_url'   => $ing['rtmp_url'],
+            'obs_stream_key' => $ing['stream_key'],
+        ], null);
+    }
+
     /**
-     * @param array{title?:?string, description?:?string, hashtags?:?string, category?:?string, cover_url?:?string, live_mode?:string} $meta
+     * Polling público para Browser Source de OBS (comentarios + regalos del live activo).
+     *
+     * @return array{active:bool, after_msg:int, after_gift:int, messages:list, gifts:list}
+     */
+    public static function overlayFeed(string $token, int $afterMsg, int $afterGift, string $kind = 'all'): array
+    {
+        if (!in_array($kind, ['all', 'comments', 'gifts'], true)) {
+            $kind = 'all';
+        }
+        $session = LiveSession::findByOverlayToken($token);
+        if (
+            $session === null
+            || ($session['kind'] ?? '') !== 'live'
+            || ($session['status'] ?? '') !== 'active'
+            || trim((string) ($session['obs_overlay_token'] ?? '')) === ''
+        ) {
+            return [
+                'active'     => false,
+                'after_msg'  => $afterMsg,
+                'after_gift' => $afterGift,
+                'messages'   => [],
+                'gifts'      => [],
+            ];
+        }
+        $sessionId = (int) $session['id'];
+        $msgRows = $kind === 'gifts' ? [] : LiveSession::messages($sessionId, $afterMsg, 40);
+        $giftRows = $kind === 'comments' ? [] : Gift::recentForLiveSession($sessionId, $afterGift, 20);
+        $messages = [];
+        foreach ($msgRows as $row) {
+            $messages[] = [
+                'id'      => (int) $row['id'],
+                'body'    => (string) $row['body'],
+                'name'    => self::displayName($row),
+                'user_id' => (int) $row['user_id'],
+            ];
+        }
+        $gifts = [];
+        foreach ($giftRows as $row) {
+            $from = self::displayName($row);
+            $giftName = (string) $row['gift_name'];
+            $gifts[] = [
+                'id'          => (int) $row['id'],
+                'gift_name'   => $giftName,
+                'from'        => $from,
+                'line'        => self::giftOverlayLine($from, $giftName),
+                'media_url'   => Present::file((string) ($row['media'] ?? '')),
+                'price_cents' => (int) ($row['price_cents'] ?? 0),
+            ];
+        }
+        $maxMsg = $afterMsg;
+        foreach ($messages as $m) {
+            $maxMsg = max($maxMsg, (int) $m['id']);
+        }
+        $maxGift = $afterGift;
+        foreach ($gifts as $g) {
+            $maxGift = max($maxGift, (int) $g['id']);
+        }
+        return [
+            'active'     => true,
+            'after_msg'  => $maxMsg,
+            'after_gift' => $maxGift,
+            'messages'   => $messages,
+            'gifts'      => $gifts,
+        ];
+    }
+
+    /**
+     * @param array{title?:?string, description?:?string, hashtags?:?string, category?:?string, cover_url?:?string, live_mode?:string, is_adult?:bool} $meta
      * @return array<string, mixed>
      */
     public static function startLive(array $host, array $meta = []): array
@@ -153,24 +265,73 @@ final class LiveKitService
         }
         $liveMode = (string) ($meta['live_mode'] ?? 'camera');
         if (!in_array($liveMode, LiveSession::LIVE_MODES, true)) {
-            throw ActionError::field('live_mode', 'El modo debe ser camera o voice_chat.');
+            throw ActionError::field('live_mode', 'El modo debe ser camera, voice_chat u obs.');
         }
         $uid = (int) $host['id'];
+        $prev = LiveSession::activeLiveForUser($uid);
+        if ($prev !== null && !empty($prev['obs_ingress_id'])) {
+            LiveKitIngress::delete((string) $prev['obs_ingress_id']);
+        }
         LiveSession::endActiveLivesForHost($uid);
-        $room = self::roomName('live', $uid, null);
+        $staging = $liveMode === 'obs' ? LiveObsStaging::forHost($uid) : null;
+        if ($liveMode !== 'obs') {
+            self::discardObsStaging($uid);
+        }
+        $room = ($staging !== null && trim((string) ($staging['room_name'] ?? '')) !== '')
+            ? (string) $staging['room_name']
+            : self::roomName('live', $uid, null);
         $clean = self::cleanTitle($meta['title'] ?? null);
+        $isAdult = !empty($meta['is_adult']);
+        if ($isAdult && !Post::viewerIsAdult($uid)) {
+            throw ActionError::field('is_adult', 'Solo las cuentas mayores de edad pueden emitir lives con contenido para adultos.');
+        }
         $insertMeta = [
             'description' => self::cleanOptionalText($meta['description'] ?? null, 2000),
             'hashtags'    => self::cleanOptionalText($meta['hashtags'] ?? null, 255),
             'category'    => self::cleanOptionalText($meta['category'] ?? null, 64),
             'cover_url'   => self::cleanOptionalText($meta['cover_url'] ?? null, 512),
             'live_mode'   => $liveMode,
+            'is_adult'    => $isAdult ? 1 : 0,
         ];
         $id = LiveSession::insert($room, 'live', $uid, null, 'active', $clean, $insertMeta);
         LiveSession::updateStatus($id, 'active', gmdate('Y-m-d H:i:s'), null);
         $session = LiveSession::find($id);
         if ($session === null) {
             throw new RuntimeException('No se pudo iniciar el live.');
+        }
+        if ($liveMode === 'obs') {
+            $overlayToken = bin2hex(random_bytes(24));
+            try {
+                if (
+                    $staging !== null
+                    && trim((string) ($staging['obs_rtmp_url'] ?? '')) !== ''
+                    && trim((string) ($staging['obs_stream_key'] ?? '')) !== ''
+                    && (string) ($staging['room_name'] ?? '') === $room
+                ) {
+                    LiveSession::setObsIngress(
+                        $id,
+                        (string) ($staging['obs_ingress_id'] ?? ''),
+                        (string) $staging['obs_rtmp_url'],
+                        (string) $staging['obs_stream_key'],
+                    );
+                    LiveObsStaging::clear($uid);
+                } else {
+                    $ing = LiveKitIngress::createRtmp($room);
+                    LiveSession::setObsIngress($id, $ing['ingress_id'], $ing['rtmp_url'], $ing['stream_key']);
+                    self::discardObsStaging($uid);
+                }
+                LiveSession::setObsOverlayToken($id, $overlayToken);
+                $session = LiveSession::find($id) ?? $session;
+            } catch (ActionError $e) {
+                LiveSession::updateStatus($id, 'ended', null, gmdate('Y-m-d H:i:s'));
+                throw $e;
+            } catch (\Throwable) {
+                LiveSession::updateStatus($id, 'ended', null, gmdate('Y-m-d H:i:s'));
+                throw new ActionError(
+                    'No se pudo preparar la transmisión para OBS. Activa Ingress en LiveKit o inténtalo de nuevo.',
+                    502,
+                );
+            }
         }
         try {
             LiveKitNotify::liveStarted($host, $id, $clean);
@@ -191,6 +352,9 @@ final class LiveKitService
         $rows = LiveSession::activeLives((int) $viewer['id']);
         $out = [];
         foreach ($rows as $row) {
+            if (!empty($row['is_adult']) && !Post::viewerIsAdult((int) $viewer['id'])) {
+                continue;
+            }
             $item = self::present($row, $viewer);
             $item['is_following'] = !empty($row['is_following']);
             $out[] = $item;
@@ -206,16 +370,26 @@ final class LiveKitService
         if (in_array($session['status'], ['ended', 'declined', 'missed'], true)) {
             throw new ActionError('Esta sesión ya terminó.', 410);
         }
+        $uid = (int) $user['id'];
+        $isHost = (int) $session['host_user_id'] === $uid;
+        if ($session['kind'] === 'live' && !empty($session['is_adult']) && !$isHost && !Post::viewerIsAdult($uid)) {
+            throw new ActionError('Este live es solo para mayores de edad.', 403);
+        }
+        if ($session['kind'] === 'live' && $session['status'] === 'active') {
+            LiveSession::touchAudience($sessionId, $uid);
+        }
         $creds = LiveKitSettings::resolve();
         $identity = 'u' . (int) $user['id'];
         $name = (string) ($user['display_name'] ?: $user['username']);
-        $isHost = (int) $session['host_user_id'] === (int) $user['id'];
         $isLive = $session['kind'] === 'live';
 
+        $liveMode = (string) ($session['live_mode'] ?? 'camera');
         $canPublish = $isLive ? $isHost : true;
+        if ($isLive && $isHost && $liveMode === 'obs') {
+            $canPublish = false;
+        }
         if ($isLive && !$isHost) {
-            $mode = (string) ($session['live_mode'] ?? 'camera');
-            if ($mode === 'voice_chat' && LiveSession::speakerStatus($sessionId, (int) $user['id']) === 'active') {
+            if ($liveMode === 'voice_chat' && LiveSession::speakerStatus($sessionId, (int) $user['id']) === 'active') {
                 $canPublish = true;
             } else {
                 $canPublish = false;
@@ -238,11 +412,18 @@ final class LiveKitService
             6 * 3600,
         );
 
-        return [
+        $join = [
             'url'     => $creds['url'],
             'token'   => $jwt,
             'session' => self::present($session, $user),
         ];
+        if ($isLive && $isHost && $liveMode === 'obs') {
+            $obs = self::obsCredentials($session);
+            if ($obs !== null) {
+                $join['obs'] = $obs;
+            }
+        }
+        return $join;
     }
 
     /** @return array<string, mixed> */
@@ -270,6 +451,9 @@ final class LiveKitService
         }
         LiveSession::updateStatus($sessionId, 'ended', null, gmdate('Y-m-d H:i:s'));
         if ($session['kind'] === 'live' && $isHost) {
+            if (!empty($session['obs_ingress_id'])) {
+                LiveKitIngress::delete((string) $session['obs_ingress_id']);
+            }
             $gifts = Gift::totalCentsForLiveSession($sessionId);
             LiveSession::setGiftsTotal($sessionId, $gifts);
         }
@@ -283,6 +467,12 @@ final class LiveKitService
         $session = LiveSession::find($sessionId);
         if ($session === null) {
             throw new ActionError('Esta sesión no existe.', 404);
+        }
+        $uid = (int) $user['id'];
+        if ($session['kind'] === 'live' && !empty($session['is_adult']) && (int) $session['host_user_id'] !== $uid) {
+            if (!Post::viewerIsAdult($uid)) {
+                throw new ActionError('Este live es solo para mayores de edad.', 403);
+            }
         }
         if (in_array($session['kind'], ['audio', 'video'], true) && $session['status'] === 'ringing') {
             self::expireStaleRinging();
@@ -332,6 +522,31 @@ final class LiveKitService
         ];
     }
 
+    /**
+     * Anfitrión e invitados en micrófono (voice chat). Cualquier participante del live puede consultarlo.
+     *
+     * @return array{host: array, speakers: list<array{status: string, user: array}>}
+     */
+    public static function stageRoster(array $user, int $sessionId): array
+    {
+        self::requireConfigured();
+        $session = self::sessionForParticipant($user, $sessionId, true);
+        if ($session['kind'] !== 'live' || $session['status'] !== 'active') {
+            throw new ActionError('Este live ya no está disponible.', 404);
+        }
+        if (($session['live_mode'] ?? 'camera') !== 'voice_chat') {
+            throw new ActionError('Este live no es de chat de voz.', 400);
+        }
+        $hostRow = User::findActiveById((int) $session['host_user_id']);
+        if ($hostRow === null) {
+            throw new ActionError('Este live ya no está disponible.', 404);
+        }
+        return [
+            'host'     => Present::user($hostRow),
+            'speakers' => self::presentSpeakers($sessionId),
+        ];
+    }
+
     /** @return array<string, mixed> */
     public static function inviteSpeaker(array $host, int $sessionId, int $userId): array
     {
@@ -344,8 +559,39 @@ final class LiveKitService
         if ($target === null) {
             throw new ActionError('Esta cuenta no existe.', 404);
         }
+        if (!LiveSession::isInAudience($sessionId, $userId)) {
+            throw new ActionError('Solo puedes invitar a quien ya está viendo el live.', 400);
+        }
+        $cur = LiveSession::speakerStatus($sessionId, $userId);
+        if ($cur === 'active' || $cur === 'invited') {
+            throw new ActionError('Este usuario ya está invitado o hablando.', 409);
+        }
+        if (LiveSession::countSpeakerSlotsUsed($sessionId) >= LiveSession::MAX_VOICE_SPEAKERS) {
+            throw new ActionError('Ya hay el máximo de participantes en micrófono (8).', 409);
+        }
         LiveSession::inviteSpeaker($sessionId, $userId);
         return ['speakers' => self::presentSpeakers($sessionId)];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public static function listViewers(array $host, int $sessionId): array
+    {
+        self::requireConfigured();
+        self::requireActiveVoiceLive($host, $sessionId);
+        $rows = LiveSession::listAudience($sessionId);
+        return array_map(static function (array $r): array {
+            $status = $r['speaker_status'] !== null ? (string) $r['speaker_status'] : null;
+            return [
+                'speaker_status' => $status,
+                'user'           => Present::user([
+                    'id'           => (int) $r['user_id'],
+                    'username'     => $r['username'],
+                    'display_name' => $r['display_name'],
+                    'avatar_path'  => $r['avatar_path'],
+                    'is_verified'  => $r['is_verified'],
+                ]),
+            ];
+        }, $rows);
     }
 
     /** @return array<string, mixed> */
@@ -364,7 +610,7 @@ final class LiveKitService
             throw new ActionError('No tienes una invitación pendiente.', 403);
         }
         if (LiveSession::countActiveSpeakers($sessionId) >= LiveSession::MAX_VOICE_SPEAKERS) {
-            throw new ActionError('Ya hay el máximo de participantes en micrófono.', 409);
+            throw new ActionError('Ya hay el máximo de participantes en micrófono (8).', 409);
         }
         LiveSession::setSpeakerActive($sessionId, $uid);
         return ['speakers' => self::presentSpeakers($sessionId)];
@@ -449,11 +695,89 @@ final class LiveKitService
             $out['gifts_total_cents'] = (int) ($session['gifts_total_cents'] ?? 0);
             $out['unique_viewers']    = (int) ($session['unique_viewers'] ?? 0);
             $out['join_count']        = (int) ($session['join_count'] ?? 0);
+            $out['is_adult']          = !empty($session['is_adult']);
             if (($session['status'] ?? '') === 'ended') {
                 $out['duration_seconds'] = self::durationSeconds($session);
             }
+            if ((string) ($session['live_mode'] ?? '') === 'voice_chat') {
+                $st = LiveSession::speakerStatus((int) $session['id'], (int) $viewer['id']);
+                if ($st !== null) {
+                    $out['speaker_status'] = $st;
+                }
+            }
+            if ((string) ($session['live_mode'] ?? '') === 'obs' && (int) $session['host_user_id'] === (int) $viewer['id']) {
+                $obs = self::obsCredentials($session);
+                if ($obs !== null) {
+                    $out['obs'] = $obs;
+                }
+            }
         }
         return $out;
+    }
+
+    /** @return array{rtmp_url: string, stream_key: string, overlay_url?: string}|null */
+    private static function obsCredentials(array $session): ?array
+    {
+        $overlay = trim((string) ($session['obs_overlay_token'] ?? ''));
+        return self::obsBundleFromRows($session, $overlay !== '' ? $overlay : null);
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function obsBundleFromRows(array $row, ?string $overlayToken): ?array
+    {
+        $url = trim((string) ($row['obs_rtmp_url'] ?? ''));
+        $key = trim((string) ($row['obs_stream_key'] ?? ''));
+        if ($url === '' || $key === '') {
+            return null;
+        }
+        $out = ['rtmp_url' => $url, 'stream_key' => $key];
+        if ($overlayToken !== null && $overlayToken !== '') {
+            $out['overlay_comments_url'] = absolute_url('live-obs-comments.php', ['t' => $overlayToken]);
+            $out['overlay_gifts_url'] = absolute_url('live-obs-gifts.php', ['t' => $overlayToken]);
+        }
+        return $out;
+    }
+
+    private static function giftOverlayLine(string $from, string $giftName): string
+    {
+        $from = $from !== '' ? $from : 'Alguien';
+        $giftName = trim($giftName);
+        if ($giftName === '') {
+            $giftName = 'regalo';
+        }
+        return $from . ' te regaló 1 ' . $giftName;
+    }
+
+    private static function discardObsStaging(int $hostId): void
+    {
+        $staging = LiveObsStaging::forHost($hostId);
+        if ($staging !== null) {
+            if (!empty($staging['obs_ingress_id'])) {
+                LiveKitIngress::delete((string) $staging['obs_ingress_id']);
+            }
+            $room = trim((string) ($staging['room_name'] ?? ''));
+            if ($room !== '') {
+                LiveKitIngress::deleteForRoom($room);
+            }
+        }
+        LiveObsStaging::clear($hostId);
+    }
+
+    private static function isIngressQuotaError(ActionError $e): bool
+    {
+        $msg = strtolower($e->getMessage());
+        return str_contains($msg, 'ingress minutes') || str_contains($msg, 'ingress_minutes') || str_contains($msg, 'quota');
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function displayName(array $row): string
+    {
+        $name = trim((string) ($row['display_name'] ?? ''));
+        if ($name !== '') {
+            return $name;
+        }
+        $user = trim((string) ($row['username'] ?? ''));
+        return $user !== '' ? $user : 'TREVIX';
     }
 
     /** @return array<string, mixed> */
