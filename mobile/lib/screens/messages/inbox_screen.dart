@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
+import '../../core/chat_cache.dart';
+import '../../core/chat_presence.dart';
 import '../../core/inbox_cache.dart';
 import '../../core/network.dart';
 import '../../core/e2ee.dart';
@@ -17,6 +19,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/message_receipt.dart';
 import 'chat_screen.dart';
 import 'chat_style.dart';
 import 'e2ee_screens.dart';
@@ -163,6 +166,7 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   Future<void> _open(Conversation c) async {
+    unawaited(ChatCache.prefetchDisk(c.id));
     await push(context, ChatScreen(conversationId: c.id, user: c.user, conversation: c));
     _refresh(silent: true);
   }
@@ -653,6 +657,14 @@ class ConversationTile extends StatelessWidget {
     final textColor = unread ? Tx.text : Tx.muted;
     final accent = ChatPalette.of(c.theme).accent;
     final timeLabel = c.lastMessageAt != null ? timeAgo(c.lastMessageAt) : '';
+    final receipt = outgoingReceiptFor(
+      isGroup: c.isGroup,
+      lastMessageMine: c.lastMessageMine,
+      lastMessageId: c.lastMessageId,
+      partnerLastReadId: c.partnerLastReadId,
+      partnerLastDeliveredId: c.partnerLastDeliveredId,
+    );
+    final showReceipt = receipt != OutgoingReceipt.none && match == null && !c.typing;
     final cardBg = selected
         ? Tx.alpha(Tx.accent, .14)
         : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
@@ -681,7 +693,11 @@ class ConversationTile extends StatelessWidget {
                       )
                     : const SizedBox.shrink(),
               ),
-              ChatAvatar(conversation: c, size: 56, online: c.online && c.available && !c.isGroup),
+              ChatAvatar(
+                conversation: c,
+                size: 56,
+                online: ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -705,6 +721,10 @@ class ConversationTile extends StatelessWidget {
                     Text(tr('escribiendo…'), maxLines: 1, style: Tx.body(13.5, weight: FontWeight.w700, color: accent))
                   else
                     Row(children: [
+                      if (showReceipt) ...[
+                        MessageReceiptIcon(receipt: receipt, size: 13, color: textColor, muted: textColor.withAlpha(185)),
+                        const SizedBox(width: 4),
+                      ],
                       if (c.disappearSeconds > 0) ...[Icon(CupertinoIcons.timer, size: 12, color: textColor), const SizedBox(width: 4)],
                       Expanded(
                         child: Text(

@@ -168,12 +168,15 @@ class ViewOnceViewer extends StatefulWidget {
   State<ViewOnceViewer> createState() => _ViewOnceViewerState();
 }
 
-class _ViewOnceViewerState extends State<ViewOnceViewer> with SingleTickerProviderStateMixin {
+class _ViewOnceViewerState extends State<ViewOnceViewer> with TickerProviderStateMixin {
   Uint8List? _bytes;
   File? _temp;
   VideoPlayerController? _video;
   String? _error;
   AnimationController? _timer;
+  late final AnimationController _reveal = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+  late final Animation<double> _revealScale = Tween<double>(begin: 0.88, end: 1).animate(CurvedAnimation(parent: _reveal, curve: Curves.easeOutCubic));
+  late final Animation<double> _revealOpacity = Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: _reveal, curve: Curves.easeOut));
   bool _closing = false;
 
   int get _seconds => widget.message.viewOnce?.seconds ?? 0;
@@ -188,6 +191,7 @@ class _ViewOnceViewerState extends State<ViewOnceViewer> with SingleTickerProvid
 
   @override
   void dispose() {
+    _reveal.dispose();
     _timer?.dispose();
     _video?.removeListener(_onVideo);
     _video?.dispose();
@@ -210,6 +214,7 @@ class _ViewOnceViewerState extends State<ViewOnceViewer> with SingleTickerProvid
         await _openVideo(bytes);
       } else {
         setState(() => _bytes = bytes);
+        _reveal.forward(from: 0);
         _startTimer();
       }
     } on ApiException catch (e) {
@@ -233,6 +238,7 @@ class _ViewOnceViewerState extends State<ViewOnceViewer> with SingleTickerProvid
     }
     c.addListener(_onVideo);
     setState(() => _video = c);
+    _reveal.forward(from: 0);
     await c.play();
     _startTimer();
   }
@@ -296,20 +302,32 @@ class _ViewOnceViewerState extends State<ViewOnceViewer> with SingleTickerProvid
     final video = _video;
     if (bytes != null) {
       return LayoutBuilder(
-        builder: (context, box) => InteractiveViewer(
-          maxScale: 4,
-          child: SizedBox(
-            width: box.maxWidth,
-            height: box.maxHeight,
-            child: Center(child: Image.memory(bytes, fit: BoxFit.contain, width: box.maxWidth, height: box.maxHeight, gaplessPlayback: true)),
+        builder: (context, box) => FadeTransition(
+          opacity: _revealOpacity,
+          child: ScaleTransition(
+            scale: _revealScale,
+            child: InteractiveViewer(
+              maxScale: 4,
+              child: SizedBox(
+                width: box.maxWidth,
+                height: box.maxHeight,
+                child: Center(child: Image.memory(bytes, fit: BoxFit.contain, width: box.maxWidth, height: box.maxHeight, gaplessPlayback: true)),
+              ),
+            ),
           ),
         ),
       );
     }
     if (video != null) {
-      return GestureDetector(
-        onTap: () => video.value.isPlaying ? video.pause() : video.play(),
-        child: FittedVideo(controller: video),
+      return FadeTransition(
+        opacity: _revealOpacity,
+        child: ScaleTransition(
+          scale: _revealScale,
+          child: GestureDetector(
+            onTap: () => video.value.isPlaying ? video.pause() : video.play(),
+            child: FittedVideo(controller: video),
+          ),
+        ),
       );
     }
     if (_error != null) {

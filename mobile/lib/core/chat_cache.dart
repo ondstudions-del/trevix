@@ -16,6 +16,12 @@ class ChatCache {
 
   static ChatCacheEntry? peek(int conversationId) => _store[conversationId];
 
+  /// Precarga disco/memoria antes de abrir el chat (p. ej. al tocar la bandeja).
+  static Future<void> prefetchDisk(int conversationId) async {
+    if (peek(conversationId) != null) return;
+    await loadDisk(conversationId);
+  }
+
   static void save({
     required int conversationId,
     required Conversation conversation,

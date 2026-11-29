@@ -9,6 +9,18 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.1.9 (compilación de Android 137 · iOS misma rama `mobile/`)
+
+### App (iOS y Android)
+- **Chats**: apertura casi instantánea (precarga/caché + cabecera desde la bandeja); presencia «activo» más fiable (ventana 75 s + `last_seen_at`).
+- **Bandeja**: confirmación de lectura del último mensaje propio (enviado / entregado / leído).
+- **Visualización única**: animación de apertura al mostrar foto o video.
+- **Buscar en el chat**: coincidencias sin distinguir mayúsculas, hasta 80 resultados, filtro «Solo míos».
+
+### Servidor
+- Bandeja con `partner_last_read_id`, `partner_last_delivered_id`, `last_message_id` / `last_message_mine`.
+- Búsqueda de mensajes con `INSTR(LOWER(body))`; poll de mensajes incluye `last_seen_at`.
+
 ## Alpha 4.1.8 (compilación de Android 136 · iOS misma rama `mobile/`)
 
 ### App (iOS y Android — Flutter compartido)

@@ -29,6 +29,8 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
   Object? _error;
   bool _loading = false;
   int _request = 0;
+  int _resultCount = 0;
+  bool _mineOnly = false;
 
   @override
   void dispose() {
@@ -39,11 +41,12 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
 
   Future<void> _run(String q) async {
     final id = ++_request;
-    if (q.length < 2) {
+    if (q.isEmpty) {
       setState(() {
         _results = null;
         _error = null;
         _loading = false;
+        _resultCount = 0;
       });
       return;
     }
@@ -51,8 +54,10 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
     try {
       final res = await api.get('conversations/${widget.conversationId}/search', {'q': q});
       if (id == _request && mounted) {
+        final list = res.list.map(Message.fromJson).toList();
         setState(() {
-          _results = res.list.map(Message.fromJson).toList();
+          _results = list;
+          _resultCount = asInt(res.meta['count'], list.length);
           _error = null;
           _loading = false;
         });
@@ -82,35 +87,54 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
             textInputAction: TextInputAction.search,
             onChanged: (v) {
               _debounce?.cancel();
-              _debounce = Timer(const Duration(milliseconds: 350), () => _run(v.trim()));
+              _debounce = Timer(const Duration(milliseconds: 180), () => _run(v.trim()));
             },
             onSubmitted: (v) => _run(v.trim()),
             style: Tx.body(15),
             decoration: fieldDecoration(tr('Buscar mensajes'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
           ),
         ),
+        if (_results != null || _loading)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Row(children: [
+              PillChip(
+                label: tr('Solo míos'),
+                selected: _mineOnly,
+                onTap: () => setState(() => _mineOnly = !_mineOnly),
+              ),
+              const Spacer(),
+              if (!_loading && _results != null)
+                Text(plural(_resultCount, 'resultado', 'resultados'), style: Tx.body(12.5, color: Tx.subtle)),
+            ]),
+          ),
         Expanded(
           child: _error != null
               ? ErrorState(error: _error!, onRetry: () => _run(term))
               : _loading && results == null
                   ? const Loading()
                   : results == null
-                      ? EmptyState(icon: CupertinoIcons.search_circle, title: tr('Busca en esta conversación'), message: tr('Escribe al menos 2 letras.'))
-                      : results.isEmpty
-                          ? EmptyState(icon: CupertinoIcons.search, title: tr('Sin resultados'), message: tr('Ningún mensaje contiene ese texto.'))
-                          : ListView.separated(
-                              itemCount: results.length,
+                      ? EmptyState(icon: CupertinoIcons.search_circle, title: tr('Busca en esta conversación'), message: tr('Escribe una palabra o frase.'))
+                      : () {
+                          final filtered = _mineOnly ? results.where((m) => m.isMine).toList() : results;
+                          if (filtered.isEmpty) {
+                            return EmptyState(icon: CupertinoIcons.search, title: tr('Sin resultados'), message: tr('Ningún mensaje contiene ese texto.'));
+                          }
+                          return ListView.separated(
+                              itemCount: filtered.length,
                               separatorBuilder: (_, __) => Divider(height: 1, color: Tx.border, indent: 16),
                               itemBuilder: (_, i) {
-                                final m = results[i];
+                                final m = filtered[i];
+                                final body = m.body ?? '';
                                 return ListTile(
                                   onTap: () => Navigator.pop(context, m.id),
                                   title: Text(m.isMine ? tr('Tú') : widget.partnerName, style: Tx.body(13, weight: FontWeight.w600, color: Tx.muted)),
-                                  subtitle: _Highlighted(text: m.body ?? '', term: term),
+                                  subtitle: _Highlighted(text: body, term: term),
                                   trailing: Text(timeAgo(m.createdAt), style: Tx.body(12, color: Tx.subtle)),
                                 );
                               },
-                            ),
+                            );
+                        }(),
         ),
       ]),
     );

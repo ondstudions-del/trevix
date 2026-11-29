@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/chat_cache.dart';
+import '../../core/chat_presence.dart';
 import '../../core/chat_sender.dart';
 import '../../core/network.dart';
 import '../../core/device.dart';
@@ -121,6 +122,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   ChatPalette get _palette => ChatPalette.of(_conversation?.theme);
   int get _myId => context.read<AppState>().me?.user.id ?? 0;
 
+  bool _resolveOnline(Conversation? c) {
+    if (c == null) return false;
+    return ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt);
+  }
+
+  void _applyPartnerPresence(Conversation c, {bool? serverOnline, DateTime? lastSeenAt}) {
+    if (lastSeenAt != null) c.lastSeenAt = lastSeenAt;
+    final server = serverOnline ?? c.online;
+    c.online = server && _resolveOnline(c);
+    _online = c.online;
+  }
+
   /// El chat tiene mensajes cifrados y este teléfono aún no tiene la clave.
   bool get _locked => !e2ee.ready && ((_conversation?.e2ee ?? false) || _messages.any((m) => m.encrypted));
 
@@ -142,6 +155,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _expiry = Timer.periodic(const Duration(seconds: 10), (_) => _dropExpired());
     if (_id != null) {
       AndroidPush.activeChat(_id!);
+      final seed = widget.conversation;
+      if (seed != null) {
+        _conversation = seed;
+        _applyPartnerPresence(seed);
+        _loading = ChatCache.peek(_id!) == null;
+      }
+      unawaited(ChatCache.prefetchDisk(_id!));
       final cached = ChatCache.peek(_id!);
       if (cached != null) {
         _applyCache(cached);
@@ -216,7 +236,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _applyCache(ChatCacheEntry cached) {
     setState(() {
       _conversation = cached.conversation;
-      _online = cached.conversation.online;
+      _applyPartnerPresence(cached.conversation);
       _messages
         ..clear()
         ..addAll(cached.messages);
@@ -269,9 +289,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final uid = _myId;
       if (e2ee.status == null && uid > 0) {
-        try {
-          await e2ee.load(uid);
-        } catch (_) {}
+        unawaited(e2ee.load(uid).then((_) {}, onError: (_) {}));
       }
       final results = await Future.wait([
         api.get('conversations/$_id'),
@@ -283,7 +301,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final list = history.list.map(Message.fromJson).where((m) => !m.expired).toList();
       setState(() {
         _conversation = conv;
-        _online = conv.online;
+        _applyPartnerPresence(conv);
         if (!revalidate) {
           _messages
             ..clear()
@@ -453,7 +471,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           if (res.meta['read_states'] is List) c.readStates = asList(res.meta['read_states'], ReadState.fromJson);
         }
         _seenId = asInt(res.meta['seen_id'], _seenId);
-        _online = asBool(res.meta['online']);
+        if (c != null) {
+          _applyPartnerPresence(c, serverOnline: asBool(res.meta['online']), lastSeenAt: asDate(res.meta['last_seen_at']));
+        }
         final now = asStr(res.meta['now']);
         if (now.isNotEmpty) _since = now;
       });

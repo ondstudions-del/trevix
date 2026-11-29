@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import '../core/chat_presence.dart';
 import '../core/e2ee.dart' show E2eePayload;
 import '../core/i18n.dart';
 
@@ -1359,6 +1360,9 @@ class Conversation {
     this.previewE2ee,
     this.lastMessageAt,
     this.partnerLastReadId = 0,
+    this.partnerLastDeliveredId = 0,
+    this.lastMessageId = 0,
+    this.lastMessageMine = false,
     this.blockedReason,
     this.searchMatch,
     this.nickname,
@@ -1375,8 +1379,15 @@ class Conversation {
     this.readStates = const [],
   });
 
-  factory Conversation.fromJson(Json j) => Conversation(
-        type: asStrOrNull(j['type']) ?? 'direct',
+  factory Conversation.fromJson(Json j) {
+    final type = asStrOrNull(j['type']) ?? 'direct';
+    final available = j['available'] == null ? true : asBool(j['available']);
+    final isGroup = type == 'group';
+    final lastSeenAt = asDate(j['last_seen_at']);
+    final online = asBool(j['online']) &&
+        ChatPresence.looksOnline(isGroup: isGroup, available: available, lastSeenAt: lastSeenAt);
+    return Conversation(
+        type: type,
         theme: asStrOrNull(j['theme']) ?? 'trevix',
         e2ee: asBool(j['e2ee']),
         keyEpoch: asInt(j['key_epoch']),
@@ -1384,10 +1395,10 @@ class Conversation {
         readStates: asList(j['read_states'], ReadState.fromJson),
         id: asInt(j['id']),
         user: User.fromJson(asMap(j['user'])),
-        available: j['available'] == null ? true : asBool(j['available']),
+        available: available,
         blocked: asBool(j['blocked']),
-        online: asBool(j['online']),
-        lastSeenAt: asDate(j['last_seen_at']),
+        online: online,
+        lastSeenAt: lastSeenAt,
         unread: asInt(j['unread']),
         muted: asBool(j['muted']),
         pinnedChat: asBool(j['pinned_chat']),
@@ -1398,6 +1409,9 @@ class Conversation {
         previewE2ee: j['preview_e2ee'] is Map ? Map<String, dynamic>.from(asMap(j['preview_e2ee'])) : null,
         lastMessageAt: asDate(j['last_message_at']),
         partnerLastReadId: asInt(j['partner_last_read_id']),
+        partnerLastDeliveredId: asInt(j['partner_last_delivered_id']),
+        lastMessageId: asInt(j['last_message_id']),
+        lastMessageMine: asBool(j['last_message_mine']),
         blockedReason: asStrOrNull(j['blocked_reason']),
         searchMatch: asStrOrNull(j['search_match']),
         nickname: asStrOrNull(j['nickname']),
@@ -1407,6 +1421,7 @@ class Conversation {
         options: j['options'] is Map ? ChatOptions.fromJson(asMap(j['options'])) : null,
         blockedByMe: asBool(j['blocked_by_me']),
       );
+  }
 
   final int id;
   final User user;
@@ -1415,7 +1430,7 @@ class Conversation {
   bool online;
 
   /// Última actividad del otro (para la franja «activos» de las últimas 24 h).
-  final DateTime? lastSeenAt;
+  DateTime? lastSeenAt;
   int unread;
   bool muted;
 
@@ -1432,6 +1447,9 @@ class Conversation {
   final Map<String, dynamic>? previewE2ee;
   final DateTime? lastMessageAt;
   int partnerLastReadId;
+  final int partnerLastDeliveredId;
+  final int lastMessageId;
+  final bool lastMessageMine;
   final String? blockedReason;
 
   /// Texto del último mensaje que coincide con la búsqueda de chats.
