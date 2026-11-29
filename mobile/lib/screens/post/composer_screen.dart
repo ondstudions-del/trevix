@@ -847,6 +847,16 @@ class _ComposerScreenState extends State<ComposerScreen> {
     ];
   }
 
+  /// Reel/cámara apilan varias pantallas; un solo pop deja el editor de video visible un instante.
+  void _closeComposerForBackgroundPublish() {
+    if (!mounted) return;
+    if (widget.reel != null) {
+      navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      return;
+    }
+    Navigator.pop(context);
+  }
+
   /// Cierra el compositor, abre el Para ti y sube en segundo plano con porcentaje.
   void _publishInBackground({required String body, required PickedSong? song, required List<String>? poll}) {
     final fields = _uploadFields(body: body, song: song, poll: poll);
@@ -875,7 +885,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     postUploadProgress.value = files.isEmpty ? 0.15 : 0;
     toast(context, tr('Subiendo tu publicación…'));
     homeTabRequest.value = 0;
-    Navigator.pop(context);
+    _closeComposerForBackgroundPublish();
 
     () async {
       String message = tr('¡Publicado!');
