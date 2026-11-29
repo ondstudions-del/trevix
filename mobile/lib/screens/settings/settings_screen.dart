@@ -9,6 +9,7 @@ import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/account_switcher.dart';
@@ -192,6 +193,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       case SettingsCategory.info:
         return [
+          _ChildItem(CupertinoIcons.chat_bubble_2_fill, Tx.accent, tr('Chat con IX (soporte)'), () => openSupportChat(context)),
           _ChildItem(CupertinoIcons.doc_text, Tx.muted, tr('Términos y condiciones'), () => openInApp(context, AppConfig.web('legal.php?doc=terminos'))),
           _ChildItem(CupertinoIcons.hand_raised_fill, Tx.muted, tr('Política de privacidad'), () => openInApp(context, AppConfig.web('legal.php?doc=privacidad'))),
           _ChildItem(CupertinoIcons.info_circle, Tx.muted, tr('Política de cookies'), () => openInApp(context, AppConfig.web('legal.php?doc=cookies'))),

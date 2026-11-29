@@ -1,10 +1,32 @@
 import 'package:flutter/cupertino.dart';
 
 import '../screens/livekit/livekit_room_screen.dart';
+import '../screens/livekit/outgoing_call_screen.dart';
+import '../models/models.dart';
 import 'i18n.dart';
 import 'livekit_api.dart';
 import 'nav.dart';
 import 'theme.dart';
+
+/// Inicia una llamada de audio 1:1 (LiveKit). Usado desde chat y perfil.
+Future<void> startAudioCallToUser(BuildContext context, User peer) async {
+  final lk = LiveKitConfig.of(context);
+  if (lk == null || !lk.ready) {
+    toast(context, tr('Las llamadas no están disponibles todavía.'));
+    return;
+  }
+  if (!lk.audioCalls) {
+    toast(context, tr('Las llamadas de audio están desactivadas.'));
+    return;
+  }
+  try {
+    final bundle = await liveKitStartCallBundle(peer.id, 'audio');
+    if (!context.mounted) return;
+    await showOutgoingLiveKitCall(context, peer: peer, session: bundle.session, kind: 'audio');
+  } catch (e) {
+    if (context.mounted) toastError(context, e);
+  }
+}
 
 /// Advertencia antes de entrar a un live +18 (mayores de edad).
 Future<bool> confirmAdultLiveEntry(BuildContext context) async {

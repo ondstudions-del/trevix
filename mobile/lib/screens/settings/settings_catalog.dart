@@ -104,7 +104,7 @@ List<SettingsCategoryMeta> settingsCategories({required bool isStaff}) {
     SettingsCategoryMeta(
       id: SettingsCategory.info,
       title: tr('Información y soporte'),
-      subtitle: tr('Términos, privacidad y bienvenida'),
+      subtitle: tr('IX, términos y privacidad'),
       icon: CupertinoIcons.doc_text_fill,
       color: const Color(0xFF64748B),
     ),

@@ -189,6 +189,20 @@ class Tx {
         colors: [alpha(_b.core, .16), alpha(_b.secondary, .16)],
       );
 
+  /// Badge / CTA de LIVE (rojo → naranja; no usar el degradado de marca).
+  static const liveRed = Color(0xFFF43F5E);
+  static const liveOrange = Color(0xFFF97316);
+  static LinearGradient get live => const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [liveRed, liveOrange],
+      );
+  static LinearGradient get liveSoft => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [alpha(liveRed, .22), alpha(liveOrange, .14)],
+      );
+
   static const radiusSm = 10.0;
   static const radiusMd = 14.0;
   static const radiusLg = 20.0;

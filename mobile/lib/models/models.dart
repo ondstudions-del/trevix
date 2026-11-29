@@ -1850,6 +1850,7 @@ class Message {
     this.createdAt,
     this.kind = 'message',
     this.systemText,
+    this.systemCode,
     this.reply,
     this.forwarded = false,
     this.location,
@@ -1867,6 +1868,7 @@ class Message {
     this.gift,
     this.sharedPost,
     this.poll,
+    this.editedAt,
   });
 
   factory Message.fromJson(Json j) => Message(
@@ -1893,6 +1895,7 @@ class Message {
         createdAt: asDate(j['created_at']),
         kind: asStrOrNull(j['kind']) ?? 'message',
         systemText: asStrOrNull(j['system_text']),
+        systemCode: asStrOrNull(j['system_code']),
         reply: j['reply_to'] is Map ? MessageReply.fromJson(asMap(j['reply_to'])) : null,
         forwarded: asBool(j['forwarded']),
         location: MessageLocation.maybe(j['location']),
@@ -1902,6 +1905,7 @@ class Message {
         expiresAt: asDate(j['expires_at']),
         context: asStrOrNull(j['context']),
         noteText: asStrOrNull(j['note_text']),
+        editedAt: asDate(j['edited_at']),
       );
 
   final int id;
@@ -1923,6 +1927,7 @@ class Message {
   /// «system»: aviso dentro del chat (p. ej. mensajes temporales activados), con su texto en [systemText].
   final String kind;
   final String? systemText;
+  final String? systemCode;
   final MessageReply? reply;
   final bool forwarded;
   MessageLocation? location;
@@ -1959,6 +1964,9 @@ class Message {
 
   /// Encuesta del chat (pregunta + opciones con votos).
   ChatPoll? poll;
+  DateTime? editedAt;
+
+  bool get isEdited => editedAt != null;
 
   SharedPostRef? get sharedCard => sharedPost ?? payload?.sharedPost;
 
@@ -2018,6 +2026,8 @@ class Message {
 
   /// Copia los cambios que llegan del sondeo (reacciones, fijado o eliminado).
   void updateFrom(Message other) {
+    if ((other.body ?? '') != (body ?? '')) body = other.body;
+    if (other.editedAt != null) editedAt = other.editedAt;
     reactions = other.reactions;
     myReaction = other.myReaction;
     pinned = other.pinned;

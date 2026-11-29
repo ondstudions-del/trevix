@@ -55,7 +55,7 @@ class _InboxScreenState extends State<InboxScreen> {
   void initState() {
     super.initState();
     unawaited(_bootstrapInbox());
-    _poll = Timer.periodic(const Duration(seconds: 8), (_) => _refresh(silent: true));
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _refresh(silent: true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) offerE2ee(context);
     });
@@ -363,8 +363,13 @@ class _InboxScreenState extends State<InboxScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
                 child: Container(
-                  height: 40,
-                  decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(20)),
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: Tx.surface1,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: Tx.border.withAlpha(160)),
+                    boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 40 : 12), blurRadius: 12, offset: const Offset(0, 4))],
+                  ),
                   child: Row(children: [
                     const SizedBox(width: 12),
                     Icon(CupertinoIcons.search, color: Tx.subtle, size: 19),
@@ -399,18 +404,39 @@ class _InboxScreenState extends State<InboxScreen> {
             if (_term.isEmpty)
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 118,
+                  height: 124,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
                     children: [
+                      _ActiveItem(
+                        label: tr('Nuevo mensaje'),
+                        onTap: () async {
+                          await push(context, const NewMessageScreen());
+                          _refresh(silent: true);
+                        },
+                        avatar: Container(
+                          width: 58,
+                          height: 58,
+                          decoration: BoxDecoration(
+                            gradient: Tx.brand,
+                            shape: BoxShape.circle,
+                            boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .35), blurRadius: 10, offset: const Offset(0, 4))],
+                          ),
+                          child: const Icon(CupertinoIcons.square_pencil, color: Colors.white, size: 24),
+                        ),
+                      ),
                       _ActiveItem(
                         label: tr('Nuevo grupo'),
                         onTap: _newGroup,
                         avatar: Container(
                           width: 58,
                           height: 58,
-                          decoration: BoxDecoration(color: Tx.surface2, shape: BoxShape.circle),
+                          decoration: BoxDecoration(
+                            color: Tx.surface2,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Tx.border.withAlpha(140)),
+                          ),
                           child: Icon(CupertinoIcons.add, color: Tx.text, size: 26),
                         ),
                       ),
@@ -559,13 +585,13 @@ class _ActiveItem extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 74,
+        width: 82,
         child: Column(children: [
           avatar,
-          const SizedBox(height: 6),
-          Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(12, color: Tx.muted)),
+          const SizedBox(height: 7),
+          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.muted)),
           if (subtitle != null && subtitle!.isNotEmpty)
-            Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.muted.withAlpha(220))),
+            Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.subtle)),
         ]),
       ),
     );
@@ -589,10 +615,11 @@ class _FilterChip extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
-            color: selected ? Tx.alpha(Tx.accent, .18) : Tx.surface2,
+            color: selected ? Tx.alpha(Tx.accent, .16) : Tx.surface1,
             borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: selected ? Tx.alpha(Tx.accent, .45) : Tx.border.withAlpha(130)),
           ),
-          child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Tx.accent : Tx.text)),
+          child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Tx.accent : Tx.muted)),
         ),
       ),
     );
@@ -625,71 +652,99 @@ class ConversationTile extends StatelessWidget {
     final preview = c.blocked ? tr('No disponible') : (c.preview.isEmpty ? (c.isGroup ? tr('Grupo creado') : tr('Empieza la conversación')) : c.preview);
     final textColor = unread ? Tx.text : Tx.muted;
     final accent = ChatPalette.of(c.theme).accent;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        color: selected ? Tx.alpha(Tx.accent, .12) : Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(children: [
-          AnimatedSize(
-            duration: const Duration(milliseconds: 160),
-            child: selecting
-                ? Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Icon(
-                      selected ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
-                      color: selected ? Tx.accent : Tx.subtle,
-                      size: 24,
+    final timeLabel = c.lastMessageAt != null ? timeAgo(c.lastMessageAt) : '';
+    final cardBg = selected
+        ? Tx.alpha(Tx.accent, .14)
+        : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Material(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(children: [
+              AnimatedSize(
+                duration: const Duration(milliseconds: 160),
+                child: selecting
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: Icon(
+                          selected ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+                          color: selected ? Tx.accent : Tx.subtle,
+                          size: 24,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              ChatAvatar(conversation: c, size: 56, online: c.online && c.available && !c.isGroup),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Flexible(
+                      child: Text(c.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          ChatAvatar(conversation: c, size: 58, online: c.online && c.available && !c.isGroup),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                  child:
-                      Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: c.unread > 0 ? FontWeight.w700 : FontWeight.w500)),
-                ),
-                if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
-                if (c.e2ee) ...[const SizedBox(width: 5), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
-                if (c.favorite) ...[const SizedBox(width: 5), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
-              ]),
-              const SizedBox(height: 3),
-              if (match != null)
-                Row(children: [
-                  Icon(CupertinoIcons.search, size: 13, color: Tx.accent),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(match, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.text))),
-                ])
-              else if (c.typing)
-                Text(tr('escribiendo…'), maxLines: 1, style: Tx.body(14, weight: FontWeight.w600, color: accent))
-              else
-                Row(children: [
-                  if (c.disappearSeconds > 0) ...[Icon(CupertinoIcons.timer, size: 13, color: textColor), const SizedBox(width: 4)],
-                  Flexible(
-                    child: Text(preview,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: textColor, weight: unread ? FontWeight.w700 : FontWeight.w400)),
-                  ),
-                  if (c.lastMessageAt != null)
-                    Text(' · ${timeAgo(c.lastMessageAt)}', style: Tx.body(14, color: textColor, weight: unread ? FontWeight.w700 : FontWeight.w400)),
+                    if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                    if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
+                    if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
+                  ]),
+                  const SizedBox(height: 4),
+                  if (match != null)
+                    Row(children: [
+                      Icon(CupertinoIcons.search, size: 13, color: Tx.accent),
+                      const SizedBox(width: 4),
+                      Expanded(child: Text(match, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.text))),
+                    ])
+                  else if (c.typing)
+                    Text(tr('escribiendo…'), maxLines: 1, style: Tx.body(13.5, weight: FontWeight.w700, color: accent))
+                  else
+                    Row(children: [
+                      if (c.disappearSeconds > 0) ...[Icon(CupertinoIcons.timer, size: 12, color: textColor), const SizedBox(width: 4)],
+                      Expanded(
+                        child: Text(
+                          preview,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.body(13.5, color: textColor, weight: unread ? FontWeight.w600 : FontWeight.w400, height: 1.25),
+                        ),
+                      ),
+                    ]),
                 ]),
+              ),
+              const SizedBox(width: 8),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                if (timeLabel.isNotEmpty)
+                  Text(timeLabel, style: Tx.body(11.5, weight: unread ? FontWeight.w700 : FontWeight.w500, color: unread ? accent : Tx.subtle)),
+                if (c.pinnedChat) ...[
+                  const SizedBox(height: 6),
+                  Icon(CupertinoIcons.pin_fill, size: 14, color: Tx.subtle),
+                ],
+                if (c.muted) ...[
+                  const SizedBox(height: 6),
+                  Icon(CupertinoIcons.bell_slash_fill, size: 15, color: Tx.subtle),
+                ] else if (c.unread > 0) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(gradient: ChatPalette.of(c.theme).gradient, borderRadius: BorderRadius.circular(10)),
+                    child: Text(
+                      c.unread > 99 ? '99+' : '${c.unread}',
+                      textAlign: TextAlign.center,
+                      style: Tx.body(11, weight: FontWeight.w800, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ]),
             ]),
           ),
-          const SizedBox(width: 10),
-          Column(mainAxisSize: MainAxisSize.min, children: [
-            if (c.pinnedChat) Icon(CupertinoIcons.pin_fill, size: 15, color: Tx.subtle),
-            if (c.pinnedChat && (c.muted || c.unread > 0)) const SizedBox(height: 6),
-            if (c.muted)
-              Icon(CupertinoIcons.bell_slash_fill, size: 16, color: Tx.subtle)
-            else if (c.unread > 0)
-              Container(width: 12, height: 12, decoration: BoxDecoration(gradient: ChatPalette.of(c.theme).gradient, shape: BoxShape.circle)),
-          ]),
-        ]),
+        ),
       ),
     );
   }

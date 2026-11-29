@@ -1,7 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-
 import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
@@ -11,10 +10,11 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/settings_tiles.dart';
+import '../wallet/wallet_screen.dart';
 import 'account_status_screen.dart';
+import 'permissions_screen.dart';
 
-/// Verificado: requisitos (seguidores, promedio de «Me gusta», sin advertencias recientes), estado de la
-/// solicitud y formulario para pedirlo (me/verification). El servidor vuelve a comprobar todo al enviarla.
+/// Verificado: requisitos orgánicos o vía de pago anual (me/verification).
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
 
@@ -76,6 +76,24 @@ class _VerificationScreenState extends State<VerificationScreen> {
       setState(() => _errors = errors);
       return;
     }
+
+    final feeRequired = asBool(_data?['fee_required']);
+    final rules = asMap(_data?['rules']);
+    final fee = Money.fromJson(rules['apply_fee']);
+    final months = asInt(rules['paid_months'], 12);
+    if (feeRequired) {
+      final ok = await confirm(
+        context,
+        tr('Solicitar verificado'),
+        tr('No cumples todos los requisitos orgánicos: se cobrará {amount} de tu monedero por {months} meses de acceso. Las advertencias recientes siguen siendo obligatorias. El equipo revisará tu solicitud.', {
+          'amount': fee.formatted,
+          'months': '$months',
+        }),
+        action: tr('Enviar y pagar'),
+      );
+      if (!ok) return;
+    }
+
     setState(() {
       _sending = true;
       _errors = {};
@@ -87,7 +105,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
       setState(() => _data = res.map);
     } on ApiException catch (e) {
       if (!mounted) return;
-      if (e.fields.isNotEmpty && !e.fields.containsKey('form')) {
+      if (e.status == 402) {
+        if (await confirm(context, tr('Saldo insuficiente'), e.message, action: tr('Ir al monedero'))) {
+          if (mounted) push(context, const WalletScreen());
+        }
+      } else if (e.fields.isNotEmpty && !e.fields.containsKey('form')) {
         setState(() => _errors = e.fields);
       } else {
         toastError(context, e);
@@ -135,6 +157,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
     final request = asMapOrNull(data['request']);
     final canApply = asBool(data['can_apply']);
     final blocked = asStrOrNull(data['blocked_reason']);
+    final feeRequired = asBool(data['fee_required']);
+    final rules = asMap(data['rules']);
+    final fee = Money.fromJson(rules['apply_fee']);
     final pending = request != null && request['status'] == 'pending';
     final category = _categories.where((c) => c.key == _category).firstOrNull;
 
@@ -157,7 +182,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
               Text(
                 verified
                     ? tr('La insignia aparece junto a tu nombre en tu perfil, publicaciones y comentarios.')
-                    : tr('Muestra que tu cuenta es auténtica y relevante. El equipo de TREVIX revisa cada solicitud.'),
+                    : tr('Cumple los requisitos y envía tu solicitud, o usa la vía de pago si te falta alguno (las advertencias recientes no tienen excepción). El equipo revisa cada caso.'),
                 style: Tx.body(13.5, color: Tx.muted, height: 1.35),
               ),
             ]),
@@ -172,7 +197,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
               color: asBool(c['ok']) ? Tx.success : Tx.subtle,
               label: asStr(c['label']),
               subtitle: asStr(c['detail']),
-              onTap: c['key'] == 'warnings' && !asBool(c['ok']) ? () => push(context, const AccountStatusScreen()) : null,
+              onTap: switch (c['key']) {
+                'warnings' when !asBool(c['ok']) => () => push(context, const AccountStatusScreen()),
+                'invites' when !asBool(c['ok']) => () => push(context, const InviteContactsScreen()),
+                _ => null,
+              },
             ),
         ]),
       ],
@@ -232,7 +261,12 @@ class _VerificationScreenState extends State<VerificationScreen> {
           decoration: fieldDecoration(tr('¿Por qué deberíamos verificar tu cuenta? (opcional)'), label: tr('Cuéntanos'), error: _errors['note']),
         ),
         const SizedBox(height: 12),
-        GradientButton(label: tr('Enviar solicitud'), icon: CupertinoIcons.paperplane_fill, loading: _sending, onPressed: _sending ? null : _send),
+        GradientButton(
+          label: feeRequired ? tr('Enviar solicitud ({amount})', {'amount': fee.formatted}) : tr('Enviar solicitud'),
+          icon: CupertinoIcons.paperplane_fill,
+          loading: _sending,
+          onPressed: _sending ? null : _send,
+        ),
       ],
     ];
   }

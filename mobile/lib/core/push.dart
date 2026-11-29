@@ -75,6 +75,18 @@ class AndroidPush {
 
   static Future<void> openChannelSettings() => _call('openChannelSettings');
 
+  /// Android 14+: pantalla completa en llamadas entrantes (ajuste del sistema).
+  static Future<bool> canUseFullScreenIntent() async {
+    if (!supported) return true;
+    try {
+      return await _channel.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openFullScreenIntentSettings() => _call('openFullScreenIntentSettings');
+
   static Future<void> _call(String method, [Map<String, Object>? args]) async {
     if (!supported) return;
     try {

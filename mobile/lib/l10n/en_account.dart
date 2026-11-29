@@ -194,6 +194,8 @@ const enAccount = <String, String>{
   'Términos y condiciones': 'Terms and conditions',
   'Política de cookies': 'Cookie Policy',
   'Ver la bienvenida otra vez': 'View the welcome screens again',
+  'Chat con IX (soporte)': 'Chat with IX (support)',
+  'Dudas sobre la app, privacidad y normas': 'Questions about the app, privacy and rules',
   'Cambiar de cuenta': 'Switch account',
   '{n} cuentas': '{n} accounts',
   'Zona delicada': 'Danger zone',

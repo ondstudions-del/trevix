@@ -27,6 +27,14 @@ class TrevixMessagingService : FirebaseMessagingService() {
             } catch (_: Exception) {
             }
             "show" -> Push.showBroadcast(this, data["key"].orEmpty(), data["title"].orEmpty(), data["body"].orEmpty(), data["link"].orEmpty())
+            "livekit_call_end" -> try {
+                val sessionId = data["session_id"].orEmpty()
+                if (sessionId.isNotEmpty()) {
+                    CallRing.stop()
+                    Push.cancelIncomingCall(this, sessionId)
+                }
+            } catch (_: Exception) {
+            }
             "livekit_call" -> try {
                 val sessionId = data["session_id"].orEmpty()
                 Push.showIncomingCall(

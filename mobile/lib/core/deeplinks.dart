@@ -94,7 +94,9 @@ class DeepLinks with WidgetsBindingObserver {
     final id = int.tryParse(q['id'] ?? '') ?? 0;
     switch (page(uri)) {
       case 'post.php' when id > 0:
-        openPost(context, id);
+        openPostOrReel(context, id);
+      case 'playlist.php' when id > 0:
+        openPlaylistById(context, id);
       case 'profile.php' when (q['photo'] ?? '').isNotEmpty:
         _openOwnPhoto(context, q['photo']!);
       case 'profile.php' || 'artist.php' when (q['u'] ?? '').isNotEmpty:

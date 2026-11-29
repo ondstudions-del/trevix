@@ -62,8 +62,13 @@ class ChatWallpaper extends StatelessWidget {
 
   static bool usesLightForeground(String name) {
     final key = resolve(name);
-    return key != 'default' && !_lightWallpapers.contains(key);
+    if (key == 'default') return Tx.isDark;
+    return !_lightWallpapers.contains(key);
   }
+
+  static List<Color> _defaultGradient() => Tx.isDark
+      ? const [Color(0xFF0A0910), Color(0xFF15132A), Color(0xFF251B5E), Color(0xFF3B2D8A)]
+      : const [Color(0xFFFDFCFF), Color(0xFFF3F0FF), Color(0xFFE8E2FF), Color(0xFFD9CFF9)];
 
   static Widget _imageFill(String asset, {bool compact = false}) {
     return Image.asset(
@@ -86,15 +91,23 @@ class ChatWallpaper extends StatelessWidget {
       height: size * 1.4,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
-        color: asset == null && colors == null ? Tx.bg : null,
-        gradient: asset == null && colors != null
-            ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)
-            : null,
+        color: asset == null && colors == null && key != 'default' ? Tx.bg : null,
+        gradient: key == 'default'
+            ? LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: _defaultGradient())
+            : (asset == null && colors != null
+                ? LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)
+                : null),
         border: Border.all(color: selected ? Tx.accent : Tx.border, width: selected ? 3 : 1),
         boxShadow: selected ? [BoxShadow(color: Tx.alpha(Tx.accent, .25), blurRadius: 10, offset: const Offset(0, 3))] : null,
       ),
       child: key == 'default'
-          ? Icon(CupertinoIcons.nosign, color: Tx.subtle, size: 20)
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(fit: StackFit.expand, children: [
+                DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: _defaultGradient()))),
+                CustomPaint(painter: _FancyPatternPainter(_ChatPattern.stars, spacing: 18, compact: true)),
+              ]),
+            )
           : ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: Stack(fit: StackFit.expand, children: [
@@ -118,9 +131,23 @@ class ChatWallpaper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = resolve(name);
+    if (key == 'default') {
+      final veil = Tx.isDark ? .2 : .1;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: _defaultGradient()),
+        ),
+        child: Stack(fit: StackFit.expand, children: [
+          ColoredBox(color: Tx.alpha(Tx.isDark ? Colors.black : Colors.white, veil)),
+          IgnorePointer(child: CustomPaint(painter: _FancyPatternPainter(_ChatPattern.stars, spacing: Tx.isDark ? 54 : 68))),
+          child,
+        ]),
+      );
+    }
+
     final asset = _assets[key];
     final colors = _gradients[key];
-    if (key == 'default' || (asset == null && colors == null)) return child;
+    if (asset == null && colors == null) return child;
 
     final kind = _pattern[key];
     final light = _lightWallpapers.contains(key);

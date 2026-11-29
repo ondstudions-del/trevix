@@ -147,7 +147,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
     final link = c.webUrl.isNotEmpty ? c.webUrl : '';
     actionSheet(context, [
       if (link.isNotEmpty)
-        SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(context, url: link, title: tr('Únete a «{name}» en TREVIX', {'name': c.name}))),
+        SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(
+              context,
+              url: link,
+              title: tr('Únete a «{name}» en TREVIX', {'name': c.name}),
+              extra: [shareToChatAction(context, url: link, title: c.name)],
+            )),
       if (link.isNotEmpty)
         SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
           Clipboard.setData(ClipboardData(text: link));

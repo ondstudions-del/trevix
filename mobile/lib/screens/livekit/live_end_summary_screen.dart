@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import '../../core/i18n.dart';
 import '../../core/livekit_api.dart';
 import '../../core/theme.dart';
+import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 /// Resumen al finalizar un LIVE (estilo TikTok).
 class LiveEndSummaryScreen extends StatelessWidget {
   const LiveEndSummaryScreen({super.key, required this.session});
@@ -21,7 +23,7 @@ class LiveEndSummaryScreen extends StatelessWidget {
     final giftLabel = gifts > 0 ? gifts.toStringAsFixed(2) : '0';
 
     return Scaffold(
-      backgroundColor: const Color(0xFF060608),
+      backgroundColor: Tx.bg,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -30,23 +32,23 @@ class LiveEndSummaryScreen extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: IconButton(
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(CupertinoIcons.xmark, color: Colors.white),
+                icon: Icon(CupertinoIcons.xmark, color: Tx.text),
               ),
             ),
             if (durLabel != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 6),
-                child: Text(durLabel, style: Tx.body(13, color: Colors.white54)),
+                child: Text(durLabel, style: Tx.body(13, color: Tx.muted)),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 6),
-              child: Text(tr('¡Felicitaciones!'), style: Tx.display(28, color: Colors.white)),
+              child: GradientText(tr('¡Felicitaciones!'), style: Tx.display(28)),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Text(
                 tr('Lo estás haciendo muy bien. ¡Sigue así!'),
-                style: Tx.body(15, color: Colors.white70, height: 1.35),
+                style: Tx.body(15, color: Tx.muted, height: 1.35),
               ),
             ),
             const SizedBox(height: 22),
@@ -93,16 +95,7 @@ class LiveEndSummaryScreen extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context),
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                child: Text(tr('Listo'), style: Tx.body(16, weight: FontWeight.w800)),
-              ),
+              child: GradientButton(label: tr('Listo'), height: 54, onPressed: () => Navigator.pop(context)),
             ),
           ],
         ),
@@ -121,9 +114,9 @@ class _StatsCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1C1C22),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withAlpha(20)),
+        gradient: Tx.brandSoft,
+        borderRadius: BorderRadius.circular(Tx.radiusLg),
+        border: Border.all(color: Tx.borderStrong),
       ),
       child: Row(children: [for (final c in children) Expanded(child: c)]),
     );
@@ -140,9 +133,9 @@ class _StatCell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(value, style: Tx.display(22, color: Colors.white)),
+        Text(value, style: Tx.display(22)),
         const SizedBox(height: 4),
-        Text(label, textAlign: TextAlign.center, style: Tx.body(12, color: Colors.white54), maxLines: 2),
+        Text(label, textAlign: TextAlign.center, style: Tx.body(12, color: Tx.muted), maxLines: 2),
       ],
     );
   }
@@ -162,8 +155,9 @@ class _InfoCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFF14141A),
-        borderRadius: BorderRadius.circular(14),
+        color: Tx.surface2,
+        borderRadius: BorderRadius.circular(Tx.radiusMd),
+        border: Border.all(color: Tx.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -171,7 +165,7 @@ class _InfoCard extends StatelessWidget {
           Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(color: iconColor.withAlpha(40), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: iconColor.withAlpha(48), borderRadius: BorderRadius.circular(Tx.radiusSm)),
             child: Icon(icon, color: iconColor, size: 22),
           ),
           const SizedBox(width: 12),
@@ -179,13 +173,13 @@ class _InfoCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: Tx.body(15, weight: FontWeight.w800, color: Colors.white)),
+                Text(title, style: Tx.body(15, weight: FontWeight.w800)),
                 const SizedBox(height: 6),
-                Text(body, style: Tx.body(13.5, color: Colors.white60, height: 1.35)),
+                Text(body, style: Tx.body(13.5, color: Tx.muted, height: 1.35)),
               ],
             ),
           ),
-          const Icon(CupertinoIcons.chevron_forward, color: Colors.white24, size: 18),
+          Icon(CupertinoIcons.chevron_forward, color: Tx.subtle, size: 18),
         ],
       ),
     );

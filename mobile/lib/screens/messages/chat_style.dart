@@ -39,6 +39,28 @@ class ChatPalette {
     final k = key == null ? 'trevix' : (_legacy[key] ?? key);
     return _all[k] ?? _all['trevix']!;
   }
+
+  static const _bubbleInk = Color(0xFF111B21);
+
+  /// Burbujas enviadas: tinte del estilo del chat (iOS: pastel en claro, profundo en oscuro).
+  static Color outgoingBubble(ChatPalette palette) {
+    if (Tx.isDark) {
+      return Color.lerp(palette.end, const Color(0xFF005C4B), 0.58)!;
+    }
+    final brand = Color.lerp(palette.start, palette.end, 0.45)!;
+    return Color.lerp(const Color(0xFFFFFFFF), brand, 0.4)!;
+  }
+
+  static bool lightBubble(Color bg) => bg.computeLuminance() > 0.58;
+
+  static Color outgoingForeground(ChatPalette palette) =>
+      lightBubble(outgoingBubble(palette)) ? _bubbleInk : Colors.white;
+
+  static Color incomingForeground() => Tx.isDark ? Colors.white : _bubbleInk;
+
+  /// Recibidos: blanco opaco en claro; en oscuro gris azulado tipo iOS.
+  static Color incomingBubble({required bool onWallpaper}) =>
+      Tx.isDark ? const Color(0xFF1F2C33) : const Color(0xFFFFFFFF);
 }
 
 /// Foto del chat: la de la persona o la del grupo (con un icono de grupo si no tiene foto).

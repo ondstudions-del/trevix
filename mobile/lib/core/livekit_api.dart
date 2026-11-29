@@ -5,7 +5,7 @@ import '../models/models.dart';
 import 'api.dart';
 import 'session.dart';
 
-/// Configuración pública de LiveKit (`app/config → features.livekit`).
+/// Config realtime de **Trevix Stream** (`app/config → features.trevix_stream`, fallback livekit).
 class LiveKitConfig {
   LiveKitConfig({required this.url, required this.audioCalls, required this.videoCalls, required this.live});
 
@@ -17,18 +17,68 @@ class LiveKitConfig {
   bool get ready => url.isNotEmpty;
 
   static LiveKitConfig? fromAppConfig(Json config) {
-    final raw = asMap(asMap(config['features'])['livekit']);
-    final url = asStr(raw['url']);
+    final stream = asMap(asMap(config['features'])['trevix_stream']);
+    final modes = asMap(stream['modes']);
+    final streamUrl = asStr(stream['realtime_url']);
+    final legacy = asMap(asMap(config['features'])['livekit']);
+    final url = streamUrl.isNotEmpty ? streamUrl : asStr(legacy['url']);
     if (url.isEmpty) return null;
     return LiveKitConfig(
       url: url,
-      audioCalls: raw.containsKey('audio_calls') ? asBool(raw['audio_calls']) : true,
-      videoCalls: raw.containsKey('video_calls') ? asBool(raw['video_calls']) : false,
-      live: raw.containsKey('live') ? asBool(raw['live']) : true,
+      audioCalls: modes.containsKey('audio_call')
+          ? asBool(modes['audio_call'])
+          : legacy.containsKey('audio_calls')
+              ? asBool(legacy['audio_calls'])
+              : true,
+      videoCalls: modes.containsKey('video_call')
+          ? asBool(modes['video_call'])
+          : legacy.containsKey('video_calls')
+              ? asBool(legacy['video_calls'])
+              : false,
+      live: modes.containsKey('camera')
+          ? asBool(modes['camera'])
+          : legacy.containsKey('live')
+              ? asBool(legacy['live'])
+              : true,
     );
   }
 
   static LiveKitConfig? of(BuildContext context) => fromAppConfig(context.read<AppState>().config);
+}
+
+/// Alias de producto (misma config).
+typedef StreamConfig = LiveKitConfig;
+
+const _streamApiPrefix = 'trevix-stream';
+const _legacyApiPrefix = 'livekit';
+
+/// Mientras `trevix-stream/*` no esté en el servidor, vuelve a `livekit/*`.
+String _legacyStreamRel(String rel) {
+  if (rel == 'studio/obs/prepare') return 'live/obs/prepare';
+  if (rel == 'live/start') return 'live';
+  return rel;
+}
+
+Future<ApiResponse> _streamPost(String rel, [Map<String, dynamic> body = const {}]) async {
+  try {
+    return await api.post('$_streamApiPrefix/$rel', body);
+  } on ApiException catch (e) {
+    if (e.status == 404) {
+      return await api.post('$_legacyApiPrefix/${_legacyStreamRel(rel)}', body);
+    }
+    rethrow;
+  }
+}
+
+Future<ApiResponse> _streamGet(String rel, [Map<String, String> query = const {}]) async {
+  try {
+    return await api.get('$_streamApiPrefix/$rel', query);
+  } on ApiException catch (e) {
+    if (e.status == 404) {
+      return await api.get('$_legacyApiPrefix/${_legacyStreamRel(rel)}', query);
+    }
+    rethrow;
+  }
 }
 
 class LiveKitSession {
@@ -182,6 +232,32 @@ class LiveObsCredentials {
   bool get hasOverlayGifts => (overlayGiftsUrl ?? '').trim().isNotEmpty;
 }
 
+class StreamAgoraPlayback {
+  const StreamAgoraPlayback({
+    required this.appId,
+    required this.channel,
+    required this.token,
+    required this.uid,
+    this.hostUid = 0,
+  });
+
+  final String appId;
+  final String channel;
+  final String token;
+  final int uid;
+  final int hostUid;
+
+  bool get valid => appId.isNotEmpty && channel.isNotEmpty && token.isNotEmpty;
+
+  factory StreamAgoraPlayback.fromJson(Json j) => StreamAgoraPlayback(
+        appId: asStr(j['app_id']),
+        channel: asStr(j['channel']),
+        token: asStr(j['token']),
+        uid: asInt(j['uid']),
+        hostUid: asInt(j['host_uid']),
+      );
+}
+
 class LiveKitJoin {
   LiveKitJoin({
     required this.url,
@@ -191,11 +267,13 @@ class LiveKitJoin {
     this.obsStreamKey,
     this.obsOverlayCommentsUrl,
     this.obsOverlayGiftsUrl,
+    this.playback,
   });
 
   final String url;
   final String token;
   final LiveKitSession session;
+  final StreamAgoraPlayback? playback;
   final String? obsRtmpUrl;
   final String? obsStreamKey;
   final String? obsOverlayCommentsUrl;
@@ -206,10 +284,12 @@ class LiveKitJoin {
   factory LiveKitJoin.fromJson(Json j) {
     final obs = asMap(j['obs']);
     final legacy = asStrOrNull(obs['overlay_url']);
+    final playbackMap = asMap(j['playback']);
     return LiveKitJoin(
       url: asStr(j['url']),
       token: asStr(j['token']),
       session: LiveKitSession.fromJson(asMap(j['session'])),
+      playback: playbackMap.isEmpty ? null : StreamAgoraPlayback.fromJson(playbackMap),
       obsRtmpUrl: asStrOrNull(obs['rtmp_url']),
       obsStreamKey: asStrOrNull(obs['stream_key']),
       obsOverlayCommentsUrl: asStrOrNull(obs['overlay_comments_url']) ?? legacy,
@@ -219,7 +299,7 @@ class LiveKitJoin {
 }
 
 Future<LiveObsCredentials> liveKitPrepareObs() async {
-  final res = await api.post('livekit/live/obs/prepare', {});
+  final res = await _streamPost('studio/obs/prepare', {});
   return LiveObsCredentials.fromJson(res.map);
 }
 
@@ -242,29 +322,29 @@ class LiveKitChatMessage {
 }
 
 Future<void> liveKitDecline(int sessionId) async {
-  await api.post('livekit/calls/$sessionId/decline', {});
+  await _streamPost('calls/$sessionId/decline', {});
 }
 
 Future<LiveKitJoin> liveKitAcceptCall(int sessionId) async {
-  final res = await api.post('livekit/calls/$sessionId/accept', {});
+  final res = await _streamPost('calls/$sessionId/accept', {});
   final joinRaw = asMap(res.map['join']);
   if (joinRaw.isNotEmpty) return LiveKitJoin.fromJson(joinRaw);
   return liveKitJoinToken(sessionId);
 }
 
 Future<({LiveKitSession session, LiveKitJoin join})> liveKitStartCallBundle(int userId, String kind) async {
-  final res = await api.post('livekit/calls', {'user_id': userId, 'kind': kind});
+  final res = await _streamPost('calls', {'user_id': userId, 'kind': kind});
   final join = LiveKitJoin.fromJson(asMap(res.map['join']));
   return (session: LiveKitSession.fromJson(res.map), join: join);
 }
 
 Future<LiveKitSession> liveKitStartCall(int userId, String kind) async {
-  final res = await api.post('livekit/calls', {'user_id': userId, 'kind': kind});
+  final res = await _streamPost('calls', {'user_id': userId, 'kind': kind});
   return LiveKitSession.fromJson(res.map);
 }
 
 Future<LiveKitJoin> liveKitJoinToken(int sessionId) async {
-  final res = await api.post('livekit/sessions/$sessionId/token', {});
+  final res = await _streamPost('sessions/$sessionId/token', {});
   return LiveKitJoin.fromJson(res.map);
 }
 
@@ -298,7 +378,7 @@ Future<LiveKitJoin> liveKitStartLiveJoin({
     if (category != null && category.trim().isNotEmpty) 'category': category.trim(),
     if (coverUrl != null && coverUrl.trim().isNotEmpty) 'cover_url': coverUrl.trim(),
   };
-  final res = await api.post('livekit/live', body);
+  final res = await _streamPost('live/start', body);
   final joinRaw = asMap(res.map['join']);
   if (joinRaw.isNotEmpty) return LiveKitJoin.fromJson(joinRaw);
   final session = LiveKitSession.fromJson(res.map);
@@ -306,27 +386,34 @@ Future<LiveKitJoin> liveKitStartLiveJoin({
 }
 
 Future<List<LiveKitSession>> liveKitListLives() async {
-  final res = await api.get('livekit/lives');
+  final res = await _streamGet('lives');
+  final raw = res.map['lives'];
+  if (raw is List) {
+    return raw
+        .whereType<Map>()
+        .map((e) => LiveKitSession.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
   return res.list.map(LiveKitSession.fromJson).toList();
 }
 
 Future<LiveKitSession> liveKitShow(int sessionId) async {
-  final res = await api.get('livekit/sessions/$sessionId');
+  final res = await _streamGet('sessions/$sessionId');
   return LiveKitSession.fromJson(res.map);
 }
 
 Future<int> liveKitLike(int sessionId) async {
-  final res = await api.post('livekit/sessions/$sessionId/like', {});
+  final res = await _streamPost('sessions/$sessionId/like', {});
   return asInt(res.map['likes']);
 }
 
 Future<List<LiveKitChatMessage>> liveKitMessages(int sessionId, {int after = 0}) async {
-  final res = await api.get('livekit/sessions/$sessionId/messages', {if (after > 0) 'after': '$after'});
+  final res = await _streamGet('sessions/$sessionId/messages', {if (after > 0) 'after': '$after'});
   return res.list.map(LiveKitChatMessage.fromJson).toList();
 }
 
 Future<LiveKitChatMessage> liveKitPostMessage(int sessionId, String body, {int? replyToId}) async {
-  final res = await api.post('livekit/sessions/$sessionId/messages', {
+  final res = await _streamPost('sessions/$sessionId/messages', {
     'body': body,
     if (replyToId != null) 'reply_to_id': replyToId,
   });
@@ -334,12 +421,12 @@ Future<LiveKitChatMessage> liveKitPostMessage(int sessionId, String body, {int? 
 }
 
 Future<LiveKitSession> liveKitEnd(int sessionId) async {
-  final res = await api.post('livekit/sessions/$sessionId/end', {});
+  final res = await _streamPost('sessions/$sessionId/end', {});
   return LiveKitSession.fromJson(res.map);
 }
 
 Future<List<LiveKitViewerRow>> liveKitListViewers(int sessionId) async {
-  final res = await api.get('livekit/sessions/$sessionId/viewers');
+  final res = await _streamGet('sessions/$sessionId/viewers');
   return res.list.map(LiveKitViewerRow.fromJson).toList();
 }
 
@@ -368,18 +455,23 @@ class LiveKitStageRoster {
 }
 
 Future<LiveKitStageRoster> liveKitStageRoster(int sessionId) async {
-  final res = await api.get('livekit/sessions/$sessionId/speakers');
+  final res = await _streamGet('sessions/$sessionId/speakers');
   return LiveKitStageRoster.fromJson(res.map);
 }
 
 Future<void> liveKitInviteSpeaker(int sessionId, int userId) async {
-  await api.post('livekit/sessions/$sessionId/speakers/invite', {'user_id': userId});
+  await _streamPost('sessions/$sessionId/speakers/invite', {'user_id': userId});
 }
 
 Future<void> liveKitAcceptSpeaker(int sessionId) async {
-  await api.post('livekit/sessions/$sessionId/speakers/accept', {});
+  await _streamPost('sessions/$sessionId/speakers/accept', {});
 }
 
 Future<void> liveKitRemoveSpeaker(int sessionId, int userId) async {
-  await api.post('livekit/sessions/$sessionId/speakers/remove', {'user_id': userId});
+  await _streamPost('sessions/$sessionId/speakers/remove', {'user_id': userId});
+}
+
+Future<Json> liveKitIncomingPayload() async {
+  final res = await _streamGet('incoming');
+  return res.map;
 }

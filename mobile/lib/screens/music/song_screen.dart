@@ -149,8 +149,14 @@ class _SongScreenState extends State<SongScreen> {
       if (s.isOriginal && s.originPostId != null)
         SheetAction(tr('Ver video original'), CupertinoIcons.film, () => openPost(context, s.originPostId!)),
       if (s.webUrl.isNotEmpty)
-        SheetAction(tr('Compartir'), CupertinoIcons.share,
-            () => showShareSheet(context, url: s.webUrl, title: tr('Escucha «{title}» de {artist} en TREVIX', {'title': s.title, 'artist': s.artistLine}))),
+        SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(
+              context,
+              url: s.webUrl,
+              title: tr('Escucha «{title}» de {artist} en TREVIX', {'title': s.title, 'artist': s.artistLine}),
+              extra: [
+                shareToChatAction(context, url: s.webUrl, title: s.title),
+              ],
+            )),
       if (s.webUrl.isNotEmpty)
         SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
           Clipboard.setData(ClipboardData(text: s.webUrl));

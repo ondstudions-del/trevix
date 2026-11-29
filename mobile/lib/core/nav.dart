@@ -12,6 +12,7 @@ import 'appearance.dart';
 import 'config.dart';
 import 'deeplinks.dart';
 import 'i18n.dart';
+import 'trevix_links.dart';
 import 'theme.dart';
 
 Future<T?> push<T>(BuildContext context, Widget page, {bool fullscreen = false}) =>
@@ -319,7 +320,7 @@ InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Wid
 Future<void> openUrl(BuildContext context, String url) async {
   final uri = Uri.tryParse(url.trim());
   if (uri == null) return;
-  if ((uri.host == Uri.parse(AppConfig.site).host || uri.scheme == 'trevix') && DeepLinks.open(context, uri)) return;
+  if (isTrevixLink(uri) && DeepLinks.open(context, uri)) return;
   if (uri.scheme == 'http' || uri.scheme == 'https') {
     await push(context, BrowserScreen(url: uri.toString()));
     return;

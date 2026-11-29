@@ -41,6 +41,25 @@ if (-not $env:GRADLE_USER_HOME -or $env:GRADLE_USER_HOME -like '*cursor-sandbox-
 }
 $env:Path = "$Flutter;$env:JAVA_HOME\bin;$env:Path"
 
+$python = $null
+foreach ($c in @('python', "$env:LOCALAPPDATA\Programs\Python\Python312\python.exe")) {
+    $cmd = Get-Command $c -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -notlike '*WindowsApps*') { $python = $cmd.Source; break }
+}
+if (-not $python) { throw 'Falta Python 3 (p. ej. winget install Python.Python.3.12). Lo usan configure_gradle.py y los iconos.' }
+
+$ndkVer = '28.2.13676358'
+$ndkPath = Join-Path $env:ANDROID_HOME "ndk\$ndkVer"
+if (-not (Test-Path $ndkPath)) {
+    Write-Host "==> NDK $ndkVer (primera vez: descarga larga; si no, Gradle falla tras ~20 min sin APK)"
+    $sm = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
+    if (-not (Test-Path $sm)) {
+        throw "Instala el NDK $ndkVer desde Android Studio (SDK Manager) o cmdline-tools."
+    }
+    cmd /c "echo y | `"$sm`" `"ndk;$ndkVer`""
+    if (-not (Test-Path $ndkPath)) { throw "No se instaló NDK $ndkVer en $ndkPath" }
+}
+
 function Step([string]$name, [scriptblock]$run) {
     Write-Host "==> $name"
     & $run
@@ -62,14 +81,14 @@ if (-not (Test-Path android)) {
     Step 'Generar la carpeta de Android' { flutter create --platforms=android --org com.ondsc --project-name trevix . }
     if (Test-Path test) { Remove-Item -Recurse -Force test }
     Copy-Item -Recurse -Force android_overrides\app\* android\app\
-    Step 'Ajustar Gradle' { python android_overrides\configure_gradle.py | Out-Null }
+    Step 'Ajustar Gradle' { & $python android_overrides\configure_gradle.py | Out-Null }
 } else {
     Copy-Item -Recurse -Force android_overrides\app\* android\app\
 }
 
 Step 'Dependencias' { flutter pub get }
 Step 'Icono' { dart run flutter_launcher_icons -f flutter_launcher_icons_android.yaml }
-Step 'Iconos alternativos' { python tool\prepare_alternate_icons.py --android android }
+Step 'Iconos alternativos' { & $python tool\prepare_alternate_icons.py --android android }
 Step 'Revisar el código' {
   # Solo errores fatales; Flutter escribe el resumen en stderr y puede devolver 1 con avisos info.
   $prev = $ErrorActionPreference

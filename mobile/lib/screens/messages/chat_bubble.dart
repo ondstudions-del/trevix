@@ -46,6 +46,9 @@ class ChatBubble extends StatelessWidget {
     this.onAvatarTap,
     this.onPollVote,
     this.highlight = false,
+    this.showTime = false,
+    this.timeColor,
+    this.onWallpaper = false,
   });
 
   final Message message;
@@ -73,8 +76,11 @@ class ChatBubble extends StatelessWidget {
   final VoidCallback? onUnlock;
   final VoidCallback? onAvatarTap;
   final bool highlight;
+  final bool showTime;
+  final Color? timeColor;
+  final bool onWallpaper;
 
-  static const _big = Radius.circular(20);
+  static const _big = Radius.circular(18);
   static const _small = Radius.circular(5);
 
   @override
@@ -84,8 +90,13 @@ class ChatBubble extends StatelessWidget {
     final radius = mine
         ? BorderRadius.only(topLeft: _big, bottomLeft: _big, topRight: first ? _big : _small, bottomRight: last ? _big : _small)
         : BorderRadius.only(topRight: _big, bottomRight: _big, topLeft: first ? _big : _small, bottomLeft: last ? _big : _small);
-    final fg = mine ? Colors.white : Tx.text;
-    final soft = mine ? Colors.white.withAlpha(205) : Tx.muted;
+    final outBg = ChatPalette.outgoingBubble(palette);
+    final bubbleFg = mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground();
+    final fg = bubbleFg;
+    final soft = bubbleFg.withAlpha(mine && !ChatPalette.lightBubble(outBg) ? 205 : 165);
+    final bubbleLink = mine
+        ? (ChatPalette.lightBubble(outBg) ? palette.end : Colors.white)
+        : Tx.accent;
     final p = m.payload;
     final text = m.text;
     final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null;
@@ -208,12 +219,12 @@ class ChatBubble extends StatelessWidget {
       if (shared != null) content.add(_SharedPostCard(card: shared, mine: mine));
       final poll = m.poll;
       if (poll != null) {
-        content.add(_ChatPollCard(message: m, poll: poll, mine: mine, onVote: onPollVote));
+        content.add(_ChatPollCard(message: m, poll: poll, mine: mine, palette: palette, onVote: onPollVote));
       }
       if (m.voice != null) {
-        content.add(VoicePlayer(voice: m.voice!, playKey: 'voice:${m.id}', mine: mine));
+        content.add(VoicePlayer(voice: m.voice!, playKey: 'voice:${m.id}', mine: mine, palette: palette));
       } else if (type == 'voice') {
-        content.add(_SecureVoice(message: m, mine: mine));
+        content.add(_SecureVoice(message: m, mine: mine, palette: palette));
       }
       if (m.song != null) {
         content.add(SizedBox(width: 250, child: SongChip(song: m.song!, playKey: 'msg:${m.id}', compact: true)));
@@ -225,7 +236,7 @@ class ChatBubble extends StatelessWidget {
             ? ChatBigEmoji(text: caption)
             : m.isStoryReaction
                 ? Text(caption, style: const TextStyle(fontSize: 44, height: 1.1))
-                : RichBody(caption, onlyLinks: true, style: Tx.body(15.5, color: fg, height: 1.33), linkColor: mine ? Colors.white : Tx.accent));
+                : RichBody(caption, onlyLinks: true, style: Tx.body(15.5, color: fg, height: 1.33), linkColor: bubbleLink));
       }
       mediaOnly = caption.isEmpty && poll == null && (hasImage || gif != null) && story == null;
       bare = (mediaOnly && gif != null && gif.isSticker) || emojiOnly || m.isStoryReaction && caption.isNotEmpty && story == null;
@@ -251,9 +262,18 @@ class ChatBubble extends StatelessWidget {
         decoration: bare
             ? BoxDecoration(color: highlight ? Tx.alpha(palette.accent, .2) : Colors.transparent, borderRadius: radius)
             : BoxDecoration(
-                gradient: mine && !highlight ? palette.gradient : null,
-                color: highlight ? Tx.alpha(palette.accent, mine ? .7 : .25) : (mine ? null : (Tx.isDark ? const Color(0xFF26262B) : const Color(0xFFEDEDF1))),
+                color: highlight
+                    ? Tx.alpha(palette.accent, mine ? .72 : .28)
+                    : (mine
+                        ? ChatPalette.outgoingBubble(palette)
+                        : ChatPalette.incomingBubble(onWallpaper: onWallpaper)),
                 borderRadius: radius,
+                border: !mine && !Tx.isDark && !onWallpaper ? Border.all(color: Colors.black.withAlpha(10)) : null,
+                boxShadow: [
+                  BoxShadow(color: Colors.black.withAlpha(mine ? 26 : 20), blurRadius: mine ? 14 : 10, offset: Offset(0, mine ? 4 : 2)),
+                  if (mine)
+                    BoxShadow(color: ChatPalette.outgoingBubble(palette).withAlpha(48), blurRadius: 6, offset: const Offset(0, 1)),
+                ],
               ),
         child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
       ),
@@ -267,6 +287,20 @@ class ChatBubble extends StatelessWidget {
         ),
       ...top,
       bubble,
+      if (showTime && m.createdAt != null && !m.deleted && !m.isSystem)
+        Padding(
+          padding: EdgeInsets.only(top: 4, left: mine ? 0 : 6, right: mine ? 6 : 0, bottom: 2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (m.isEdited) ...[
+                Text(tr('editado'), style: Tx.body(9.5, color: timeColor ?? Tx.subtle).copyWith(fontStyle: FontStyle.italic)),
+                const SizedBox(width: 5),
+              ],
+              Text(chatClock12(m.createdAt), style: Tx.body(10, color: timeColor ?? Tx.subtle, weight: FontWeight.w500)),
+            ],
+          ),
+        ),
       if (m.reactions.isNotEmpty) _ReactionPill(message: m, onTap: onLongPress),
     ]);
 
@@ -296,18 +330,19 @@ class ChatBubble extends StatelessWidget {
 }
 
 class _ChatPollCard extends StatelessWidget {
-  const _ChatPollCard({required this.message, required this.poll, required this.mine, this.onVote});
+  const _ChatPollCard({required this.message, required this.poll, required this.mine, required this.palette, this.onVote});
 
   final Message message;
   final ChatPoll poll;
   final bool mine;
+  final ChatPalette palette;
   final Future<void> Function(Message message, int option)? onVote;
 
   @override
   Widget build(BuildContext context) {
     final voted = poll.viewerVote != null;
-    final fg = mine ? Colors.white : Tx.text;
-    final soft = mine ? Colors.white.withAlpha(200) : Tx.muted;
+    final fg = mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground();
+    final soft = fg.withAlpha(mine ? 200 : 255);
     return SizedBox(
       width: 240,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -625,10 +660,11 @@ class _SecureImageState extends State<_SecureImage> {
 }
 
 class _SecureVoice extends StatefulWidget {
-  const _SecureVoice({required this.message, required this.mine});
+  const _SecureVoice({required this.message, required this.mine, required this.palette});
 
   final Message message;
   final bool mine;
+  final ChatPalette palette;
 
   @override
   State<_SecureVoice> createState() => _SecureVoiceState();
@@ -648,9 +684,10 @@ class _SecureVoiceState extends State<_SecureVoice> {
             voice: VoiceNote(url: Uri.file(file.path).toString(), duration: widget.message.payload?.duration ?? 0),
             playKey: 'voice:${widget.message.id}',
             mine: widget.mine,
+            palette: widget.palette,
           );
         }
-        final fg = widget.mine ? Colors.white : Tx.text;
+        final fg = widget.mine ? ChatPalette.outgoingForeground(widget.palette) : ChatPalette.incomingForeground();
         return SizedBox(
           width: 200,
           height: 38,
@@ -672,11 +709,12 @@ class _SecureVoiceState extends State<_SecureVoice> {
 
 /// Reproductor de una nota de voz dentro de la burbuja.
 class VoicePlayer extends StatelessWidget {
-  const VoicePlayer({super.key, required this.voice, required this.playKey, required this.mine});
+  const VoicePlayer({super.key, required this.voice, required this.playKey, required this.mine, required this.palette});
 
   final VoiceNote voice;
   final String playKey;
   final bool mine;
+  final ChatPalette palette;
 
   Future<void> _toggle(BuildContext context) async {
     final song = Song(id: 0, title: tr('Nota de voz'), duration: voice.duration, audioUrl: voice.url);
@@ -687,7 +725,11 @@ class VoicePlayer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = mine ? Colors.white : Tx.text;
+    final fg = mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground();
+    final playFill = mine
+        ? (ChatPalette.lightBubble(ChatPalette.outgoingBubble(palette)) ? Colors.white : Colors.white.withAlpha(38))
+        : Tx.alpha(Tx.purple, .22);
+    final playIcon = mine && ChatPalette.lightBubble(ChatPalette.outgoingBubble(palette)) ? palette.end : (mine ? Colors.white : fg);
     return SizedBox(
       width: 210,
       child: ListenableBuilder(
@@ -702,10 +744,10 @@ class VoicePlayer extends StatelessWidget {
               child: Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: mine ? Colors.white : Tx.alpha(Tx.purple500, .22)),
+                decoration: BoxDecoration(shape: BoxShape.circle, color: playFill),
                 child: loading
-                    ? Padding(padding: const EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2, color: mine ? Tx.purple : fg))
-                    : Icon(playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, color: mine ? Tx.purple : fg, size: 16),
+                    ? Padding(padding: const EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2, color: playIcon))
+                    : Icon(playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, color: playIcon, size: 16),
               ),
             ),
             const SizedBox(width: 10),
@@ -938,19 +980,27 @@ class _GridPainter extends CustomPainter {
 
 /// Aviso centrado dentro del chat (p. ej. «activó los mensajes temporales»).
 class SystemNote extends StatelessWidget {
-  const SystemNote({super.key, required this.text, required this.onWallpaper});
+  const SystemNote({super.key, required this.text, required this.onWallpaper, this.code});
 
   final String text;
   final bool onWallpaper;
+  final String? code;
 
   @override
   Widget build(BuildContext context) {
     final t = text.toLowerCase();
-    final lock = t.contains('cifrad') || t.contains('código de seguridad') || t.contains('encrypt') || t.contains('security code');
+    final c = (code ?? '').toLowerCase();
+    final missedCall = c.startsWith('call:') || t.contains('llamada perdida');
+    final lock = !missedCall && (t.contains('cifrad') || t.contains('código de seguridad') || t.contains('encrypt') || t.contains('security code'));
+    final icon = missedCall
+        ? CupertinoIcons.phone_arrow_down_left
+        : lock
+            ? CupertinoIcons.lock_fill
+            : CupertinoIcons.info_circle;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 28),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(lock ? CupertinoIcons.lock_fill : CupertinoIcons.info_circle, size: 13, color: onWallpaper ? Colors.white70 : Tx.subtle),
+        Icon(icon, size: 13, color: onWallpaper ? Colors.white70 : (missedCall ? Tx.danger : Tx.subtle)),
         const SizedBox(width: 6),
         Flexible(
           child: Text(text, textAlign: TextAlign.center, style: Tx.body(12.5, color: onWallpaper ? Colors.white : Tx.subtle, height: 1.35)),

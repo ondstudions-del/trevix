@@ -17,6 +17,22 @@ import '../../widgets/common.dart';
 Future<void> openSendPost(BuildContext context, Post post) =>
     push<void>(context, SendPostScreen(card: SharedPostRef.ofPost(post)), fullscreen: true);
 
+/// Envía un enlace de TREVIX (perfil, comunidad, en vivo, grupo…) como mensaje con tarjeta o solo URL.
+Future<void> openShareUrlToChat(
+  BuildContext context, {
+  required String url,
+  String? previewTitle,
+  SharedPostRef? card,
+}) {
+  final link = url.trim();
+  if (card == null && link.isEmpty) return Future.value();
+  return push<void>(
+    context,
+    SendPostScreen(card: card, shareUrl: link.isEmpty ? null : link, previewTitle: previewTitle),
+    fullscreen: true,
+  );
+}
+
 /// Un destino: un chat existente (directo o grupo) o una persona con la que todavía no hay chat.
 class _Target {
   _Target.chat(Conversation c)
@@ -43,9 +59,12 @@ class _Target {
 /// Enviar una publicación o un reel a varios chats: los recientes arriba y, al buscar, chats y personas. En los
 /// chats cifrados la tarjeta viaja dentro del mensaje cifrado.
 class SendPostScreen extends StatefulWidget {
-  const SendPostScreen({super.key, required this.card, this.max = 10});
+  const SendPostScreen({super.key, this.card, this.shareUrl, this.previewTitle, this.max = 10})
+      : assert(card != null || shareUrl != null);
 
-  final SharedPostRef card;
+  final SharedPostRef? card;
+  final String? shareUrl;
+  final String? previewTitle;
   final int max;
 
   @override
@@ -118,7 +137,10 @@ class _SendPostScreenState extends State<SendPostScreen> {
     if (_selected.isEmpty || _sending) return;
     setState(() => _sending = true);
     final myId = context.read<AppState>().me?.user.id ?? 0;
-    final out = Outgoing(text: _note.text.trim(), sharedPost: widget.card);
+    final note = _note.text.trim();
+    final link = widget.shareUrl?.trim();
+    final text = [if (note.isNotEmpty) note, if (link != null && link.isNotEmpty) link].join('\n\n');
+    final out = Outgoing(text: text, sharedPost: widget.card);
     final failed = <String, String>{};
     for (final t in _selected.values.toList()) {
       try {
@@ -152,6 +174,8 @@ class _SendPostScreenState extends State<SendPostScreen> {
   Widget build(BuildContext context) {
     final items = _items;
     final card = widget.card;
+    final link = widget.shareUrl;
+    final headline = widget.previewTitle ?? link ?? '';
     return Scaffold(
       appBar: GlassBar(
         title: tr('Enviar por mensaje'),
@@ -171,26 +195,41 @@ class _SendPostScreenState extends State<SendPostScreen> {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(14), border: Border.all(color: Tx.border)),
           child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
+            if (card != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 44,
+                  height: 56,
+                  child: card.thumbUrl != null && !card.isAdult
+                      ? NetImage(card.thumbUrl, fit: BoxFit.cover)
+                      : DecoratedBox(
+                          decoration: BoxDecoration(gradient: Tx.storyBackground(card.background)),
+                          child: Icon(card.isReel ? CupertinoIcons.play_fill : CupertinoIcons.text_alignleft, color: Colors.white, size: 18),
+                        ),
+                ),
+              )
+            else
+              Container(
                 width: 44,
                 height: 56,
-                child: card.thumbUrl != null && !card.isAdult
-                    ? NetImage(card.thumbUrl, fit: BoxFit.cover)
-                    : DecoratedBox(
-                        decoration: BoxDecoration(gradient: Tx.storyBackground(card.background)),
-                        child: Icon(card.isReel ? CupertinoIcons.play_fill : CupertinoIcons.text_alignleft, color: Colors.white, size: 18),
-                      ),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(8)),
+                child: Icon(CupertinoIcons.link, color: Tx.accent, size: 22),
               ),
-            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(card.isReel ? tr('Reel de {name}', {'name': card.user?.displayName ?? ''}) : (card.user?.displayName ?? ''),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
-                if (card.body.isNotEmpty)
-                  Text(card.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+                if (card != null) ...[
+                  Text(card.isReel ? tr('Reel de {name}', {'name': card.user?.displayName ?? ''}) : (card.user?.displayName ?? ''),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
+                  if (card.body.isNotEmpty)
+                    Text(card.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+                ] else ...[
+                  Text(headline, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
+                  if (link != null)
+                    Text(link, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: Tx.muted)),
+                ],
               ]),
             ),
           ]),

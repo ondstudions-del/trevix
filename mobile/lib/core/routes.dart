@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../screens/communities/community_screen.dart';
@@ -9,11 +10,14 @@ import '../screens/music/song_screen.dart';
 import '../screens/post/composer_screen.dart';
 import '../screens/post/post_screen.dart';
 import '../screens/profile/profile_screen.dart';
+import '../screens/playlists/playlist_screens.dart';
 import '../screens/reels/reel_camera_screen.dart';
+import '../screens/reels/reels_screen.dart';
 import '../screens/stories/story_viewer.dart';
 import 'api.dart';
 import 'audio.dart';
 import 'nav.dart';
+import 'session.dart';
 
 Future<void> openProfile(BuildContext context, String username) {
   // Evita que el audio de stories/feed siga sonando al abrir un perfil.
@@ -23,6 +27,31 @@ Future<void> openProfile(BuildContext context, String username) {
 
 void openPost(BuildContext context, int id, {Post? post, bool comment = false}) =>
     push(context, PostScreen(postId: id, initial: post, focusComment: comment));
+
+/// Abre la publicación o el visor de reels si el contenido es video/reel.
+Future<void> openPostOrReel(BuildContext context, int id) async {
+  try {
+    final post = Post.fromJson((await api.get('posts/$id')).map);
+    if (!context.mounted) return;
+    final reel = post.format == 'reel' || post.media.any((m) => m.isVideo);
+    if (reel) {
+      await openReels(context, start: post);
+    } else {
+      openPost(context, id, post: post);
+    }
+  } catch (e) {
+    if (context.mounted) openPost(context, id);
+  }
+}
+
+Future<void> openPlaylistById(BuildContext context, int id) async {
+  try {
+    final list = Playlist.fromJson((await api.get('playlists/$id')).map);
+    if (context.mounted) push(context, PlaylistScreen(playlist: list));
+  } catch (e) {
+    if (context.mounted) toastError(context, e);
+  }
+}
 
 /// Un evento vive en su publicación: se busca y se abre esa publicación.
 Future<void> openEvent(BuildContext context, int id) async {
@@ -42,6 +71,22 @@ void openSong(BuildContext context, int id, {Song? song}) => push(context, SongS
 
 void openChat(BuildContext context, int conversationId, {User? user}) =>
     push(context, ChatScreen(conversationId: conversationId, user: user));
+
+/// Chat de soporte con IX (@soport).
+void openSupportChat(BuildContext context) {
+  final state = context.read<AppState>();
+  push(
+    context,
+    ChatScreen(
+      user: User(
+        id: 0,
+        username: state.supportUsername,
+        displayName: state.supportName,
+        isVerified: true,
+      ),
+    ),
+  );
+}
 
 /// Historias activas de una cuenta (stories.php?u=…); si ya no tiene, se abre su perfil.
 Future<void> openUserStories(BuildContext context, String username) async {

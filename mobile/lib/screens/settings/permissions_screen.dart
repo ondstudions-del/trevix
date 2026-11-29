@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' show Contact;
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,6 +13,7 @@ import '../../core/fcm.dart';
 import '../../core/i18n.dart';
 import '../../core/push.dart';
 import '../../core/nav.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 
@@ -106,7 +108,12 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
       _busy.remove(a);
       _states[a] = granted ? AccessState.granted : AccessState.denied;
     });
-    if (a == Access.notifications && granted) BackgroundNotices.start();
+    if (a == Access.notifications && granted) {
+      BackgroundNotices.start();
+      if (AndroidPush.supported && !await AndroidPush.canUseFullScreenIntent()) {
+        await AndroidPush.openFullScreenIntentSettings();
+      }
+    }
   }
 
   Future<void> _requestAll() async {
@@ -242,8 +249,11 @@ class _InviteContactsScreenState extends State<InviteContactsScreen> {
   String? _error;
   final _search = TextEditingController();
 
-  static String get _message =>
-      tr('Únete a mí en TREVIX, la red social para conectar, compartir y descubrir: {url}', {'url': AppConfig.web('register.php')});
+  String get _message {
+    final user = context.read<AppState>().me?.user.username ?? '';
+    final url = user.isNotEmpty ? AppConfig.registerInviteUrl(user) : AppConfig.web('register.php');
+    return tr('Únete a mí en TREVIX, la red social para conectar, compartir y descubrir: {url}', {'url': url});
+  }
 
   @override
   void initState() {

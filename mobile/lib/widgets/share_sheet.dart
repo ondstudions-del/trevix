@@ -12,6 +12,14 @@ import '../core/i18n.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import '../screens/messages/send_post_screen.dart';
+
+/// Atajo para compartir un enlace dentro de TREVIX por mensaje.
+SheetAction shareToChatAction(BuildContext context, {required String url, String? title, SharedPostRef? card}) => SheetAction(
+      tr('Enviar por mensaje'),
+      CupertinoIcons.paperplane,
+      () => openShareUrlToChat(context, url: url, previewTitle: title, card: card),
+    );
 
 /// Compartir un enlace de TREVIX (y, si hay media, la imagen del post) en X, WhatsApp, Instagram, Facebook, etc.
 /// Con [imageUrl], WhatsApp / Facebook / Instagram / «Más opciones» adjuntan la imagen como al compartir desde X.

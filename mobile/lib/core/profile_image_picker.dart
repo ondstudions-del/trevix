@@ -38,17 +38,6 @@ String _profileImageFilename(XFile file) {
   return 'photo.jpg';
 }
 
-String _mimeFrom(XFile file) {
-  final mime = file.mimeType;
-  if (mime != null && mime.isNotEmpty) return mime.toLowerCase();
-  final p = file.path.toLowerCase();
-  if (p.endsWith('.gif')) return 'image/gif';
-  if (p.endsWith('.png')) return 'image/png';
-  if (p.endsWith('.webp')) return 'image/webp';
-  if (p.endsWith('.heic')) return 'image/heic';
-  return 'image/jpeg';
-}
-
 /// Lee la imagen y construye el multipart (iOS a veces devuelve rutas vacías o efímeras).
 Future<Upload> profileImageUpload(String field, XFile file) async {
   Uint8List bytes;
@@ -66,7 +55,6 @@ Future<Upload> profileImageUpload(String field, XFile file) async {
     throw ApiException(0, 'empty_file', tr('No se pudo leer la imagen. Prueba otra foto.'));
   }
   final filename = _profileImageFilename(file);
-  final mime = _mimeFrom(file);
   return Upload(field, file.path, filename: filename, bytes: bytes);
 }
 

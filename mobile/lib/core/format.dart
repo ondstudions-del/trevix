@@ -14,6 +14,27 @@ String _decimal(String n) => _en ? n : n.replaceAll('.', ',');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
+/// Separador de fecha en el chat (hora en 12 h, no 24 h).
+String chatDateDivider(DateTime? date) {
+  if (date == null) return '';
+  final t = chatClock12(date);
+  if (_en) return '${shortMonth(date)} ${date.day}, ${date.year} · $t';
+  return '${date.day} ${shortMonth(date)} ${date.year} · $t';
+}
+
+/// Hora de chat estilo WhatsApp: «3:05 PM» / «3:05 p. m.»
+String chatClock12(DateTime? date) {
+  if (date == null) return '';
+  final h = date.hour;
+  final m = date.minute;
+  final hour12 = h % 12 == 0 ? 12 : h % 12;
+  final mm = m.toString().padLeft(2, '0');
+  if (_en) {
+    return '$hour12:$mm ${h >= 12 ? 'PM' : 'AM'}';
+  }
+  return '$hour12:$mm ${h >= 12 ? 'p. m.' : 'a. m.'}';
+}
+
 /// «ahora», «5 min», «3 h», «2 d», «12 mar», «12 mar 2025» (en inglés «now», «Mar 12»…).
 String timeAgo(DateTime? date) {
   if (date == null) return '';

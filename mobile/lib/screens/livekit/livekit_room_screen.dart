@@ -23,6 +23,7 @@ import 'call_presentation.dart';
 import 'live_end_summary_screen.dart';
 import 'live_gift_burst.dart';
 import 'live_obs_sheet.dart';
+import '../../trevix_stream/agora_playback.dart';
 
 enum LiveKitRoomMode { call, live }
 
@@ -97,8 +98,39 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     _connect();
   }
 
+  bool get _agoraObs =>
+      _isObs && (widget.join.playback?.valid ?? false);
+
+  void _attachLiveRuntime() {
+    // ignore: unawaited_futures
+    _loadMessages();
+    _msgPoll = Timer.periodic(const Duration(seconds: 4), (_) => _pollMessages());
+    if (_voiceChat && !_isHost) {
+      _speakerPoll = Timer.periodic(const Duration(seconds: 5), (_) => _checkSpeakerStatus());
+      if (_speakerStatus == 'invited') {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showSpeakerInvite());
+      }
+    }
+    if (!_isHost) {
+      _liveStatusPoll = Timer.periodic(const Duration(seconds: 3), (_) => _pollLiveStatus());
+    }
+    if (_voiceChat) {
+      // ignore: unawaited_futures
+      _refreshVoiceRoster();
+      _voiceRosterPoll = Timer.periodic(const Duration(seconds: 4), (_) => _refreshVoiceRoster());
+    }
+  }
+
   Future<void> _connect() async {
     try {
+      if (widget.join.url.isEmpty || widget.join.token.isEmpty) {
+        if (_isLive && _agoraObs) {
+          if (mounted) setState(() => _busy = false);
+          _attachLiveRuntime();
+          return;
+        }
+        throw StateError(tr('No hay sala realtime para esta sesión.'));
+      }
       final room = Room(
         roomOptions: const RoomOptions(
           adaptiveStream: true,
@@ -212,23 +244,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
         if (_isLive) _viewers = _countViewers(room);
       });
       if (_isLive) {
-        // ignore: unawaited_futures
-        _loadMessages();
-        _msgPoll = Timer.periodic(const Duration(seconds: 4), (_) => _pollMessages());
-        if (_voiceChat && !_isHost) {
-          _speakerPoll = Timer.periodic(const Duration(seconds: 5), (_) => _checkSpeakerStatus());
-          if (_speakerStatus == 'invited') {
-            WidgetsBinding.instance.addPostFrameCallback((_) => _showSpeakerInvite());
-          }
-        }
-        if (!_isHost) {
-          _liveStatusPoll = Timer.periodic(const Duration(seconds: 3), (_) => _pollLiveStatus());
-        }
-        if (_voiceChat) {
-          // ignore: unawaited_futures
-          _refreshVoiceRoster();
-          _voiceRosterPoll = Timer.periodic(const Duration(seconds: 4), (_) => _refreshVoiceRoster());
-        }
+        _attachLiveRuntime();
       } else {
         _callStartedAt ??= DateTime.now();
         _callStatusPoll = Timer.periodic(const Duration(seconds: 2), (_) => _pollCallSession());
@@ -275,6 +291,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       await local.setMicrophoneEnabled(true);
       if (mounted) setState(() => _micOn = true);
     } catch (_) {}
+    if (_isLive && _isHost && _voiceChat) return;
     if (widget.video && _isLive && !_isObs) {
       try {
         await local.setCameraEnabled(true).timeout(const Duration(seconds: 15));
@@ -493,7 +510,12 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     final s = widget.join.session;
     final shareUrl = AppConfig.web('livekit-live.php?id=${s.id}');
     actionSheet(context, [
-      SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(context, url: shareUrl, title: s.title ?? tr('En vivo'))),
+      SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(
+            context,
+            url: shareUrl,
+            title: s.title ?? tr('En vivo'),
+            extra: [shareToChatAction(context, url: shareUrl, title: s.title ?? tr('En vivo'))],
+          )),
       if (!_isHost) SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, 'live', s.id), destructive: true),
       if (_isHost && _voiceChat) SheetAction(tr('Invitar a hablar'), CupertinoIcons.person_add, () => _inviteSpeaker()),
     ]);
@@ -1047,6 +1069,9 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
   }
 
   Widget _liveVideo() {
+    if (_agoraObs && widget.join.playback != null) {
+      return _obsVideoStage(AgoraObsPlayback(playback: widget.join.playback!));
+    }
     final room = _room;
     if (room == null) return const ColoredBox(color: Colors.black);
     if (_voiceChat) return _voiceChatGrid(room);
@@ -1056,6 +1081,10 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       return _isObs ? _obsVideoStage(waiting) : waiting;
     }
     if (_isObs) {
+      final agora = widget.join.playback;
+      if (agora != null && agora.valid) {
+        return _obsVideoStage(AgoraObsPlayback(playback: agora));
+      }
       return _obsVideoStage(
         ColoredBox(
           color: Colors.black,

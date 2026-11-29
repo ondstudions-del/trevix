@@ -70,8 +70,8 @@ class LiveKitIncoming extends ChangeNotifier {
         } catch (_) {}
       }
       if (session == null) {
-        final res = await api.get('livekit/incoming');
-        final call = asMap(res.map['call']);
+        final payload = await liveKitIncomingPayload();
+        final call = asMap(payload['call']);
         if (call.isEmpty) {
           if (preferId != null && preferId > 0 && _ringing?.id == preferId) {
             return;

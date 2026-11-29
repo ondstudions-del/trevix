@@ -240,8 +240,13 @@ object Push {
         val text = if (kind == "video") "Videollamada entrante" else "Llamada entrante"
         val openLink = link.ifEmpty { "livekit-call.php?id=$sessionId" }
         val content = open(c, openLink, sessionId.hashCode())
+        val wakeFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            0x00080000 or 0x00040000 // SHOW_WHEN_LOCKED | TURN_SCREEN_ON
+        } else {
+            0
+        }
         val fullScreen = Intent(Intent.ACTION_VIEW, Uri.parse("trevix://open/$openLink"), c, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or wakeFlags)
         val fullPi = PendingIntent.getActivity(
             c,
             sessionId.hashCode() + 17,
@@ -276,6 +281,8 @@ object Push {
             .setAutoCancel(false)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_CALL)
+            .setPriority(Notification.PRIORITY_MAX)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
             .setContentIntent(content)

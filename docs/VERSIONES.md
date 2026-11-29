@@ -9,6 +9,81 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.1.8 (compilación de Android 136 · iOS misma rama `mobile/`)
+
+### App (iOS y Android — Flutter compartido)
+- **Chats**: diseño tipo iOS (burbujas, fondos, reacciones animadas, bandeja, notas de voz/video).
+- **Lives y llamadas**: LiveKit (OBS, overlay, fin de live), Agora/Trevix Stream (modo estudio).
+- **Verificado**, enlaces `ref`, compartir, comunidades y ajustes alineados con 4.1.7+.
+- **Publicación**: al publicar reel, vuelve al feed sin pasar otra vez por el editor de video.
+
+### Compilación 136
+- **Verificado**: 500 seguidores, 100 «Me gusta» de promedio, 30 registros con enlace de invitación, sin advertencias en 30 días; vía de pago 24 USD / 12 meses desde el monedero (advertencias obligatorias).
+- Enlaces de invitación con `ref` en registro e invitar contactos.
+
+### Servidor
+- Migración 062, `VerificationService`, IX: conocimiento de verificado actualizado.
+
+## Alpha 4.1.7 (compilación de Android 135)
+
+### Compilación 135
+- **IX**: base de conocimiento con políticas y privacidad; enlace «Chat con IX» en Ajustes.
+- Servidor: `IxKnowledge`, `ix-politicas.md`, modelos Gemini 3.5 Flash-Lite por defecto.
+
+### Producción (nov 2026)
+- **IX**: cuenta @soport activa, respuestas y bienvenida ON.
+- **Llamadas / Stream**: PHP y FCM desplegados.
+- **Gemini**: clave en servidor; si la API responde 403 «free tier not available», crear clave nueva en [AI Studio](https://aistudio.google.com/api-keys) y actualizar `config/local.php` → `app.ix.api_key`. Sin IA, IX usa bienvenida fija y aviso al equipo.
+
+## Alpha 4.1.6 (compilación de Android 134)
+
+### Compilación 134
+- **Llamadas entrantes**: en Android, FCM solo datos + notificación a pantalla completa encima de otras apps; permiso de pantalla completa (Android 14+).
+- **Llamada perdida**: aviso «Llamada perdida» en el chat 1:1 con icono de llamada perdida.
+
+## Alpha 4.1.5 (compilación de Android 133)
+
+### Compilación 133
+- **Llamadas**: botón teléfono solo en chat 1:1 (quitado del perfil).
+- **Live cámara + chat de voz**: estudio respeta `modes` del servidor; permiso micrófono antes de iniciar; host voz publica audio sin intentar cámara.
+
+## Alpha 4.1.4 (compilación de Android 132)
+
+### Compilación 132
+- **Llamadas de audio 1:1**: teléfono en chat y perfil; helper `startAudioCallToUser`; entrante/saliente sin cambios de API.
+
+## Alpha 4.1.3 (compilación de Android 131)
+
+### Compilación 131
+- **OBS Agora**: sala LiveKit en paralelo (señalización/chat); vista previa host con UID distinto al RTMP; vídeo enlazado al `host_uid`.
+
+## Alpha 4.1.2 (compilación de Android 130)
+
+### Compilación 130
+- **OBS Agora**: RTMP vía Media Gateway; espectadores con `agora_rtc_engine` cuando `join.playback` viene del servidor.
+- Fallback API `trevix-stream` → `livekit` en 404.
+
+## Alpha 4.1 (compilación de Android 128)
+
+### Compilación 128
+- **Servidor (nov 2025)**: API `trevix-stream` en producción; OBS limpia ingress huérfanos en LiveKit antes de crear RTMP.
+- **Trevix Stream**: producto unificado (API `trevix-stream`, estudio `StreamStudioScreen`).
+- Modos: cámara, chat de voz en vivo, OBS y llamadas bajo la misma marca.
+- App usa `trevix-stream/studio/obs/prepare` y `live/start` (livekit legacy sigue en servidor).
+
+## Alpha 4.0.1 (compilación de Android 127)
+
+### Compilación 127
+- LIVE config: botones y modos con **degradado de marca** (sin naranja/amarillo en la UI).
+- Chat de voz en vivo: vista previa con anillo de marca y plazas para invitados.
+- OBS: sala RTMP **fija por host** + limpieza de Ingress (evita «ingress minutes exceeded»).
+
+## Alpha 4.0 (compilación de Android 126)
+
+### Compilación 126
+- Pantalla **Configurar LIVE** renovada (cristal TREVIX, modo Voz/Cámara/OBS, CTA rojo–naranja).
+- Ajustes del LIVE, OBS y resumen post-live con tokens `Tx` (misma lógica LiveKit/API).
+
 ## Alpha 3.9.22 (compilación de Android 125)
 
 ### Compilación 125

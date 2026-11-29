@@ -15,11 +15,12 @@ class ChatBigEmoji extends StatefulWidget {
 }
 
 class _ChatBigEmojiState extends State<ChatBigEmoji> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 640));
   late final Animation<double> _scale = TweenSequence<double>([
-    TweenSequenceItem(tween: Tween(begin: 0.72, end: 1.08).chain(CurveTween(curve: Curves.easeOutCubic)), weight: 55),
-    TweenSequenceItem(tween: Tween(begin: 1.08, end: 1.0).chain(CurveTween(curve: Curves.easeInOut)), weight: 45),
+    TweenSequenceItem(tween: Tween(begin: 0.55, end: 1.14).chain(CurveTween(curve: Curves.easeOutBack)), weight: 58),
+    TweenSequenceItem(tween: Tween(begin: 1.14, end: 1.0).chain(CurveTween(curve: Curves.easeInOut)), weight: 42),
   ]).animate(_c);
+  late final Animation<double> _spin = Tween<double>(begin: -0.08, end: 0).chain(CurveTween(curve: Curves.easeOutCubic)).animate(_c);
 
   @override
   void initState() {
@@ -35,9 +36,66 @@ class _ChatBigEmojiState extends State<ChatBigEmoji> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTransition(
-      scale: _scale,
-      child: Text(widget.text, style: widget.style ?? const TextStyle(fontSize: 44, height: 1.1)),
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) => Transform.rotate(angle: _spin.value, child: child),
+      child: ScaleTransition(
+        scale: _scale,
+        child: Text(widget.text, style: widget.style ?? const TextStyle(fontSize: 44, height: 1.1)),
+      ),
+    );
+  }
+}
+
+/// Entrada suave al enviar (estilo WhatsApp iOS).
+class ChatBubbleEntrance extends StatefulWidget {
+  const ChatBubbleEntrance({super.key, required this.animate, required this.child, this.mine = false});
+
+  final bool animate;
+  final bool mine;
+  final Widget child;
+
+  @override
+  State<ChatBubbleEntrance> createState() => _ChatBubbleEntranceState();
+}
+
+class _ChatBubbleEntranceState extends State<ChatBubbleEntrance> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+  late final Animation<double> _slide =
+      Tween(begin: 14.0, end: 0.0).chain(CurveTween(curve: Curves.easeOutCubic)).animate(_c);
+  late final Animation<double> _opacity = Tween(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut)).animate(_c);
+  late final Animation<double> _scale = Tween(begin: 0.94, end: 1.0).chain(CurveTween(curve: Curves.easeOutBack)).animate(_c);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _c.forward();
+    else _c.value = 1;
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.animate) return widget.child;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) => Opacity(
+        opacity: _opacity.value,
+        child: Transform.translate(
+          offset: Offset(0, _slide.value),
+          child: Transform.scale(
+            scale: _scale.value,
+            alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft,
+            child: child,
+          ),
+        ),
+      ),
+      child: widget.child,
     );
   }
 }

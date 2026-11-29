@@ -80,6 +80,15 @@
                 <data android:pathPattern="/event.php" />
                 <data android:pathPattern="/events.php" />
                 <data android:pathPattern="/g.php" />
+                <data android:pathPattern="/messages.php" />
+                <data android:pathPattern="/stories.php" />
+                <data android:pathPattern="/playlist.php" />
+                <data android:pathPattern="/livekit-live.php" />
+                <data android:pathPattern="/livekit-call.php" />
+                <data android:pathPattern="/notifications.php" />
+                <data android:pathPattern="/wallet.php" />
+                <data android:pathPattern="/gifts.php" />
+                <data android:pathPattern="/ads.php" />
             </intent-filter>
             <!-- Publicar en TREVIX desde otras apps (kotlin/com/ondsc/trevix/ShareIn.kt): historia, publicación o reel. -->
             <intent-filter android:label="TREVIX">

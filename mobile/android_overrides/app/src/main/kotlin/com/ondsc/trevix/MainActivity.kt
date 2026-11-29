@@ -149,6 +149,20 @@ class MainActivity : FlutterFragmentActivity() {
                     if (sessionId.isNotEmpty()) Push.cancelIncomingCall(this, sessionId)
                     result.success(null)
                 }
+                "canUseFullScreenIntent" -> {
+                    val nm = getSystemService(android.app.NotificationManager::class.java)
+                    result.success(
+                        if (android.os.Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true,
+                    )
+                }
+                "openFullScreenIntentSettings" -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        val i = Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(i)
+                    }
+                    result.success(null)
+                }
                 "batteryRestricted" -> {
                     result.success(!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
                 }

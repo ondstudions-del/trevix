@@ -32,7 +32,8 @@ import '../home/home_shell.dart';
 import '../messages/chat_screen.dart';
 import '../notes/note_sheets.dart';
 import '../playlists/playlist_screens.dart';
-import '../livekit/live_setup_screen.dart';
+import '../../trevix_stream/stream_studio_screen.dart';
+import '../../trevix_stream/trevix_stream_config.dart';
 import '../settings/settings_screen.dart';
 import '../stories/story_viewer.dart';
 import '../wallet/gifts_screen.dart';
@@ -285,12 +286,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
       toast(context, tr('Solo las cuentas Stream pueden emitir en vivo.'));
       return;
     }
+    final stream = TrevixStreamConfig.of(context);
     final lk = LiveKitConfig.of(context);
-    if (lk == null || !lk.live) {
+    final ready = stream?.ready ?? lk?.ready ?? false;
+    final anyMode = stream != null
+        ? (stream.camera || stream.voiceChat || stream.obs)
+        : (lk?.live ?? false);
+    if (!ready || !anyMode) {
       toast(context, tr('El live no está disponible todavía.'));
       return;
     }
-    await push(context, const LiveSetupScreen());
+    await push(context, const StreamStudioScreen());
     if (mounted) _load();
   }
 
@@ -309,8 +315,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final me = context.read<AppState>().me;
     final canWarn = !p.isOwn && me != null && me.isStaff && (me.isAdmin ? p.user.role != 'admin' : !p.user.isStaffRole);
     actionSheet(context, [
-      SheetAction(tr('Compartir perfil'), CupertinoIcons.share,
-          () => showShareSheet(context, url: p.webUrl, title: tr('{name} (@{username}) en TREVIX', {'name': p.user.displayName, 'username': p.user.username}))),
+      SheetAction(tr('Compartir perfil'), CupertinoIcons.share, () => showShareSheet(
+            context,
+            url: p.webUrl,
+            title: tr('{name} (@{username}) en TREVIX', {'name': p.user.displayName, 'username': p.user.username}),
+            extra: [
+              shareToChatAction(context,
+                  url: p.webUrl, title: tr('{name} (@{username})', {'name': p.user.displayName, 'username': p.user.username})),
+            ],
+          )),
       SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
         Clipboard.setData(ClipboardData(text: p.webUrl));
         toast(context, tr('Enlace copiado.'));

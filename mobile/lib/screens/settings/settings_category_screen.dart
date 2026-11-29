@@ -11,6 +11,7 @@ import '../../core/device.dart';
 import '../../core/fcm.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/routes.dart';
 import '../../core/push.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -519,6 +520,13 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
       case SettingsCategory.info:
         return [
           SettingsGroup(children: [
+            SettingsRow(
+              icon: CupertinoIcons.chat_bubble_2_fill,
+              color: Tx.accent,
+              label: tr('Chat con IX (soporte)'),
+              subtitle: tr('Dudas sobre la app, privacidad y normas'),
+              onTap: () => openSupportChat(context),
+            ),
             SettingsRow(icon: CupertinoIcons.doc_text, color: Tx.muted, label: tr('Términos y condiciones'), onTap: () => openInApp(context, AppConfig.web('legal.php?doc=terminos'))),
             SettingsRow(icon: CupertinoIcons.hand_raised_fill, color: Tx.muted, label: tr('Política de privacidad'), onTap: () => openInApp(context, AppConfig.web('legal.php?doc=privacidad'))),
             SettingsRow(icon: CupertinoIcons.info_circle, color: Tx.muted, label: tr('Política de cookies'), onTap: () => openInApp(context, AppConfig.web('legal.php?doc=cookies'))),

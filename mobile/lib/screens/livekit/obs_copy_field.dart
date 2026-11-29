@@ -41,18 +41,22 @@ class _ObsCopyFieldState extends State<ObsCopyField> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.label, style: Tx.body(12, color: Colors.white54)),
+        Text(widget.label, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.muted)),
         const SizedBox(height: 6),
         Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
-          decoration: BoxDecoration(color: Colors.white.withAlpha(14), borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(
+            color: Tx.surface3,
+            borderRadius: BorderRadius.circular(Tx.radiusMd),
+            border: Border.all(color: Tx.border),
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: SelectableText(
                   display,
-                  style: Tx.body(12.5, color: Colors.white, height: 1.3),
+                  style: Tx.body(12.5, height: 1.35),
                 ),
               ),
               if (widget.secret)
@@ -68,7 +72,7 @@ class _ObsCopyFieldState extends State<ObsCopyField> {
               IconButton(
                 constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                 padding: EdgeInsets.zero,
-                icon: const Icon(CupertinoIcons.doc_on_doc, color: Colors.white70, size: 20),
+                icon: Icon(CupertinoIcons.doc_on_doc, color: Tx.muted, size: 20),
                 tooltip: tr('Copiar'),
                 onPressed: _copy,
               ),

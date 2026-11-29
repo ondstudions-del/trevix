@@ -14,15 +14,20 @@ class LiveKitCallReceiver : BroadcastReceiver() {
         CallRing.stop()
         Push.cancelIncomingCall(context, sessionId)
         if (Push.enabled(context)) {
-          Push.request(context, "POST", "livekit/calls/$sessionId/decline")
+          Push.request(context, "POST", "trevix-stream/calls/$sessionId/decline")
         }
       }
       ACTION_ANSWER -> {
         CallRing.stop()
         Push.cancelIncomingCall(context, sessionId)
         val link = "livekit-call.php?id=$sessionId&answer=1"
+        val wakeFlags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            0x00080000 or 0x00040000
+        } else {
+            0
+        }
         val open = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("trevix://open/$link"), context, MainActivity::class.java)
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or wakeFlags)
         context.startActivity(open)
         MainActivity.forwardLiveKitCall(sessionId, intent.extras)
       }
