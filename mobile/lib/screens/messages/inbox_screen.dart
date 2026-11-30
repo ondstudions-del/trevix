@@ -362,7 +362,7 @@ class _InboxScreenState extends State<InboxScreen> {
         bottomNavigationBar: _selecting ? _selectionBar() : null,
         body: RefreshIndicator(
           onRefresh: _refresh,
-          child: CustomScrollView(scrollCacheExtent: 520, slivers: [
+          child: CustomScrollView(slivers: [
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
