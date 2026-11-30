@@ -362,7 +362,7 @@ class _InboxScreenState extends State<InboxScreen> {
         bottomNavigationBar: _selecting ? _selectionBar() : null,
         body: RefreshIndicator(
           onRefresh: _refresh,
-          child: CustomScrollView(slivers: [
+          child: CustomScrollView(scrollCacheExtent: 520, slivers: [
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
@@ -722,7 +722,13 @@ class ConversationTile extends StatelessWidget {
                   else
                     Row(children: [
                       if (showReceipt) ...[
-                        MessageReceiptIcon(receipt: receipt, size: 13, color: textColor, muted: textColor.withAlpha(185)),
+                        MessageReceiptIcon(
+                          receipt: receipt,
+                          partner: !c.isGroup ? c.user : null,
+                          size: 15,
+                          color: textColor,
+                          muted: textColor.withAlpha(185),
+                        ),
                         const SizedBox(width: 4),
                       ],
                       if (c.disappearSeconds > 0) ...[Icon(CupertinoIcons.timer, size: 12, color: textColor), const SizedBox(width: 4)],

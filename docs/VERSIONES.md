@@ -9,6 +9,13 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.0 (compilación de Android 138 · iOS misma rama `mobile/`)
+
+### App
+- **Chats**: quién leyó el mensaje con **foto de perfil** (bandeja y chat), no el icono de verificado.
+- **Reels**: más precarga de video, ventana `near` ampliada y `RepaintBoundary` por página.
+- **Fluidez**: caché de scroll en bandeja de chats.
+
 ## Alpha 4.1.9 (compilación de Android 137 · iOS misma rama `mobile/`)
 
 ### App (iOS y Android)

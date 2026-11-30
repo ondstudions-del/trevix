@@ -1787,16 +1787,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     alignment: Alignment.centerRight,
                     child: Padding(padding: const EdgeInsets.only(top: 3, right: 2), child: SeenAvatars(users: seenBy, size: 15)),
                   )
-                else if (m.id == lastMine && m.isMine && !m.deleted && !_isGroup && m.id > _seenId)
+                else if (m.id == lastMine && m.isMine && !m.deleted && !_isGroup)
                   Align(
                     alignment: Alignment.centerRight,
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 3, right: 4),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(CupertinoIcons.checkmark_alt_circle, size: 13, color: metaOnWallpaper),
-                        const SizedBox(width: 3),
-                        Text(tr('Enviado'), style: Tx.body(11, color: metaOnWallpaper)),
-                      ]),
+                      padding: const EdgeInsets.only(top: 3, right: 2),
+                      child: m.id <= _seenId && _user != null
+                          ? SeenAvatars(users: [_user!], size: 15)
+                          : Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(CupertinoIcons.checkmark_alt, size: 12, color: metaOnWallpaper.withAlpha(200)),
+                              const SizedBox(width: 3),
+                              Text(tr('Enviado'), style: Tx.body(11, color: metaOnWallpaper)),
+                            ]),
                     ),
                   ),
               ]),

@@ -186,13 +186,13 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   int? get adAt => (!_listMode && _reelAd != null) ? _adAtIndex!.clamp(0, _items.length) : null;
 
   void _prefetchVideos(int center) {
-    for (var d = -2; d <= 2; d++) {
+    for (var d = -2; d <= 3; d++) {
       final j = center + d;
       if (j < 0 || j >= _items.length) continue;
       final media = _items[j].media.where((m) => m.isVideo).firstOrNull;
       if (media == null) continue;
       ReelVideoCache.prefetchPoster(media.posterUrl);
-      if (d >= -1 && d <= 2) ReelVideoCache.prefetchVideo(media.url);
+      if (d >= -1 && d <= 3) ReelVideoCache.prefetchVideo(media.url);
       if (d >= 1) songPlayer.prefetch(_items[j].song);
     }
   }
@@ -337,16 +337,18 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
           }
           final post = _items[_reelIndexFor(i)];
           final sponsorAd = _inlineSponsorPostId == post.id ? _reelAd : null;
-          return _ReelPage(
-            key: ValueKey('reel-${post.id}'),
-            post: post,
-            sponsorAd: sponsorAd,
-            active: i == _index && _foreground,
-            near: (i - _index).abs() <= 2,
-            muted: _muted,
-            onToggleMute: _toggleMute,
-            onAway: _away,
-            onRemoved: () => _removed(post),
+          return RepaintBoundary(
+            child: _ReelPage(
+              key: ValueKey('reel-${post.id}'),
+              post: post,
+              sponsorAd: sponsorAd,
+              active: i == _index && _foreground,
+              near: (i - _index).abs() <= 3,
+              muted: _muted,
+              onToggleMute: _toggleMute,
+              onAway: _away,
+              onRemoved: () => _removed(post),
+            ),
           );
         },
       ),
