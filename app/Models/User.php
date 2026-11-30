@@ -8,7 +8,7 @@ final class User extends Model
     private const PUBLIC_COLUMNS = 'id, username, email, display_name, bio, avatar_path, avatar_caption, avatar_alt, avatar_privacy, avatar_notify_muted, avatar_updated_at,
         cover_path, cover_caption, cover_alt, cover_privacy, cover_notify_muted, cover_updated_at, birth_date,
         country, website, is_private, is_verified, account_type, creator_category, show_activity, read_receipts, message_privacy,
-        connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, role, status, email_verified_at,
+        connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, notify_suggestions, role, status, email_verified_at,
         restricted_until, restriction_reason, restriction_parts,
         last_seen_at, followers_count, following_count, posts_count, created_at';
 
@@ -77,6 +77,8 @@ final class User extends Model
         'community'          => 'notify_follows',
         'community_request'  => 'notify_follows',
         'community_accepted' => 'notify_follows',
+        'suggest_user'       => 'notify_suggestions',
+        'suggest_community'  => 'notify_suggestions',
     ];
 
     public const MESSAGE_PRIVACY = ['everyone', 'following', 'nobody'];
@@ -179,7 +181,7 @@ final class User extends Model
 
     public static function updateNotificationPrefs(int $id, array $prefs): void
     {
-        $allowed = array_unique(array_values(self::NOTIFY_COLUMNS));
+        $allowed = array_unique(array_merge(array_values(self::NOTIFY_COLUMNS), ['notify_suggestions']));
         $sets = [];
         $params = [];
         foreach ($prefs as $column => $value) {
@@ -305,15 +307,35 @@ final class User extends Model
         return (bool) self::fetchValue('SELECT 1 FROM users WHERE email = ? AND id <> ? LIMIT 1', [$email, $exceptId ?? 0]);
     }
 
-    /** @param array{username:string, email:string, password_hash:string, display_name:string, birth_date:string} $data */
+    /** @param array{username:string, email:string, password_hash:string, display_name:string, birth_date:string, invited_by_user_id?:int|null} $data */
     public static function create(array $data): int
     {
+        $inviter = isset($data['invited_by_user_id']) ? (int) $data['invited_by_user_id'] : null;
         self::execute(
-            'INSERT INTO users (username, email, password_hash, display_name, birth_date, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, NOW())',
-            [$data['username'], $data['email'], $data['password_hash'], $data['display_name'], $data['birth_date']]
+            'INSERT INTO users (username, email, password_hash, display_name, birth_date, invited_by_user_id, last_seen_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())',
+            [$data['username'], $data['email'], $data['password_hash'], $data['display_name'], $data['birth_date'], $inviter > 0 ? $inviter : null]
         );
         return (int) self::db()->lastInsertId();
+    }
+
+    /** Cuenta activa que invitó por enlace de registro (username en ref). */
+    public static function resolveInviterId(?string $username): ?int
+    {
+        $username = mb_strtolower(trim((string) $username));
+        if ($username === '' || !preg_match('/^[a-z0-9_.]{3,30}$/', $username)) {
+            return null;
+        }
+        $id = self::fetchValue("SELECT id FROM users WHERE username = ? AND status = 'active' LIMIT 1", [$username]);
+        return $id !== null && $id !== false ? (int) $id : null;
+    }
+
+    public static function referralCount(int $userId): int
+    {
+        return (int) self::fetchValue(
+            "SELECT COUNT(*) FROM users WHERE invited_by_user_id = ? AND status = 'active'",
+            [$userId]
+        );
     }
 
     public static function updatePasswordHash(int $id, string $hash): void
@@ -338,6 +360,9 @@ final class User extends Model
     /** Actividad de la app o la web en primer plano: renueva «en línea» como máximo cada 20 segundos. */
     public static function touchPresence(array $user): void
     {
+        if (empty($user['show_activity'])) {
+            return;
+        }
         $seen = !empty($user['last_seen_at']) ? strtotime((string) $user['last_seen_at']) : false;
         if ($seen === false || time() - $seen >= 20) {
             self::touchLastSeen((int) $user['id']);

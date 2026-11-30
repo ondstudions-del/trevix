@@ -43,7 +43,7 @@ class _AccountSwitcherState extends State<_AccountSwitcher> {
     final others = context.read<AppState>().otherAccounts;
     for (final a in others) {
       try {
-        final c = Counts.fromJson((await api.request('GET', 'me/counts', asToken: a.token)).map);
+        final c = Counts.fromJson((await api.request('GET', 'me/counts', asToken: a.token, background: true)).map);
         if (mounted) setState(() => _pending[a.id] = c.messages + c.activity);
       } catch (_) {}
     }

@@ -100,9 +100,15 @@ final class Conversation extends Model
             array_unshift($params, $like);
             array_push($params, $like, $like, $like, $like, $like);
         }
+        $partnerReadSql = '(SELECT COALESCE(MAX(rp.last_read_message_id), 0) FROM conversation_participants rp
+             JOIN users ru ON ru.id = rp.user_id AND ru.read_receipts = 1
+             WHERE rp.conversation_id = c.id AND rp.user_id <> cp.user_id AND rp.left_at IS NULL)';
+        $partnerDeliveredSql = '(SELECT COALESCE(MAX(rp.last_delivered_message_id), 0) FROM conversation_participants rp
+             WHERE rp.conversation_id = c.id AND rp.user_id <> cp.user_id AND rp.left_at IS NULL)';
         $rows = self::fetchAll(
             'SELECT ' . self::FIELDS . ', (' . self::UNREAD_SQL . ') AS unread, (' . self::BLOCKED_SQL . ') AS blocked,
                     ' . $match . ' AS search_match, IF(c.type = \'group\', (' . self::MEMBERS_SQL . '), 2) AS members_count,
+                    ' . $partnerReadSql . ' AS partner_last_read, ' . $partnerDeliveredSql . ' AS partner_last_delivered,
                     m.id AS last_id, m.sender_id AS last_sender, m.kind AS last_kind, m.body AS last_body, m.poll AS last_poll, m.media_path AS last_media,
                     m.media_mime AS last_mime, m.gif_kind AS last_gif, m.location_lat AS last_location, m.deleted_at AS last_deleted,
                     m.song_id AS last_song, m.shared_post_id AS last_shared_post, m.context AS last_context, m.e2ee_epoch AS last_e2ee, m.view_once AS last_view_once,
@@ -557,6 +563,7 @@ final class Conversation extends Model
 
         $blocked = !$isGroup && (int) $r['blocked'] > 0;
         $preview = null;
+        $mine = false;
         if ($r['last_id'] !== null) {
             $mine = $r['last_sender'] !== null && (int) $r['last_sender'] === $viewerId;
             if (($r['last_kind'] ?? 'message') === 'system') {
@@ -584,7 +591,7 @@ final class Conversation extends Model
             'user'              => $partner,
             'available'         => $available,
             'blocked'           => $blocked,
-            'online'            => !$isGroup && $available && !$blocked && $viewerShows && User::isOnline($r),
+            'online'            => !$isGroup && $available && !$blocked && $viewerShows && !empty($r['show_activity']) && User::isOnline($r),
             'last_seen_at'      => !$isGroup && $available && !$blocked && $viewerShows ? ($r['last_seen_at'] ?? null) : null,
             'unread'            => (int) $r['unread'],
             'muted'             => (bool) $r['is_muted'],
@@ -603,6 +610,18 @@ final class Conversation extends Model
             'disappear_seconds' => (int) ($r['disappear_seconds'] ?? 0),
             'last_message_at'   => $r['last_message_at'],
         ];
+        $lastId = $r['last_id'] !== null ? (int) $r['last_id'] : 0;
+        if (!$isGroup && User::readReceipts($viewerId)) {
+            $out['last_message_id'] = $lastId;
+            $out['last_message_mine'] = $mine;
+            $out['partner_last_read_id'] = (int) ($r['partner_last_read'] ?? 0);
+            $out['partner_last_delivered_id'] = (int) ($r['partner_last_delivered'] ?? 0);
+        } else {
+            $out['last_message_id'] = 0;
+            $out['last_message_mine'] = false;
+            $out['partner_last_read_id'] = 0;
+            $out['partner_last_delivered_id'] = 0;
+        }
         // La app descifra la vista previa del último mensaje cifrado (el servidor no tiene la clave).
         if (($r['last_e2ee'] ?? null) !== null && ($r['last_deleted'] ?? null) === null && is_string($r['last_body'] ?? null) && $r['last_body'] !== '') {
             $out['preview_e2ee'] = [
@@ -669,6 +688,12 @@ final class Conversation extends Model
         }
         if (str_starts_with($code, 'key:')) {
             return $targetMe ? t('Tu código de seguridad cambió.') : t('Cambió el código de seguridad de {target}.', $p);
+        }
+        if (str_starts_with($code, 'call:')) {
+            return match ($code) {
+                'call:missed' => t('Llamada perdida'),
+                default       => t('Llamada'),
+            };
         }
         [$kind, $arg] = array_pad(explode(':', substr($code, 6), 2), 2, '');
         if (!str_starts_with($code, 'group:')) {

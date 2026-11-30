@@ -51,7 +51,7 @@ final class Auth
                 unset($user['password_hash']);
                 self::$user = $user;
                 // Cada 20 segundos como máximo; la presencia "en línea" usa una ventana de app.presence_window.
-                if (time() - (int) ($_SESSION['_seen_at'] ?? 0) >= 20) {
+                if (!empty($user['show_activity']) && time() - (int) ($_SESSION['_seen_at'] ?? 0) >= 20) {
                     try {
                         User::touchLastSeen($id);
                         $_SESSION['_seen_at'] = time();

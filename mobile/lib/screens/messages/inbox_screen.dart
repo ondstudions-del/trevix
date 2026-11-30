@@ -305,21 +305,26 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
+  bool _canSeePresence(BuildContext context) => context.watch<AppState>().me?.setting('show_activity') ?? true;
+
   @override
   Widget build(BuildContext context) {
+    final canSeePresence = _canSeePresence(context);
     final now = DateTime.now();
-    final recent = _items.where((c) {
+    final recent = canSeePresence
+        ? (_items.where((c) {
       if (c.isGroup || !c.available || c.blocked) return false;
       if (c.online) return true;
       final seen = c.lastSeenAt;
       return seen != null && now.difference(seen) < const Duration(hours: 24);
     }).toList()
-      ..sort((a, b) {
-        if (a.online != b.online) return a.online ? -1 : 1;
-        final aa = a.lastSeenAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        final bb = b.lastSeenAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-        return bb.compareTo(aa);
-      });
+          ..sort((a, b) {
+            if (a.online != b.online) return a.online ? -1 : 1;
+            final aa = a.lastSeenAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bb = b.lastSeenAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bb.compareTo(aa);
+          }))
+        : <Conversation>[];
     final unread = _items.where((c) => c.unread > 0).length;
     final visible = _visible;
     final favorites = _items.where((c) => c.favorite).length;
@@ -696,7 +701,8 @@ class ConversationTile extends StatelessWidget {
               ChatAvatar(
                 conversation: c,
                 size: 56,
-                online: ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt),
+                online: (context.watch<AppState>().me?.setting('show_activity') ?? true) &&
+                    ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt),
               ),
               const SizedBox(width: 12),
               Expanded(

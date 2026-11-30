@@ -129,6 +129,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _applyPartnerPresence(Conversation c, {bool? serverOnline, DateTime? lastSeenAt}) {
     if (lastSeenAt != null) c.lastSeenAt = lastSeenAt;
+    final see = context.read<AppState>().me?.setting('show_activity') ?? true;
+    if (!see) {
+      c.online = false;
+      _online = false;
+      return;
+    }
     final server = serverOnline ?? c.online;
     c.online = server && _resolveOnline(c);
     _online = c.online;
@@ -1471,7 +1477,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final n = c.group?.membersCount ?? 0;
       return plural(n, 'miembro', 'miembros');
     }
-    if (_online) return tr('Activo ahora');
+    final seePresence = context.read<AppState>().me?.setting('show_activity') ?? true;
+    if (seePresence && _online) return tr('Activo ahora');
     return '@${c.user.username}';
   }
 
@@ -1517,7 +1524,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 behavior: HitTestBehavior.opaque,
                 onTap: c != null ? _openInfo : null,
                 child: Row(children: [
-                  if (c != null) ChatAvatar(conversation: c, size: 38, online: _online && !c.isGroup) else Avatar(user: _user!, size: 38),
+                  if (c != null)
+                    ChatAvatar(
+                      conversation: c,
+                      size: 38,
+                      online: (context.watch<AppState>().me?.setting('show_activity') ?? true) && _online && !c.isGroup,
+                    )
+                  else if (_user != null)
+                    Avatar(user: _user!, size: 38),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [

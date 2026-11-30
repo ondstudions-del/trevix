@@ -26,7 +26,7 @@ use Trevix\Models\User;
 final class SettingsService
 {
     /** Interruptores de notificaciones: campo => columna de users. */
-    public const NOTIFY_FIELDS = ['notify_follows', 'notify_likes', 'notify_comments', 'notify_mentions'];
+    public const NOTIFY_FIELDS = ['notify_follows', 'notify_likes', 'notify_comments', 'notify_mentions', 'notify_suggestions'];
 
     public const ADS_FIELDS = ['ads_personalized', 'ads_feed', 'ads_profile', 'ads_stories', 'ads_reels', 'ads_community'];
 
@@ -131,6 +131,9 @@ final class SettingsService
         $messages = [];
         if ($activityChanged) {
             User::updateActivityPrivacy($id, $showActivity, $readReceipts, $messagePrivacy, $connectionsPrivacy);
+            if ($showActivity === 0) {
+                User::markAway($id);
+            }
             $messages[] = t('Guardamos tus preferencias de actividad y mensajes.');
         }
         if ($privacyChanged) {

@@ -300,9 +300,15 @@ class AppState extends ChangeNotifier {
   /// Cambia a otra cuenta guardada. Si su sesión ya no vale, la quita de la lista y lanza el error.
   Future<void> switchTo(SavedAccount account) async {
     if (account.id == me?.id) return;
+    final leaving = api.token;
+    if (leaving != null) {
+      try {
+        await api.request('POST', 'me/presence', body: {'state': 'away'}, asToken: leaving, background: true);
+      } catch (_) {}
+    }
     final Me next;
     try {
-      next = Me.fromJson((await api.request('GET', 'me', asToken: account.token)).map);
+      next = Me.fromJson((await api.request('GET', 'me', asToken: account.token, background: true)).map);
     } on ApiException catch (e) {
       if (e.status == 401 || e.status == 403) {
         await _forgetToken(account.token);
@@ -334,7 +340,7 @@ class AppState extends ChangeNotifier {
   Future<void> _fallback() async {
     for (final a in List.of(accounts)) {
       try {
-        final next = Me.fromJson((await api.request('GET', 'me', asToken: a.token)).map);
+        final next = Me.fromJson((await api.request('GET', 'me', asToken: a.token, background: true)).map);
         api.token = a.token;
         await _storage.write(key: _tokenKey, value: a.token);
         me = next;

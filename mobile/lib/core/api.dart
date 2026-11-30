@@ -114,6 +114,7 @@ class Api {
     Map<String, String>? fields,
     List<Upload> files = const [],
     String? asToken,
+    bool background = false,
     void Function(double)? onProgress,
   }) async {
     final uri = _uri(path, query);
@@ -146,7 +147,9 @@ class Api {
     req.headers['Accept-Language'] = Lang.instance.code;
     final t = asToken ?? token;
     if (t != null) req.headers['Authorization'] = 'Bearer $t';
-    if (background) req.headers['X-Trevix-Background'] = '1';
+    if (background || (asToken != null && asToken != token)) {
+      req.headers['X-Trevix-Background'] = '1';
+    }
     final unlock = privateToken;
     if (unlock != null && asToken == null) req.headers['X-Private-Chats'] = unlock;
 

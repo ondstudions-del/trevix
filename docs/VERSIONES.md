@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.1 (compilación de Android 139)
+
+### App y servidor
+- **Actividad desactivada**: no se actualiza `last_seen`, no se ve «en línea» ni la franja de activos.
+- **Varias cuentas**: solo la cuenta activa marca presencia; consultas con otro token van en segundo plano.
+
 ## Alpha 4.2.0 (compilación de Android 138 · iOS misma rama `mobile/`)
 
 ### App
