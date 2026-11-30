@@ -1384,8 +1384,12 @@ class Conversation {
     final available = j['available'] == null ? true : asBool(j['available']);
     final isGroup = type == 'group';
     final lastSeenAt = asDate(j['last_seen_at']);
-    final online = asBool(j['online']) &&
-        ChatPresence.looksOnline(isGroup: isGroup, available: available, lastSeenAt: lastSeenAt);
+    final online = ChatPresence.resolveOnline(
+      isGroup: isGroup,
+      available: available,
+      serverOnline: asBool(j['online']),
+      lastSeenAt: lastSeenAt,
+    );
     return Conversation(
         type: type,
         theme: asStrOrNull(j['theme']) ?? 'trevix',

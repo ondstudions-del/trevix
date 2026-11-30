@@ -538,6 +538,9 @@ class AppState extends ChangeNotifier {
     verifySession().then((_) {
       if (me != null) refreshCounts();
     });
+    if (me?.setting('show_activity') ?? true) {
+      api.post('me/presence', {'state': 'online'}).then((_) {}, onError: (_) {});
+    }
     _startPolling();
   }
 

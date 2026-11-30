@@ -9,7 +9,15 @@ $prefix = if ($cfg.prefix) { [string]$cfg.prefix } else { '' }
 $auth = [string]$cfg.auth.Trim()
 $rest = [string]$cfg.rest.Trim()
 $h = @('-H', "X-Auth: $auth", '-H', "X-Auth-Rest: $rest", '-H', 'Tus-Resumable: 1.0.0')
-$rels = @('app/Models/User.php', 'app/Models/Conversation.php', 'app/Core/Auth.php', 'app/Services/SettingsService.php')
+$rels = @(
+    'app/Models/User.php',
+    'app/Models/Conversation.php',
+    'app/Core/Auth.php',
+    'app/Services/SettingsService.php',
+    'app/Api/Controllers/MessageController.php',
+    'app/Api/Controllers/MeController.php',
+    'app/Api/Controllers/UserController.php'
+)
 foreach ($rel in $rels) {
     $path = Join-Path $root ($rel -replace '/', '\')
     $len = (Get-Item $path).Length

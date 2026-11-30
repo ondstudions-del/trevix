@@ -218,6 +218,8 @@ final class MeController extends ApiController
         $state = Input::in('state', ['online', 'away'], 'online');
         if ($state === 'away') {
             User::markAway($this->uid());
+        } else {
+            User::touchPresence($this->user());
         }
         Reply::ok(['state' => $state]);
     }

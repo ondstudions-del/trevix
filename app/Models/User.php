@@ -204,7 +204,7 @@ final class User extends Model
             return false;
         }
         $seen = strtotime((string) $user['last_seen_at']);
-        return $seen !== false && time() - $seen <= (int) \Trevix\Core\Config::get('app.presence_window', 240);
+        return $seen !== false && time() - $seen <= (int) \Trevix\Core\Config::get('app.presence_window', 75);
     }
 
     /** Datos mínimos de una cuenta no eliminada para acciones de seguimiento y bloqueo. */

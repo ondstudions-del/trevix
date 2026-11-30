@@ -57,6 +57,10 @@ final class UserController extends ApiController
             : \Trevix\Services\LiveKitService::presentActiveLive(
                 \Trevix\Models\LiveSession::activeLiveForUser((int) $profile['id'])
             );
+        $viewer = $this->user();
+        if (empty($profile['show_activity']) || empty($viewer['show_activity'])) {
+            $data['online'] = false;
+        }
         Reply::ok($data);
     }
 

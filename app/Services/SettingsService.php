@@ -133,6 +133,8 @@ final class SettingsService
             User::updateActivityPrivacy($id, $showActivity, $readReceipts, $messagePrivacy, $connectionsPrivacy);
             if ($showActivity === 0) {
                 User::markAway($id);
+            } elseif (empty($user['show_activity'])) {
+                User::touchLastSeen($id);
             }
             $messages[] = t('Guardamos tus preferencias de actividad y mensajes.');
         }

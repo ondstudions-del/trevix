@@ -701,8 +701,7 @@ class ConversationTile extends StatelessWidget {
               ChatAvatar(
                 conversation: c,
                 size: 56,
-                online: (context.watch<AppState>().me?.setting('show_activity') ?? true) &&
-                    ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt),
+                online: (context.watch<AppState>().me?.setting('show_activity') ?? true) && c.online,
               ),
               const SizedBox(width: 12),
               Expanded(

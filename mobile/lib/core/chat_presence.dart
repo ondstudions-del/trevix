@@ -10,6 +10,19 @@ class ChatPresence {
     final seen = lastSeenAt.toUtc();
     return DateTime.now().toUtc().difference(seen) <= onlineWindow;
   }
+
+  /// El servidor ya aplica privacidad y ventana de presencia; si marca en línea, confiar.
+  /// Sin bandera del servidor, inferir solo con [lastSeenAt] reciente.
+  static bool resolveOnline({
+    required bool isGroup,
+    required bool available,
+    required bool serverOnline,
+    DateTime? lastSeenAt,
+  }) {
+    if (isGroup || !available) return false;
+    if (serverOnline) return true;
+    return looksOnline(isGroup: isGroup, available: available, lastSeenAt: lastSeenAt);
+  }
 }
 
 /// Estado de confirmación del último mensaje propio en chats 1:1.

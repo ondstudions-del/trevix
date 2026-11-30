@@ -122,11 +122,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   ChatPalette get _palette => ChatPalette.of(_conversation?.theme);
   int get _myId => context.read<AppState>().me?.user.id ?? 0;
 
-  bool _resolveOnline(Conversation? c) {
-    if (c == null) return false;
-    return ChatPresence.looksOnline(isGroup: c.isGroup, available: c.available, lastSeenAt: c.lastSeenAt);
-  }
-
   void _applyPartnerPresence(Conversation c, {bool? serverOnline, DateTime? lastSeenAt}) {
     if (lastSeenAt != null) c.lastSeenAt = lastSeenAt;
     final see = context.read<AppState>().me?.setting('show_activity') ?? true;
@@ -135,8 +130,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _online = false;
       return;
     }
-    final server = serverOnline ?? c.online;
-    c.online = server && _resolveOnline(c);
+    final flag = serverOnline ?? c.online;
+    c.online = ChatPresence.resolveOnline(
+      isGroup: c.isGroup,
+      available: c.available,
+      serverOnline: flag,
+      lastSeenAt: c.lastSeenAt,
+    );
     _online = c.online;
   }
 

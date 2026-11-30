@@ -9,6 +9,14 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.2 (compilación de Android 140)
+
+### App
+- **Estado de actividad**: vuelve a mostrarse en bandeja y chat cuando ambos tienen la opción activa (confía en `online` del servidor + `last_seen_at` en poll).
+
+### Servidor
+- Poll de mensajes con `last_seen_at`; `me/presence` online renueva presencia; perfil respeta visibilidad recíproca.
+
 ## Alpha 4.2.1 (compilación de Android 139)
 
 ### App y servidor

@@ -118,7 +118,8 @@ final class MessageController extends ApiController
                 'pinned'  => Present::messages(Message::pinned($conversationId, $uid), $name),
                 'now'     => Message::now(),
                 'seen_id' => Conversation::partnerLastRead($conversationId, $uid),
-                'online'  => (bool) $conversation['online'],
+                'online'       => (bool) $conversation['online'],
+                'last_seen_at' => Present::date($conversation['last_seen_at'] ?? null),
                 'disappear_seconds' => (int) ($conversation['disappear_seconds'] ?? 0),
                 'unread'  => Conversation::unreadCount($uid),
                 'theme'   => $conversation['theme'],
@@ -153,11 +154,12 @@ final class MessageController extends ApiController
         $uid = $this->uid();
         $conversation = $this->conversation((int) $id);
         $term = trim(mb_substr(Request::query('q'), 0, 80));
-        if (mb_strlen($term) < 2) {
-            throw ActionError::field('q', 'Escribe al menos 2 caracteres para buscar.');
+        if (mb_strlen($term) < 1) {
+            throw ActionError::field('q', 'Escribe algo para buscar.');
         }
-        $results = Message::search((int) $conversation['id'], $uid, $term, (int) Config::get('app.chat.search_results', 50));
-        Reply::ok(Present::messages($results, $this->partnerName($conversation)));
+        $limit = (int) Config::get('app.chat.search_results', 80);
+        $results = Message::search((int) $conversation['id'], $uid, $term, $limit);
+        Reply::ok(Present::messages($results, $this->partnerName($conversation)), ['count' => count($results), 'limit' => $limit]);
     }
 
     /**
@@ -564,6 +566,12 @@ final class MessageController extends ApiController
     public function removeStickerFavorite(string $id): never
     {
         Reply::ok(MessageService::removeStickerFavorite($this->uid(), $id));
+    }
+
+  /** PATCH /messages/{id} {body} — editar texto propio (15 min, sin adjuntos). */
+    public function edit(string $id): never
+    {
+        Reply::ok($this->presentOwn(MessageService::edit($this->uid(), (int) $id, Input::str('body'))));
     }
 
     /** DELETE /messages/{id} — solo los propios; queda como «mensaje eliminado». */
