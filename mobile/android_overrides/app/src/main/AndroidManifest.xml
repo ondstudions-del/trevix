@@ -41,6 +41,7 @@
         android:name=".TrevixApp"
         android:icon="@mipmap/ic_launcher"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:enableOnBackInvokedCallback="true">

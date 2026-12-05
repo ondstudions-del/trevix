@@ -11,9 +11,9 @@ use Trevix\Models\ConversationPet;
 /** Rachas con mascota: invitación, actividad diaria, misiones y activos 3D. */
 final class PetStreakService
 {
-    public const ASSET_VERSION = 1;
+    public const ASSET_VERSION = 2;
 
-  private const MISSIONS = [
+    private const MISSIONS = [
         'messages_5'   => ['goal' => 5, 'points' => 4, 'label' => 'Envíen 5 mensajes en el chat'],
         'daily_pair'   => ['goal' => 1, 'points' => 1, 'label' => 'Envíense al menos un mensaje entre ustedes'],
         'media_1'      => ['goal' => 1, 'points' => 4, 'label' => 'Envíense fotos o videos entre ustedes'],
@@ -31,7 +31,8 @@ final class PetStreakService
         $items = [
             ['key' => 'dragon_egg', 'file' => 'dragon-egg.glb', 'mime' => 'model/gltf-binary'],
             ['key' => 'baby_dragon', 'file' => 'baby-dragon.glb', 'mime' => 'model/gltf-binary'],
-            ['key' => 'streak_fire', 'file' => 'streak-fire.lottie', 'mime' => 'application/octet-stream'],
+            // JSON Lottie (el .lottie es zip; la app usa JSON para ColorFilter morado).
+            ['key' => 'streak_fire', 'file' => 'streak-fire.json', 'mime' => 'application/json'],
         ];
         $out = [];
         foreach ($items as $item) {
@@ -56,7 +57,7 @@ final class PetStreakService
 
     public static function touch(int $conversationId, int $viewerId): ?array
     {
-        if (!self::isDirect($conversationId)) {
+        if (!ConversationPet::isDirectConversation($conversationId)) {
             return null;
         }
         ConversationPet::ensureInvite($conversationId, $viewerId);
@@ -141,14 +142,17 @@ final class PetStreakService
     public static function invite(int $conversationId, int $userId): array
     {
         self::assertDirectMember($conversationId, $userId);
-        ConversationPet::ensureInviteOrReopen($conversationId, $userId);
+        $row = ConversationPet::ensureInviteOrReopen($conversationId, $userId);
+        if ($row === null) {
+            throw new ActionError('No se pudo crear la invitación de mascota en este chat.', 422);
+        }
         return self::present($conversationId, $userId) ?? [];
     }
 
     /** @param array{shared_post?:bool, has_media?:bool} $flags */
     public static function onMessage(int $conversationId, int $senderId, array $flags = []): void
     {
-        if (!self::isDirect($conversationId)) {
+        if (!ConversationPet::isDirectConversation($conversationId)) {
             return;
         }
         $pet = ConversationPet::row($conversationId);
@@ -209,17 +213,13 @@ final class PetStreakService
         Conversation::notice($conversationId, $userId, 'pet:removed');
     }
 
-    private static function isDirect(int $conversationId): bool
-    {
-        return (string) ConversationPet::fetchValue('SELECT type FROM conversations WHERE id = ?', [$conversationId]) === 'direct';
-    }
-
     private static function assertDirectMember(int $conversationId, int $userId): void
     {
-        if (Conversation::findFor($conversationId, $userId) === null) {
+        $conversation = Conversation::findFor($conversationId, $userId);
+        if ($conversation === null) {
             throw new ActionError('Esta conversación ya no está disponible.', 404);
         }
-        if (!self::isDirect($conversationId)) {
+        if (($conversation['type'] ?? '') !== 'direct') {
             throw new ActionError('Las mascotas solo están en chats directos.', 422);
         }
     }

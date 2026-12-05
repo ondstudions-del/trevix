@@ -25,6 +25,7 @@ import 'chat_style.dart';
 import 'e2ee_screens.dart';
 import 'group_screens.dart';
 import 'new_message_screen.dart';
+import 'pet_streak_ui.dart';
 import 'private_chats_screens.dart';
 
 /// Bandeja de chats al estilo Messenger: título grande, personas activas, filtros y grupos.
@@ -712,6 +713,7 @@ class ConversationTile extends StatelessWidget {
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
                     if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                    if (c.hasPetStreak) ...[const SizedBox(width: 6), PetStreakChip(days: c.petStreakDays, compact: true)],
                     if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
                     if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
                   ]),

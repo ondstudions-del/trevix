@@ -1408,6 +1408,8 @@ class Conversation {
     this.keyEpoch = 0,
     this.group,
     this.readStates = const [],
+    this.petStreakDays = 0,
+    this.petStage,
   });
 
   factory Conversation.fromJson(Json j) {
@@ -1455,6 +1457,8 @@ class Conversation {
         pinned: asList(j['pinned'], Message.fromJson),
         options: j['options'] is Map ? ChatOptions.fromJson(asMap(j['options'])) : null,
         blockedByMe: asBool(j['blocked_by_me']),
+        petStreakDays: asInt(j['pet_streak_days']),
+        petStage: asStrOrNull(j['pet_stage']),
       );
   }
 
@@ -1514,7 +1518,12 @@ class Conversation {
   /// En los grupos: hasta dónde leyó cada participante (solo en el detalle).
   List<ReadState> readStates;
 
+  /// Racha compartida activa (chats directos). 0 = sin racha.
+  final int petStreakDays;
+  final String? petStage;
+
   bool get isGroup => type == 'group';
+  bool get hasPetStreak => !isGroup && petStreakDays > 0;
 
   String get title => isGroup
       ? (group?.title ?? user.displayName)

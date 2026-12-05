@@ -112,13 +112,15 @@ final class Conversation extends Model
                     m.id AS last_id, m.sender_id AS last_sender, m.kind AS last_kind, m.body AS last_body, m.poll AS last_poll, m.media_path AS last_media,
                     m.media_mime AS last_mime, m.gif_kind AS last_gif, m.location_lat AS last_location, m.deleted_at AS last_deleted,
                     m.song_id AS last_song, m.shared_post_id AS last_shared_post, m.context AS last_context, m.e2ee_epoch AS last_e2ee, m.view_once AS last_view_once,
-                    m.media_cleared_at AS last_cleared, ms.display_name AS last_sender_name, (' . self::TYPING_SQL . ') AS typing
+                    m.media_cleared_at AS last_cleared, ms.display_name AS last_sender_name, (' . self::TYPING_SQL . ') AS typing,
+                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
              LEFT JOIN users u ON u.id = op.user_id
              LEFT JOIN messages m ON m.id = (' . self::LAST_VISIBLE_SQL . ')
              LEFT JOIN users ms ON ms.id = m.sender_id
+             LEFT JOIN conversation_pets pet ON pet.conversation_id = c.id AND pet.status = \'active\'
              WHERE cp.user_id = ? AND cp.left_at IS NULL AND (m.id IS NOT NULL OR c.type = \'group\' OR cp.cleared_until_id IS NOT NULL)
                AND (cp.hidden_at IS NULL OR COALESCE(c.last_message_id, 0) > COALESCE(cp.cleared_until_id, 0))
                AND cp.private_at IS ' . ($private ? 'NOT NULL' : 'NULL') . $where . '
@@ -139,11 +141,13 @@ final class Conversation extends Model
                     (SELECT COALESCE(MAX(rp.last_read_message_id), 0) FROM conversation_participants rp
                       JOIN users ru ON ru.id = rp.user_id AND ru.read_receipts = 1
                       WHERE rp.conversation_id = c.id AND rp.user_id <> cp.user_id AND rp.left_at IS NULL) AS partner_last_read,
-                    NULL AS last_id, NULL AS search_match, 0 AS typing
+                    NULL AS last_id, NULL AS search_match, 0 AS typing,
+                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
              LEFT JOIN users u ON u.id = op.user_id
+             LEFT JOIN conversation_pets pet ON pet.conversation_id = c.id AND pet.status = \'active\'
              WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL
              LIMIT 1',
             [$conversationId, $userId]
@@ -609,6 +613,8 @@ final class Conversation extends Model
             'key_epoch'         => (int) ($r['key_epoch'] ?? 0),
             'disappear_seconds' => (int) ($r['disappear_seconds'] ?? 0),
             'last_message_at'   => $r['last_message_at'],
+            'pet_streak_days'   => (!$isGroup && ($r['pet_streak_days'] ?? null) !== null) ? (int) $r['pet_streak_days'] : 0,
+            'pet_stage'         => (!$isGroup && !empty($r['pet_stage'])) ? (string) $r['pet_stage'] : null,
         ];
         $lastId = $r['last_id'] !== null ? (int) $r['last_id'] : 0;
         if (!$isGroup && User::readReceipts($viewerId)) {
@@ -694,6 +700,15 @@ final class Conversation extends Model
                 'call:missed' => t('Llamada perdida'),
                 default       => t('Llamada'),
             };
+        }
+        if ($code === 'pet:active') {
+            return t('¡La mascota compartida ya está activa! Cuiden el huevo y mantengan la racha.');
+        }
+        if ($code === 'pet:hatched') {
+            return t('¡El huevo se rompió! Su mascota creció gracias a la racha.');
+        }
+        if ($code === 'pet:removed') {
+            return $did('Eliminaste la mascota de racha.', '{name} eliminó la mascota de racha.');
         }
         [$kind, $arg] = array_pad(explode(':', substr($code, 6), 2), 2, '');
         if (!str_starts_with($code, 'group:')) {

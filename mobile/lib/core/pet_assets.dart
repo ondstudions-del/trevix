@@ -12,15 +12,19 @@ class PetAssets {
   PetAssets._();
 
   static const _prefsVersion = 'pet_assets_version';
+  static bool _busy = false;
 
   static Future<void> ensureLatest() async {
+    if (_busy) return;
+    _busy = true;
     try {
       final res = await api.get('pet-streak/assets');
       final version = asInt(res.map['version']);
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getInt(_prefsVersion) == version) {
         final egg = await localPath('dragon_egg');
-        if (egg != null && File(egg).existsSync()) return;
+        final fire = await localPath('streak_fire');
+        if (egg != null && fire != null) return;
       }
       final assets = res.map['assets'];
       if (assets is! List) return;
@@ -33,7 +37,10 @@ class PetAssets {
         await _download(key, url);
       }
       await prefs.setInt(_prefsVersion, version);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _busy = false;
+    }
   }
 
   static Future<String?> localPath(String key) async {
@@ -41,7 +48,7 @@ class PetAssets {
     final file = switch (key) {
       'dragon_egg' => File('${dir.path}/dragon-egg.glb'),
       'baby_dragon' => File('${dir.path}/baby-dragon.glb'),
-      'streak_fire' => File('${dir.path}/streak-fire.lottie'),
+      'streak_fire' => File('${dir.path}/streak-fire.json'),
       _ => null,
     };
     if (file == null || !file.existsSync()) return null;
@@ -67,13 +74,8 @@ class PetAssets {
     return switch (key) {
       'dragon_egg' => '${dir.path}/dragon-egg.glb',
       'baby_dragon' => '${dir.path}/baby-dragon.glb',
-      'streak_fire' => '${dir.path}/streak-fire.lottie',
+      'streak_fire' => '${dir.path}/streak-fire.json',
       _ => null,
     };
-  }
-
-  static String modelSrc(String path) {
-    if (path.startsWith('http')) return path;
-    return Uri.file(path).toString();
   }
 }

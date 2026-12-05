@@ -167,7 +167,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_scroll.hasClients && _scroll.position.extentAfter < 300) _loadOlder();
     });
     _expiry = Timer.periodic(const Duration(seconds: 10), (_) => _dropExpired());
-    unawaited(PetAssets.ensureLatest());
     if (_id != null) {
       AndroidPush.activeChat(_id!);
       final seed = widget.conversation;
@@ -399,10 +398,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     final prev = _pet?.streakDays ?? 0;
+    final prevStage = _pet?.stage;
     _pet = next;
-    if (next.streakDays > prev && next.streakDays > _petStreakAnimAt) {
+    if (next.isInvite || next.showPet) {
+      unawaited(PetAssets.ensureLatest());
+    }
+    final streakUp = next.streakDays > prev && next.streakDays > _petStreakAnimAt;
+    final hatched = prevStage == 'egg' && next.stage == 'baby';
+    if (streakUp || hatched) {
       _petStreakAnim = true;
-      _petStreakAnimAt = next.streakDays;
+      if (streakUp) _petStreakAnimAt = next.streakDays;
     }
   }
 
@@ -416,6 +421,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final res = await api.post('conversations/$_id/pet/accept');
       _applyPet(res.map['pet']);
+      unawaited(PetAssets.ensureLatest());
       if (mounted) toast(context, tr('¡Genial! Cuiden el huevo juntos.'));
     } catch (e) {
       if (mounted) toastError(context, e);
@@ -737,6 +743,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final res = await api.post('conversations/$_id/pet/invite');
       _applyPet(res.map['pet']);
+      // Prefetch GLB/Lottie en disco para cuando acepten y se vea el huevo.
+      unawaited(PetAssets.ensureLatest());
       if (mounted) toast(context, tr('Enviaste la invitación para criar una mascota.'));
     } catch (e) {
       if (mounted) toastError(context, e);
@@ -1653,6 +1661,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           child: Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w700)),
                         ),
                         if (!(c?.isGroup ?? true) && (_user?.isVerified ?? false)) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                        if ((_pet?.streakDays ?? 0) > 0) ...[
+                          const SizedBox(width: 6),
+                          PetStreakChip(days: _pet!.streakDays, compact: true, onTap: _openPetPanel),
+                        ],
                       ]),
                       Row(children: [
                         if (c?.e2ee ?? false) ...[Icon(CupertinoIcons.lock_fill, size: 10, color: Tx.subtle), const SizedBox(width: 3)],
@@ -1677,11 +1689,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ]),
               ),
         actions: [
-          if (c != null && !c.isGroup && (_pet?.streakDays ?? 0) > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: PetStreakFireBadge(days: _pet!.streakDays, onTap: _openPetPanel),
-            ),
           if (c != null && !c.isGroup) ...[
             if (LiveKitConfig.of(context)?.audioCalls ?? false)
               IconButton(
@@ -1698,35 +1705,38 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
         ],
       ),
-      body: Stack(children: [
-        Column(children: [
-        if ((c?.pinned ?? const []).isNotEmpty) _pinnedBanner(c!.pinned),
-        if (_locked) _lockedBanner(),
-        if (_unreadSent > 0) _unreadSentBanner(),
-        if (_pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
-        if (_pet != null && _pet!.showPet) PetChatStrip(pet: _pet!, onTap: _openPetPanel),
-        Expanded(child: ChatWallpaper(name: ChatWallpaper.resolve(c?.wallpaper), child: _body())),
-        if (blocked != null)
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.of(context).padding.bottom),
-            decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
-            child: Row(children: [
-              Icon(CupertinoIcons.lock_fill, size: 16, color: Tx.subtle),
-              const SizedBox(width: 10),
-              Expanded(child: Text(blocked, style: Tx.body(13.5, color: Tx.muted))),
-              if (c?.blockedByMe ?? false)
-                TextButton(onPressed: _unblock, child: Text(tr('Desbloquear'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent))),
-            ]),
-          )
-        else
-          _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
-      ]),
-        if (_petStreakAnim)
-          PetStreakCelebration(onDone: () {
-            if (mounted) setState(() => _petStreakAnim = false);
-          }),
-      ]),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Column(children: [
+            if ((c?.pinned ?? const []).isNotEmpty) _pinnedBanner(c!.pinned),
+            if (_locked) _lockedBanner(),
+            if (_unreadSent > 0) _unreadSentBanner(),
+            if (_pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
+            Expanded(child: ChatWallpaper(name: ChatWallpaper.resolve(c?.wallpaper), child: _body())),
+            if (blocked != null)
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.of(context).padding.bottom),
+                decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+                child: Row(children: [
+                  Icon(CupertinoIcons.lock_fill, size: 16, color: Tx.subtle),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(blocked, style: Tx.body(13.5, color: Tx.muted))),
+                  if (c?.blockedByMe ?? false)
+                    TextButton(onPressed: _unblock, child: Text(tr('Desbloquear'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent))),
+                ]),
+              )
+            else
+              _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
+          ]),
+          if (_pet != null && _pet!.showPet) PetFloatingBubble(pet: _pet!, onTap: _openPetPanel),
+          if (_petStreakAnim)
+            PetStreakCelebration(onDone: () {
+              if (mounted) setState(() => _petStreakAnim = false);
+            }),
+        ],
+      ),
     );
   }
 
