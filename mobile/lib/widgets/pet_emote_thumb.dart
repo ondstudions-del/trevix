@@ -14,6 +14,8 @@ class PetEmoteThumb extends StatelessWidget {
     this.thumbUrl,
     this.height = 72,
     this.seasonal = false,
+    this.motionId,
+    this.animationName,
   });
 
   final String emoteKey;
@@ -21,6 +23,8 @@ class PetEmoteThumb extends StatelessWidget {
   final String? thumbUrl;
   final double height;
   final bool seasonal;
+  final String? motionId;
+  final String? animationName;
 
   @override
   Widget build(BuildContext context) {
@@ -29,6 +33,8 @@ class PetEmoteThumb extends StatelessWidget {
       height: height,
       pack: pack,
       seasonal: seasonal,
+      motionId: motionId,
+      animationName: animationName,
     );
   }
 

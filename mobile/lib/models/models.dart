@@ -764,7 +764,16 @@ class CatalogEntry {
 
 /// GIF o sticker de GIPHY (en comentarios y mensajes).
 class Gif {
-  Gif({required this.id, this.kind = 'gif', required this.url, this.width = 0, this.height = 0, this.title = ''});
+  Gif({
+    required this.id,
+    this.kind = 'gif',
+    required this.url,
+    this.width = 0,
+    this.height = 0,
+    this.title = '',
+    this.animation,
+    this.motion,
+  });
 
   factory Gif.fromJson(Json j) => Gif(
         id: asStr(j['id']),
@@ -773,6 +782,8 @@ class Gif {
         width: asInt(j['width']),
         height: asInt(j['height']),
         title: asStr(j['title']),
+        animation: asStrOrNull(j['animation']),
+        motion: asStrOrNull(j['motion']),
       );
 
   static Gif? maybe(dynamic v) {
@@ -787,6 +798,8 @@ class Gif {
   final int width;
   final int height;
   final String title;
+  final String? animation;
+  final String? motion;
 
   bool get isSticker => kind == 'sticker';
   double get aspect => width > 0 && height > 0 ? (width / height).clamp(0.4, 2.5).toDouble() : 1;

@@ -53,6 +53,7 @@ import 'quick_reactions_sheet.dart';
 import 'view_once_viewer.dart';
 import '../../core/pet_assets.dart';
 import '../../core/pet_emote_assets.dart';
+import '../../core/pet_emote_motions.dart';
 import '../../models/pet_emote.dart';
 import '../../models/pet_streak.dart';
 import '../../widgets/pet_emote_overlay.dart';
@@ -589,12 +590,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final m = emoteIn.last;
         final g = m.gif!;
         unawaited(PetEmoteAssets.ensureKey(g.id));
+        final pack = PetEmoteAssets.itemForKey(g.id)?.pack;
+        final clip = g.animation ??
+            PetEmoteMotions.parseClipFromGif(kind: g.kind, url: g.url) ??
+            PetEmoteMotions.clipFor(pack: pack, motionId: g.motion);
         unawaited(showPetEmoteOverlay(
           context,
           messageId: m.id,
           emoteKey: g.id,
           title: g.title.isNotEmpty ? g.title : tr('Emote'),
           received: true,
+          animationName: clip,
+          motionId: g.motion,
+          pack: pack,
         ));
       }
     } on ApiException catch (e) {
@@ -742,7 +750,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     if (pick.isPetEmote) {
-      await _sendPetEmote(pick.petEmoteKey!);
+      await _sendPetEmote(pick.petEmoteKey!, motion: pick.petEmoteMotion);
       return;
     }
     if (pick.gif != null) {
@@ -758,7 +766,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _input.value = TextEditingValue(text: text.replaceRange(start, end, emoji), selection: TextSelection.collapsed(offset: start + emoji.length));
   }
 
-  Future<void> _sendPetEmote(String key) async {
+  Future<void> _sendPetEmote(String key, {String? motion}) async {
     final cid = _id;
     if (cid == null || key.isEmpty) return;
     PetEmoteItem? item = PetEmoteAssets.itemForKey(key);
@@ -769,6 +777,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted) toast(context, tr('Ese emote no está disponible.'), error: true);
       return;
     }
+    var motionId = motion;
     if (!item.canSend && !item.free) {
       final price = item.price?.formatted ?? Money.local(50).formatted;
       final ok = await showDialog<bool>(
@@ -790,9 +799,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       );
       if (ok != true || !mounted) return;
+      if (motionId == null || motionId.isEmpty) {
+        final picked = await showPetEmoteMotionPicker(context, item);
+        if (picked == null || !mounted) return;
+        motionId = picked.id;
+      }
     }
+    motionId ??= PetEmoteMotions.defaultForPack(item.pack).id;
+    final motionMeta = PetEmoteMotions.byId(item.pack, motionId) ?? PetEmoteMotions.defaultForPack(item.pack);
     try {
-      final res = await api.post('conversations/$cid/pet/emote', {'key': key});
+      final res = await api.post('conversations/$cid/pet/emote', {'key': key, 'motion': motionId});
       if (!mounted) return;
       if (res.map['unlocked'] == true) {
         unawaited(PetEmoteAssets.fetchCatalog(force: true));
@@ -810,7 +826,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             context,
             messageId: msg.id,
             emoteKey: key,
-            title: item.name,
+            title: '${item.name} · ${motionMeta.label}',
+            animationName: motionMeta.clip,
+            motionId: motionMeta.id,
+            pack: item.pack,
           ));
         }
       } else {

@@ -5,11 +5,12 @@ import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../core/pet_emote_assets.dart';
 import '../core/pet_emote_glyphs.dart';
+import '../core/pet_emote_motions.dart';
 import '../core/pet_model_cache.dart';
 import '../core/theme.dart';
 import 'emoji_text.dart';
 
-/// GLB local vía HTTP + animación del modelo (Gobkit).
+/// GLB local vía HTTP + clip de animación del modelo (Gobkit).
 class PetEmoteModelView extends StatefulWidget {
   const PetEmoteModelView({
     super.key,
@@ -19,6 +20,8 @@ class PetEmoteModelView extends StatefulWidget {
     this.seasonal = false,
     this.autoRotate = false,
     this.borderRadius,
+    this.animationName,
+    this.motionId,
   });
 
   final String emoteKey;
@@ -27,6 +30,8 @@ class PetEmoteModelView extends StatefulWidget {
   final bool seasonal;
   final bool autoRotate;
   final BorderRadius? borderRadius;
+  final String? animationName;
+  final String? motionId;
 
   @override
   State<PetEmoteModelView> createState() => _PetEmoteModelViewState();
@@ -35,6 +40,12 @@ class PetEmoteModelView extends StatefulWidget {
 class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   String? _src;
   bool _loading = true;
+
+  String get _clip => PetEmoteMotions.clipFor(
+        pack: widget.pack,
+        motionId: widget.motionId,
+        clipHint: widget.animationName,
+      );
 
   @override
   void initState() {
@@ -45,7 +56,13 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   @override
   void didUpdateWidget(covariant PetEmoteModelView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.emoteKey != widget.emoteKey) unawaited(_load());
+    if (oldWidget.emoteKey != widget.emoteKey) {
+      unawaited(_load());
+    } else if (oldWidget.animationName != widget.animationName ||
+        oldWidget.motionId != widget.motionId ||
+        oldWidget.pack != widget.pack) {
+      setState(() {});
+    }
   }
 
   Future<void> _load() async {
@@ -67,6 +84,7 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
     final ready = _src != null && !_loading;
     final radius = widget.borderRadius ?? const BorderRadius.vertical(top: Radius.circular(14));
     final bg = _thumbGradient(widget.pack, widget.seasonal);
+    final clip = _clip;
     return SizedBox(
       height: widget.height,
       width: double.infinity,
@@ -94,9 +112,10 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
                   curve: Curves.easeOutCubic,
                   child: IgnorePointer(
                     child: ModelViewer(
-                      key: ValueKey('emote-${widget.emoteKey}-${_src!}'),
+                      key: ValueKey('emote-${widget.emoteKey}-$clip-${_src!}'),
                       src: _src!,
                       alt: widget.emoteKey,
+                      animationName: clip,
                       autoPlay: true,
                       autoRotate: widget.autoRotate,
                       cameraControls: false,

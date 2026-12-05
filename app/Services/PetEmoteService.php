@@ -32,12 +32,13 @@ final class PetEmoteService
         $items = [];
         foreach (PetEmote::all() as $row) {
             $key = (string) $row['key'];
+            $pack = (string) $row['pack'];
             $isFree = (int) ($row['free'] ?? 0) === 1;
             $has = $isFree || $staff || isset($owned[$key]);
             $items[] = [
                 'key'           => $key,
                 'name'          => t((string) $row['name_es']),
-                'pack'          => (string) $row['pack'],
+                'pack'          => $pack,
                 'seasonal'      => (int) ($row['seasonal'] ?? 0) === 1,
                 'season_month'  => $row['season_month'] !== null ? (int) $row['season_month'] : null,
                 'price_cents'   => (int) ($row['price_cents'] ?? 0),
@@ -45,16 +46,66 @@ final class PetEmoteService
                 'owned'         => $has,
                 'can_send'      => $has,
                 'glb_url'       => Present::file((string) $row['glb_path']),
-                'thumb_url'     => self::thumbUrl((string) $row['thumb_path'], (string) $row['pack']),
+                'thumb_url'     => self::thumbUrl((string) $row['thumb_path'], $pack),
                 'sort_order'    => (int) ($row['sort_order'] ?? 0),
+                'motions'       => self::motionsForPack($pack),
             ];
         }
         return [
             'version'          => self::ASSET_VERSION,
             'staff_unlimited'  => $staff,
             'price_cents'      => PetEmote::PRICE_CENTS,
+            'motions_by_pack'  => [
+                'default'           => self::motionsForPack(''),
+                'gobkit-human025'   => self::motionsForPack('gobkit-human025'),
+            ],
             'emotes'           => $items,
         ];
+    }
+
+    /**
+     * Movimientos amigables → clips reales del GLB.
+     *
+     * @return list<array{id:string, clip:string, label:string, emoji:string}>
+     */
+    public static function motionsForPack(string $pack): array
+    {
+        if ($pack === 'gobkit-human025') {
+            return [
+                ['id' => 'greet', 'clip' => 'Idle', 'label' => t('Saludo'), 'emoji' => '👋'],
+                ['id' => 'walk', 'clip' => 'Walk', 'label' => t('Paseo'), 'emoji' => '🚶'],
+                ['id' => 'run', 'clip' => 'Run', 'label' => t('Correr'), 'emoji' => '🏃'],
+                ['id' => 'action', 'clip' => 'Attack', 'label' => t('Acción'), 'emoji' => '⚡'],
+                ['id' => 'dance', 'clip' => 'Special', 'label' => t('Baile'), 'emoji' => '💃'],
+                ['id' => 'react', 'clip' => 'Hit', 'label' => t('Reacción'), 'emoji' => '✨'],
+            ];
+        }
+        return [
+            ['id' => 'greet', 'clip' => 'idle', 'label' => t('Saludo'), 'emoji' => '👋'],
+            ['id' => 'walk', 'clip' => 'walk', 'label' => t('Paseo'), 'emoji' => '🚶'],
+            ['id' => 'action', 'clip' => 'attack', 'label' => t('Acción'), 'emoji' => '⚡'],
+            ['id' => 'party', 'clip' => 'attack', 'label' => t('Fiesta'), 'emoji' => '🎉'],
+        ];
+    }
+
+    /** @return array{id:string, clip:string, label:string, emoji:string} */
+    public static function resolveMotion(string $pack, ?string $motionId): array
+    {
+        $list = self::motionsForPack($pack);
+        $want = trim((string) $motionId);
+        if ($want !== '') {
+            foreach ($list as $row) {
+                if ($row['id'] === $want) {
+                    return $row;
+                }
+            }
+        }
+        foreach ($list as $row) {
+            if ($row['id'] === 'dance' || $row['id'] === 'party') {
+                return $row;
+            }
+        }
+        return $list[0];
     }
 
     public static function assetsCatalog(): array
@@ -83,7 +134,7 @@ final class PetEmoteService
      *
      * @return array{message: array, unlocked: bool, balance: ?array}
      */
-    public static function send(array $user, int $conversationId, string $key): array
+    public static function send(array $user, int $conversationId, string $key, ?string $motionId = null): array
     {
         Guard::assertAllowed($user, 'messages');
         Guard::verifiedEmail($user);
@@ -104,6 +155,8 @@ final class PetEmoteService
         if ($emote === null) {
             throw new ActionError('Ese emote ya no está en el catálogo.', 404);
         }
+        $pack = (string) ($emote['pack'] ?? '');
+        $motion = self::resolveMotion($pack, $motionId);
         $rateAction = 'pet_emote_send';
         $rateKey = (string) $uid;
         $rateMsg = 'Enviaste muchos emotes seguidos. Espera {min} min.';
@@ -126,6 +179,10 @@ final class PetEmoteService
         if ($glbUrl === null || $glbUrl === '') {
             throw new ActionError('El modelo 3D de este emote no está disponible.', 503);
         }
+        $clip = (string) $motion['clip'];
+        $motionKey = (string) $motion['id'];
+        $sep = str_contains($glbUrl, '?') ? '&' : '?';
+        $glbUrl .= $sep . 'a=' . rawurlencode($clip) . '&m=' . rawurlencode($motionKey);
 
         $partnerId = (int) ($conversation['user']['id'] ?? 0);
         if ($partnerId < 1) {
@@ -133,7 +190,9 @@ final class PetEmoteService
         }
         $price = (int) ($emote['price_cents'] ?? PetEmote::PRICE_CENTS);
 
-        $result = \Trevix\Core\Database::transaction(static function () use ($user, $uid, $conversationId, $partnerId, $emote, $key, $owned, $staff, $isFree, $price, $glbUrl, &$unlocked, &$balance): array {
+        $result = \Trevix\Core\Database::transaction(static function () use (
+            $user, $uid, $conversationId, $partnerId, $emote, $key, $owned, $staff, $isFree, $price, $glbUrl, $motion, &$unlocked, &$balance
+        ): array {
             if (!$owned) {
                 $charged = WalletService::charge(
                     $user,
@@ -156,15 +215,17 @@ final class PetEmoteService
                 }
             }
             $name = (string) $emote['name_es'];
+            $motionLabel = (string) ($motion['label'] ?? '');
+            $title = $motionLabel !== '' ? ($name . ' · ' . $motionLabel) : $name;
             $gif = [
                 'gif_id'     => $key,
                 'gif_kind'   => 'sticker',
                 'gif_url'    => $glbUrl,
                 'gif_width'  => 512,
                 'gif_height' => 512,
-                'gif_title'  => $name,
+                'gif_title'  => mb_substr($title, 0, 140),
             ];
-            $body = '🐾 ' . $name;
+            $body = '🐾 ' . $title;
             [$convId, $messageId] = Conversation::send($uid, $partnerId, $conversationId, $body, null, null, null, $gif, [
                 'context' => 'pet_emote',
             ]);
@@ -194,13 +255,27 @@ final class PetEmoteService
         if (!self::allowedAssetUrl($url)) {
             return null;
         }
+        $animation = null;
+        $motion = null;
+        $parts = parse_url($url);
+        if (is_array($parts) && !empty($parts['query'])) {
+            parse_str((string) $parts['query'], $q);
+            if (!empty($q['a']) && is_string($q['a'])) {
+                $animation = $q['a'];
+            }
+            if (!empty($q['m']) && is_string($q['m'])) {
+                $motion = $q['m'];
+            }
+        }
         return [
-            'id'     => (string) $row['gif_id'],
-            'kind'   => 'sticker',
-            'url'    => $url,
-            'width'  => (int) ($row['gif_width'] ?? 512),
-            'height' => (int) ($row['gif_height'] ?? 512),
-            'title'  => (string) ($row['gif_title'] ?? ''),
+            'id'         => (string) $row['gif_id'],
+            'kind'       => 'sticker',
+            'url'        => $url,
+            'width'      => (int) ($row['gif_width'] ?? 512),
+            'height'     => (int) ($row['gif_height'] ?? 512),
+            'title'      => (string) ($row['gif_title'] ?? ''),
+            'animation'  => $animation,
+            'motion'     => $motion,
         ];
     }
 

@@ -24,6 +24,7 @@ import '../../widgets/pet_emote_overlay.dart';
 import '../../widgets/pet_emote_model_view.dart';
 import '../../widgets/song_chip.dart';
 import '../../core/pet_emote_assets.dart';
+import '../../core/pet_emote_motions.dart';
 import '../reels/reels_screen.dart' show openReels;
 import 'chat_style.dart';
 import 'chat_video.dart';
@@ -191,14 +192,23 @@ class ChatBubble extends StatelessWidget {
       ));
     } else if (m.context == 'pet_emote' && m.gif != null) {
       final emote = m.gif!;
+      final pack = PetEmoteAssets.itemForKey(emote.id)?.pack;
+      final clip = emote.animation ??
+          PetEmoteMotions.parseClipFromGif(kind: emote.kind, url: emote.url) ??
+          PetEmoteMotions.clipFor(pack: pack, motionId: emote.motion);
       content.add(GestureDetector(
         onTap: () {
           unawaited(PetEmoteAssets.ensureKey(emote.id));
+          // Permitir repetir overlay aunque ya se haya visto.
+          playedPetEmoteOverlays.remove(m.id);
           unawaited(showPetEmoteOverlay(
             context,
             messageId: m.id,
             emoteKey: emote.id,
             title: emote.title.isNotEmpty ? emote.title : tr('Emote'),
+            animationName: clip,
+            motionId: emote.motion,
+            pack: pack,
           ));
         },
         child: Column(crossAxisAlignment: CrossAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
@@ -216,6 +226,9 @@ class ChatBubble extends StatelessWidget {
               child: PetEmoteModelView(
                 emoteKey: emote.id,
                 height: 140,
+                pack: pack,
+                animationName: clip,
+                motionId: emote.motion,
                 borderRadius: BorderRadius.circular(16),
               ),
             ),

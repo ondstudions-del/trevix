@@ -33,15 +33,16 @@ final class PetStreakController extends ApiController
         Reply::ok(PetEmoteService::assetsCatalog());
     }
 
-    /** POST /conversations/{id}/pet/emote { key } */
+    /** POST /conversations/{id}/pet/emote { key, motion? } */
     public function sendEmote(string $id): never
     {
         $key = trim((string) Input::str('key', false));
         if ($key === '') {
             throw ActionError::field('key', 'Elige un emote.');
         }
+        $motion = trim((string) Input::str('motion', false));
         $user = User::findActiveById($this->uid()) ?? throw new ActionError('Inicia sesión para continuar.', 401);
-        $result = PetEmoteService::send($user, (int) $id, $key);
+        $result = PetEmoteService::send($user, (int) $id, $key, $motion !== '' ? $motion : null);
         Reply::ok([
             'message'  => Present::message($result['message'], ''),
             'unlocked' => $result['unlocked'],

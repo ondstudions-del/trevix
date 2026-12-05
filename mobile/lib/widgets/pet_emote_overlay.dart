@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../core/i18n.dart';
 import '../core/pet_emote_assets.dart';
+import '../core/pet_emote_motions.dart';
 import '../core/pet_model_cache.dart';
 import '../core/theme.dart';
 
@@ -18,12 +18,16 @@ Future<void> showPetEmoteOverlay(
   required String emoteKey,
   required String title,
   bool received = false,
+  String? animationName,
+  String? motionId,
+  String? pack,
 }) async {
   if (playedPetEmoteOverlays.contains(messageId)) return;
   playedPetEmoteOverlays.add(messageId);
   await PetEmoteAssets.ensureKey(emoteKey);
   final src = await PetModelCache.resolveEmoteUrl(emoteKey);
   if (!context.mounted || src == null) return;
+  final clip = PetEmoteMotions.clipFor(pack: pack, motionId: motionId, clipHint: animationName);
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
   late OverlayEntry entry;
@@ -31,6 +35,7 @@ Future<void> showPetEmoteOverlay(
     builder: (ctx) => _PetEmoteOverlay(
       src: src,
       title: title,
+      clip: clip,
       received: received,
       onDone: () {
         try {
@@ -40,17 +45,24 @@ Future<void> showPetEmoteOverlay(
     ),
   );
   overlay.insert(entry);
-  await Future<void>.delayed(const Duration(milliseconds: 3000));
+  await Future<void>.delayed(const Duration(milliseconds: 3200));
   try {
     entry.remove();
   } catch (_) {}
 }
 
 class _PetEmoteOverlay extends StatefulWidget {
-  const _PetEmoteOverlay({required this.src, required this.title, required this.onDone, this.received = false});
+  const _PetEmoteOverlay({
+    required this.src,
+    required this.title,
+    required this.clip,
+    required this.onDone,
+    this.received = false,
+  });
 
   final String src;
   final String title;
+  final String clip;
   final bool received;
   final VoidCallback onDone;
 
@@ -67,7 +79,7 @@ class _PetEmoteOverlayState extends State<_PetEmoteOverlay> with TickerProviderS
   void initState() {
     super.initState();
     _in.forward();
-    Future<void>.delayed(const Duration(milliseconds: 2500), () async {
+    Future<void>.delayed(const Duration(milliseconds: 2700), () async {
       if (!mounted) return;
       await _out.forward();
       if (mounted) widget.onDone();
@@ -119,8 +131,10 @@ class _PetEmoteOverlayState extends State<_PetEmoteOverlay> with TickerProviderS
                       height: 160,
                       child: IgnorePointer(
                         child: ModelViewer(
+                          key: ValueKey('overlay-${widget.clip}-${widget.src}'),
                           src: widget.src,
                           alt: widget.title,
+                          animationName: widget.clip,
                           autoPlay: true,
                           autoRotate: false,
                           cameraControls: false,

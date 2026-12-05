@@ -11,7 +11,9 @@ import '../core/paged.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../core/pet_emote_assets.dart';
+import '../core/pet_emote_motions.dart';
 import '../models/pet_emote.dart';
+import 'pet_emote_model_view.dart';
 import 'pet_emote_thumb.dart';
 import '../models/pet_streak.dart';
 import 'common.dart';
@@ -69,17 +71,20 @@ class ChatKeyboardPick {
   const ChatKeyboardPick.emoji(this.emoji)
       : gif = null,
         petInvite = false,
-        petEmoteKey = null;
+        petEmoteKey = null,
+        petEmoteMotion = null;
   const ChatKeyboardPick.gif(this.gif)
       : emoji = null,
         petInvite = false,
-        petEmoteKey = null;
+        petEmoteKey = null,
+        petEmoteMotion = null;
   const ChatKeyboardPick.petInvite()
       : emoji = null,
         gif = null,
         petInvite = true,
-        petEmoteKey = null;
-  const ChatKeyboardPick.petEmote(this.petEmoteKey)
+        petEmoteKey = null,
+        petEmoteMotion = null;
+  const ChatKeyboardPick.petEmote(this.petEmoteKey, {this.petEmoteMotion})
       : emoji = null,
         gif = null,
         petInvite = false;
@@ -88,6 +93,7 @@ class ChatKeyboardPick {
   final Gif? gif;
   final bool petInvite;
   final String? petEmoteKey;
+  final String? petEmoteMotion;
 
   bool get isPetEmote => petEmoteKey != null && petEmoteKey!.isNotEmpty;
 }
@@ -491,11 +497,22 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
     ]);
   }
 
+  Future<void> _pickPetEmote(PetEmoteItem e) async {
+    if (!e.canSend && !e.free) {
+      Navigator.pop(context, ChatKeyboardPick.petEmote(e.key));
+      return;
+    }
+    final motion = await showPetEmoteMotionPicker(context, e);
+    if (!mounted || motion == null) return;
+    Navigator.pop(context, ChatKeyboardPick.petEmote(e.key, petEmoteMotion: motion.id));
+  }
+
   Widget _petEmoteTile(PetEmoteItem e) {
     final locked = !e.canSend;
     final price = e.price?.formatted ?? Money.local(50).formatted;
+    final previewMotion = PetEmoteMotions.defaultForPack(e.pack);
     return InkWell(
-      onTap: () => Navigator.pop(context, ChatKeyboardPick.petEmote(e.key)),
+      onTap: () => unawaited(_pickPetEmote(e)),
       borderRadius: BorderRadius.circular(14),
       child: Container(
         decoration: BoxDecoration(
@@ -510,7 +527,14 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PetEmoteThumb(emoteKey: e.key, pack: e.pack, thumbUrl: e.thumbUrl, seasonal: e.seasonal, height: 72),
+                PetEmoteThumb(
+                  emoteKey: e.key,
+                  pack: e.pack,
+                  thumbUrl: e.thumbUrl,
+                  seasonal: e.seasonal,
+                  height: 72,
+                  motionId: previewMotion.id,
+                ),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
@@ -560,6 +584,7 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
       ),
     );
   }
+
 
   Widget _petEmoteSection(String title, List<PetEmoteItem> items) {
     if (items.isEmpty) return const SizedBox.shrink();
@@ -636,6 +661,112 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
           ),
         ],
       ],
+    );
+  }
+}
+
+Future<PetEmoteMotion?> showPetEmoteMotionPicker(BuildContext context, PetEmoteItem e) {
+  return showModalBottomSheet<PetEmoteMotion>(
+    context: context,
+    backgroundColor: Tx.surface1,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Tx.radiusLg))),
+    builder: (ctx) => _PetEmoteMotionSheet(emote: e),
+  );
+}
+
+class _PetEmoteMotionSheet extends StatefulWidget {
+  const _PetEmoteMotionSheet({required this.emote});
+
+  final PetEmoteItem emote;
+
+  @override
+  State<_PetEmoteMotionSheet> createState() => _PetEmoteMotionSheetState();
+}
+
+class _PetEmoteMotionSheetState extends State<_PetEmoteMotionSheet> {
+  late PetEmoteMotion _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = PetEmoteMotions.defaultForPack(widget.emote.pack);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.emote;
+    final motions = PetEmoteMotions.forPack(e.pack);
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(color: Tx.borderStrong, borderRadius: BorderRadius.circular(99)),
+          ),
+          const SizedBox(height: 14),
+          Text(e.name, style: Tx.display(18, weight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(tr('Elige un movimiento'), style: Tx.body(13.5, color: Tx.muted)),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Tx.radiusLg),
+            child: SizedBox(
+              height: 180,
+              width: double.infinity,
+              child: PetEmoteModelView(
+                emoteKey: e.key,
+                pack: e.pack,
+                seasonal: e.seasonal,
+                height: 180,
+                motionId: _selected.id,
+                borderRadius: BorderRadius.circular(Tx.radiusLg),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final m in motions)
+                InkWell(
+                  onTap: () => setState(() => _selected = m),
+                  borderRadius: BorderRadius.circular(20),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient: _selected.id == m.id ? Tx.brand : null,
+                      color: _selected.id == m.id ? null : Tx.surface3,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: _selected.id == m.id ? Colors.transparent : Tx.border),
+                    ),
+                    child: Text(
+                      '${m.emoji} ${m.label}',
+                      style: Tx.body(
+                        13,
+                        weight: FontWeight.w700,
+                        color: _selected.id == m.id ? Colors.white : Tx.text,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GradientButton(
+            label: tr('Enviar {motion}', {'motion': _selected.label}),
+            onPressed: () => Navigator.pop(context, _selected),
+            height: 48,
+          ),
+        ],
+      ),
     );
   }
 }
