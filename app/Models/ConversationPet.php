@@ -265,4 +265,12 @@ final class ConversationPet extends Model
             [$hidden ? 1 : 0, $conversationId, $userId]
         );
     }
+
+    public static function setAttentionPush(int $conversationId, int $userId, bool $on): void
+    {
+        self::execute(
+            'UPDATE conversation_pet_users SET pet_attention_push = ? WHERE conversation_id = ? AND user_id = ?',
+            [$on ? 1 : 0, $conversationId, $userId]
+        );
+    }
 }

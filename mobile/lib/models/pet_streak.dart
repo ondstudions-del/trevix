@@ -20,6 +20,22 @@ class PetStreakMission {
   final bool completed;
 }
 
+class PetAttentionTip {
+  PetAttentionTip({required this.key, required this.title, required this.body, required this.emoji});
+
+  factory PetAttentionTip.fromJson(Json j) => PetAttentionTip(
+        key: asStr(j['key']),
+        title: asStr(j['title']),
+        body: asStr(j['body']),
+        emoji: asStr(j['emoji'], '🔥'),
+      );
+
+  final String key;
+  final String title;
+  final String body;
+  final String emoji;
+}
+
 class PetStreak {
   PetStreak({
     required this.status,
@@ -32,7 +48,10 @@ class PetStreak {
     required this.myAccepted,
     required this.partnerAccepted,
     required this.petHidden,
+    this.petAttentionPush = true,
+    this.myActiveOn,
     required this.missions,
+    this.attentionTips = const [],
     this.assetsVersion = 1,
   });
 
@@ -62,7 +81,10 @@ class PetStreak {
       myAccepted: asBool(j['my_accepted']),
       partnerAccepted: asBool(j['partner_accepted']),
       petHidden: asBool(j['pet_hidden']),
+      petAttentionPush: asBool(j['pet_attention_push'] ?? 1),
+      myActiveOn: asStrOrNull(j['my_active_on']),
       missions: asList(j['missions'], PetStreakMission.fromJson),
+      attentionTips: asList(j['attention_tips'], PetAttentionTip.fromJson),
       assetsVersion: asInt(j['assets_version'], 1),
     );
   }
@@ -77,7 +99,10 @@ class PetStreak {
   final bool myAccepted;
   final bool partnerAccepted;
   final bool petHidden;
+  final bool petAttentionPush;
+  final String? myActiveOn;
   final List<PetStreakMission> missions;
+  final List<PetAttentionTip> attentionTips;
   final int assetsVersion;
 
   bool get isInvite => status == 'invite';
@@ -86,4 +111,14 @@ class PetStreak {
   bool get showPet => isActive && !petHidden;
   bool get bothAccepted => myAccepted && partnerAccepted;
   String get displayName => (petName != null && petName!.trim().isNotEmpty) ? petName!.trim() : 'Tu mascota';
+
+  /// Hoy (UTC) aún no aportó mensaje → conviene mostrar tips.
+  bool get needsAttentionToday {
+    if (!isActive) return false;
+    final on = myActiveOn;
+    if (on == null || on.isEmpty) return true;
+    final today = DateTime.now().toUtc();
+    final stamp = '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    return on != stamp;
+  }
 }

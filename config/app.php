@@ -148,6 +148,7 @@ return [
             'gift_buy'          => ['max' => 30, 'window' => 60 * 60],
             'gift_send'         => ['max' => 60, 'window' => 60 * 60],
             'pet_emote_send'    => ['max' => 40, 'window' => 5 * 60],
+            'pet_attention_push'=> ['max' => 4, 'window' => 6 * 3600],
             'profile_alert'     => ['max' => 60, 'window' => 60 * 60],
             // OND-ADS: campañas creadas por persona.
             'ad_create'         => ['max' => 10, 'window' => 60 * 60],

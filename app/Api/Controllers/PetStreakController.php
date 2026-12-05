@@ -68,13 +68,14 @@ final class PetStreakController extends ApiController
         Reply::ok(['pet' => PetStreakService::decline((int) $id, $this->uid())]);
     }
 
-    /** PATCH /conversations/{id}/pet {pet_name?, pet_hidden?} */
+    /** PATCH /conversations/{id}/pet {pet_name?, pet_hidden?, pet_attention_push?} */
     public function update(string $id): never
     {
         $name = Input::has('pet_name') ? trim((string) Input::str('pet_name', false)) : null;
         $hidden = Input::has('pet_hidden') ? Input::bool('pet_hidden') : null;
+        $attention = Input::has('pet_attention_push') ? Input::bool('pet_attention_push') : null;
         Reply::ok([
-            'pet'     => PetStreakService::update((int) $id, $this->uid(), $name, $hidden),
+            'pet'     => PetStreakService::update((int) $id, $this->uid(), $name, $hidden, $attention),
             'message' => 'Guardamos los cambios de tu mascota.',
         ]);
     }

@@ -125,6 +125,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   PetStreak? _pet;
   int _petStreakAnimAt = 0;
   bool _petStreakAnim = false;
+  bool _petTipsDismissed = false;
 
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
@@ -1829,8 +1830,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     TextButton(onPressed: _unblock, child: Text(tr('Desbloquear'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent))),
                 ]),
               )
-            else
+            else ...[
+              if (_pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
+                PetAttentionTipsBar(
+                  tips: _pet!.attentionTips,
+                  highlight: _pet!.needsAttentionToday,
+                  onOpen: _openPetPanel,
+                  onDismiss: () => setState(() => _petTipsDismissed = true),
+                ),
               _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
+            ],
           ]),
           if (_pet != null && _pet!.showPet)
             PetFloatingBubble(

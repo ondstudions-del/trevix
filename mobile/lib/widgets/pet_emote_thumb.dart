@@ -1,12 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../core/pet_emote_assets.dart';
+import '../core/pet_emote_glyphs.dart';
 import '../core/theme.dart';
 import '../models/pet_emote.dart';
-import 'pet_emote_model_view.dart';
+import 'emoji_text.dart';
 
-/// Miniatura del emote: modelo 3D animado (GLB local).
-class PetEmoteThumb extends StatelessWidget {
+/// Miniatura ligera (emoji / .thumb local). Sin WebView: la rejilla no mata el rendimiento.
+class PetEmoteThumb extends StatefulWidget {
   const PetEmoteThumb({
     super.key,
     required this.emoteKey,
@@ -27,16 +31,7 @@ class PetEmoteThumb extends StatelessWidget {
   final String? animationName;
 
   @override
-  Widget build(BuildContext context) {
-    return PetEmoteModelView(
-      emoteKey: emoteKey,
-      height: height,
-      pack: pack,
-      seasonal: seasonal,
-      motionId: motionId,
-      animationName: animationName,
-    );
-  }
+  State<PetEmoteThumb> createState() => _PetEmoteThumbState();
 
   static Gradient thumbGradient(String? pack, bool seasonal) {
     if (seasonal) {
@@ -58,4 +53,59 @@ class PetEmoteThumb extends StatelessWidget {
   }
 }
 
-void prefetchPetEmoteModels(Iterable<PetEmoteItem> items) => PetEmoteAssets.schedulePrefetch(items);
+class _PetEmoteThumbState extends State<PetEmoteThumb> {
+  String? _thumbFile;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  @override
+  void didUpdateWidget(covariant PetEmoteThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.emoteKey != widget.emoteKey) unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final local = await PetEmoteAssets.localThumbPath(widget.emoteKey);
+    if (local != null && mounted) {
+      setState(() => _thumbFile = local);
+      return;
+    }
+    // No forzar descarga del GLB solo por la rejilla: se baja al abrir el picker de movimiento.
+    if ((widget.thumbUrl ?? '').isNotEmpty) {
+      unawaited(PetEmoteAssets.ensureKey(widget.emoteKey).whenComplete(() async {
+        final t = await PetEmoteAssets.localThumbPath(widget.emoteKey);
+        if (mounted && t != null) setState(() => _thumbFile = t);
+      }));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final thumb = _thumbFile;
+    final bg = PetEmoteThumb.thumbGradient(widget.pack, widget.seasonal);
+    return Container(
+      height: widget.height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: bg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: thumb != null
+          ? Image.file(File(thumb), fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.low)
+          : Center(
+              child: Text(
+                petEmoteGlyph(widget.emoteKey),
+                style: emojiGlyphStyle(fontSize: widget.height * 0.44),
+                textAlign: TextAlign.center,
+              ),
+            ),
+    );
+  }
+}
+
+void prefetchPetEmoteModels(Iterable<PetEmoteItem> items) => PetEmoteAssets.schedulePrefetch(items.take(6));

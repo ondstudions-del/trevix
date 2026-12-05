@@ -549,6 +549,59 @@ Future<void> openPetStreakSheet(
                         ]),
                       ]),
                     ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: Tx.surface2,
+                        borderRadius: BorderRadius.circular(Tx.radiusLg),
+                        border: Border.all(color: Tx.border),
+                      ),
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        value: current.petAttentionPush,
+                        activeColor: Tx.purple500,
+                        title: Text(tr('Avisos de atención'), style: Tx.body(14.5, weight: FontWeight.w700)),
+                        subtitle: Text(
+                          tr('Cada 6 horas, si falta cariño, les avisamos a ambos padres (mensaje, emote, Story, post…).'),
+                          style: Tx.body(12, color: Tx.muted, height: 1.3),
+                        ),
+                        onChanged: (v) => patch({'pet_attention_push': v}),
+                      ),
+                    ),
+                    if (current.attentionTips.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      Text(tr('Cómo cuidar a tu mascota'), style: Tx.display(16, weight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      Text(
+                        tr('Estas ideas aparecen cuando la mascota está activa. Hazlas juntos para subir la racha.'),
+                        style: Tx.body(13, color: Tx.muted, height: 1.35),
+                      ),
+                      const SizedBox(height: 10),
+                      for (final tip in current.attentionTips)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                            decoration: BoxDecoration(
+                              color: Tx.surface2,
+                              borderRadius: BorderRadius.circular(Tx.radiusMd),
+                              border: Border.all(color: Tx.border),
+                            ),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(tip.emoji, style: const TextStyle(fontSize: 22)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(tip.title, style: Tx.body(14, weight: FontWeight.w700)),
+                                  const SizedBox(height: 2),
+                                  Text(tip.body, style: Tx.body(12.5, color: Tx.muted, height: 1.3)),
+                                ]),
+                              ),
+                            ]),
+                          ),
+                        ),
+                    ],
                     const SizedBox(height: 22),
                     Text(tr('Ayuda a tu mascota a crecer'), style: Tx.display(16, weight: FontWeight.w700)),
                     const SizedBox(height: 10),
@@ -676,6 +729,59 @@ class _StreakMilestoneRow extends StatelessWidget {
         ),
       ),
     ]);
+  }
+}
+
+/// Barra compacta sobre el composer: tips de cuidado cuando la mascota está activa.
+class PetAttentionTipsBar extends StatelessWidget {
+  const PetAttentionTipsBar({
+    super.key,
+    required this.tips,
+    required this.onOpen,
+    required this.onDismiss,
+    this.highlight = false,
+  });
+
+  final List<PetAttentionTip> tips;
+  final VoidCallback onOpen;
+  final VoidCallback onDismiss;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tips.isEmpty) return const SizedBox.shrink();
+    final tip = tips[DateTime.now().hour % tips.length];
+    return Material(
+      color: highlight ? Tx.alpha(Tx.warning, .12) : Tx.surface1,
+      child: InkWell(
+        onTap: onOpen,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: Tx.border))),
+          child: Row(children: [
+            Text(tip.emoji, style: const TextStyle(fontSize: 18)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  highlight ? tr('La mascota pide atención') : tip.title,
+                  style: Tx.body(12.5, weight: FontWeight.w700),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(tip.body, style: Tx.body(11.5, color: Tx.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ]),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: onDismiss,
+              icon: Icon(CupertinoIcons.xmark, size: 16, color: Tx.subtle),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

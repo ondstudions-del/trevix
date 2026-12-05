@@ -106,9 +106,7 @@ class PetEmoteAssets {
         final sha = asStr(j['sha256']);
         if (key.isEmpty || url.isEmpty) continue;
         manifest['keys'][key] = {'url': url, 'sha256': sha};
-        if (await localPath(key) == null) {
-          unawaited(ensureKey(key));
-        }
+        // No descargar todos los GLB al abrir el catálogo (ahorra datos, batería y espacio).
       }
       final file = File('${(await _dir()).path}/manifest.json');
       await file.writeAsString(jsonEncode(manifest));

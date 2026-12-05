@@ -109,10 +109,13 @@ final class PetStreakService
             'growth_next'       => $growthNext,
             'my_accepted'       => $me['accepted_at'] !== null,
             'partner_accepted'  => $partnerAccepted,
-            'pet_hidden'        => (bool) $me['pet_hidden'],
-            'hatched_at'        => Present::date($pet['hatched_at']),
-            'assets_version'    => self::ASSET_VERSION,
-            'missions'          => $missions,
+            'pet_hidden'           => (bool) $me['pet_hidden'],
+            'pet_attention_push'   => !isset($me['pet_attention_push']) || (int) $me['pet_attention_push'] === 1,
+            'my_active_on'         => $me['active_on'] ?? null,
+            'hatched_at'           => Present::date($pet['hatched_at']),
+            'assets_version'       => self::ASSET_VERSION,
+            'missions'             => $missions,
+            'attention_tips'       => ($pet['status'] ?? '') === 'active' ? PetAttentionPushService::tipsForApp() : [],
         ];
     }
 
@@ -193,7 +196,7 @@ final class PetStreakService
         }
     }
 
-    public static function update(int $conversationId, int $userId, ?string $name, ?bool $hidden): array
+    public static function update(int $conversationId, int $userId, ?string $name, ?bool $hidden, ?bool $attentionPush = null): array
     {
         self::assertDirectMember($conversationId, $userId);
         if ($name !== null) {
@@ -202,6 +205,9 @@ final class PetStreakService
         }
         if ($hidden !== null) {
             ConversationPet::setHidden($conversationId, $userId, $hidden);
+        }
+        if ($attentionPush !== null) {
+            ConversationPet::setAttentionPush($conversationId, $userId, $attentionPush);
         }
         return self::present($conversationId, $userId) ?? [];
     }
