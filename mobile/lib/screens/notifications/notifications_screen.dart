@@ -57,6 +57,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.initState();
     tabReselect.addListener(_onReselect);
     activityPulse.addListener(_onActivityPulse);
+    // Antes no se llamaba a refresh(): la pestaña se quedaba en «Cargando…» hasta un pull o un push.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
+  }
+
+  void _ensureLoaded() {
+    if (!mounted) return;
+    final list = _list;
+    if (!list.loaded && !list.loading) list.refresh();
+  }
+
+  void _setFilter(String filter) {
+    if (_filter == filter) return;
+    setState(() => _filter = filter);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
   }
 
   @override
@@ -302,9 +316,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                 child: Row(children: [
-                  PillChip(label: tr('Todas'), selected: _filter == 'all', onTap: () => setState(() => _filter = 'all')),
+                  PillChip(label: tr('Todas'), selected: _filter == 'all', onTap: () => _setFilter('all')),
                   const SizedBox(width: 8),
-                  PillChip(label: tr('Menciones'), icon: CupertinoIcons.at, selected: _filter == 'mentions', onTap: () => setState(() => _filter = 'mentions')),
+                  PillChip(label: tr('Menciones'), icon: CupertinoIcons.at, selected: _filter == 'mentions', onTap: () => _setFilter('mentions')),
                 ]),
               ),
             ),

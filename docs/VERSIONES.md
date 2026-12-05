@@ -9,6 +9,9 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.5 (compilación de Android 155)
+- Notificaciones: carga al abrir la pestaña (ya no se queda en «Cargando…»); precarga en segundo plano; listado del servidor más rápido + índice `(user_id, id)`.
+
 ## Alpha 4.3.4 (compilación de Android 154)
 - Notificaciones: el swipe ya no bloquea los toques de **Más** / **Eliminar** (menú y borrado vuelven a responder).
 

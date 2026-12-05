@@ -65,6 +65,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           await e2ee.load(uid);
         } catch (_) {}
       }
+      // Precarga la bandeja en segundo plano para que al abrir la pestaña ya esté lista.
+      if (mounted && !_visited.contains(3)) {
+        setState(() => _visited.add(3));
+      }
     });
   }
 

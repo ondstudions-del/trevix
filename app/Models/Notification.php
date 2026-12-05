@@ -426,15 +426,27 @@ final class Notification extends Model
             $params[] = $beforeId;
         }
 
-        $rows = self::fetchAll(
-            self::LIST_SQL . " WHERE n.user_id = ? AND (n.actor_id IS NULL OR a.status = 'active')$where
+        // 1) Solo ids (rápido con índice user_id/id). 2) Detalle solo de esa página.
+        $idRows = self::fetchAll(
+            "SELECT n.id FROM notifications n
+             LEFT JOIN users a ON a.id = n.actor_id
+             WHERE n.user_id = ? AND (n.actor_id IS NULL OR a.status = 'active')$where
              ORDER BY n.id DESC
              LIMIT " . ($limit + 1),
             $params
         );
+        $hasMore = count($idRows) > $limit;
+        $ids = array_map(static fn (array $r): int => (int) $r['id'], array_slice($idRows, 0, $limit));
+        if ($ids === []) {
+            return ['items' => [], 'hasMore' => false, 'nextBefore' => null];
+        }
 
-        $hasMore = count($rows) > $limit;
-        $items = array_map([self::class, 'present'], array_slice($rows, 0, $limit));
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $rows = self::fetchAll(
+            self::LIST_SQL . " WHERE n.id IN ($in) ORDER BY n.id DESC",
+            $ids
+        );
+        $items = array_map([self::class, 'present'], $rows);
         return [
             'items'      => $items,
             'hasMore'    => $hasMore,
