@@ -2,6 +2,7 @@
 config/local.php
 config/paypal.credentials.php
 config/livekit.credentials.php
+config/gemini.credentials.php
 .env
 
 # Registros y caché

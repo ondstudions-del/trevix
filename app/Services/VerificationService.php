@@ -6,37 +6,43 @@ namespace Trevix\Services;
 use DomainException;
 use Trevix\Core\ActionError;
 use Trevix\Core\Config;
+use Trevix\Core\Database;
 use Trevix\Models\AuditLog;
 use Trevix\Models\Notification;
 use Trevix\Models\RateLimit;
 use Trevix\Models\User;
+use Trevix\Models\VerificationAccess;
 use Trevix\Models\VerificationRequest;
+use Trevix\Models\Wallet;
 use Trevix\Models\Warning;
 
 /**
- * Verificado: requisitos (seguidores, promedio de «Me gusta» en las últimas publicaciones y sin advertencias
- * recientes), solicitud desde la app y decisión de un administrador. Los requisitos se comprueban siempre en el
- * servidor al pedirlo; la app solo los muestra.
+ * Verificado: requisitos orgánicos (seguidores, «Me gusta», invitaciones y sin advertencias) o vía de pago anual
+ * (24 USD / 12 meses; las advertencias siguen siendo obligatorias). Solicitud desde la app y decisión del equipo.
  */
 final class VerificationService
 {
     public static function rules(): array
     {
         $c = (array) Config::get('app.verification', []);
+        $fee = WalletService::settingCents('verification_apply_fee', 0);
         return [
-            'min_followers' => (int) ($c['min_followers'] ?? 1000),
+            'min_followers' => (int) ($c['min_followers'] ?? 500),
             'min_avg_likes' => (int) ($c['min_avg_likes'] ?? 100),
             'min_posts'     => (int) ($c['min_posts'] ?? 5),
             'recent_posts'  => (int) ($c['recent_posts'] ?? 10),
+            'min_invites'   => (int) ($c['min_invites'] ?? 30),
             'warning_days'  => (int) ($c['warning_days'] ?? 30),
             'reapply_days'  => (int) ($c['reapply_days'] ?? 30),
+            'paid_months'   => max(1, min(36, (int) ($c['paid_months'] ?? 12))),
+            'apply_fee'     => $fee,
         ];
     }
 
     /**
-     * Requisitos y si la cuenta los cumple ahora mismo.
+     * Requisitos y avance actual.
      *
-     * @return array{eligible: bool, checks: list<array>, stats: array}
+     * @return array{meets_requirements: bool, warnings_ok: bool, fee_required: bool, checks: list<array>, stats: array}
      */
     public static function eligibility(array $user): array
     {
@@ -45,13 +51,25 @@ final class VerificationService
         $followers = (int) $user['followers_count'];
         $likes = VerificationRequest::likeStats($id, $rules['recent_posts']);
         $lastWarning = Warning::latestActiveSince($id, $rules['warning_days']);
+        $invites = User::referralCount($id);
         $enoughPosts = $likes['posts'] >= $rules['min_posts'];
+
+        $followersOk = $followers >= $rules['min_followers'];
+        $likesOk = $enoughPosts && $likes['avg_likes'] >= $rules['min_avg_likes'];
+        $invitesOk = $invites >= $rules['min_invites'];
+        $warningsOk = $lastWarning === null;
+        $meetsRequirements = $followersOk && $likesOk && $invitesOk && $warningsOk;
+
+        $paidActive = VerificationAccess::hasActive($id);
+        $fee = $rules['apply_fee'];
+        $feeRequired = !$meetsRequirements && $warningsOk;
+        $feeOk = !$feeRequired || $paidActive || $fee <= 0;
 
         $checks = [
             [
                 'key'      => 'followers',
                 'label'    => t('{n} seguidores o más', ['n' => self::number($rules['min_followers'])]),
-                'ok'       => $followers >= $rules['min_followers'],
+                'ok'       => $followersOk,
                 'current'  => $followers,
                 'required' => $rules['min_followers'],
                 'detail'   => $followers === 1
@@ -61,7 +79,7 @@ final class VerificationService
             [
                 'key'      => 'likes',
                 'label'    => t('Promedio de {likes} «Me gusta» en tus últimas publicaciones (mínimo {posts})', ['likes' => $rules['min_avg_likes'], 'posts' => $rules['min_posts']]),
-                'ok'       => $enoughPosts && $likes['avg_likes'] >= $rules['min_avg_likes'],
+                'ok'       => $likesOk,
                 'current'  => $likes['avg_likes'],
                 'required' => $rules['min_avg_likes'],
                 'detail'   => $enoughPosts
@@ -69,9 +87,19 @@ final class VerificationService
                     : t('Necesitas al menos {min} publicaciones propias (tienes {posts}).', ['min' => $rules['min_posts'], 'posts' => $likes['posts']]),
             ],
             [
+                'key'      => 'invites',
+                'label'    => t('Compartir TREVIX con al menos {n} amigos (cuentas que se registraron con tu enlace)', ['n' => self::number($rules['min_invites'])]),
+                'ok'       => $invitesOk,
+                'current'  => $invites,
+                'required' => $rules['min_invites'],
+                'detail'   => $invites === 1
+                    ? t('{n} amigo se registró con tu enlace.', ['n' => self::number($invites)])
+                    : t('{n} amigos se registraron con tu enlace.', ['n' => self::number($invites)]),
+            ],
+            [
                 'key'      => 'warnings',
                 'label'    => t('Sin advertencias en los últimos {n} días', ['n' => $rules['warning_days']]),
-                'ok'       => $lastWarning === null,
+                'ok'       => $warningsOk,
                 'current'  => Warning::activeCountSince($id, $rules['warning_days']),
                 'required' => 0,
                 'detail'   => $lastWarning === null
@@ -81,29 +109,70 @@ final class VerificationService
                         'until' => full_date(date('Y-m-d H:i:s', strtotime($lastWarning) + $rules['warning_days'] * 86400), false),
                     ]),
             ],
+            [
+                'key'      => 'fee',
+                'label'    => t('{amount} cada {months} meses (solo si no cumples los demás requisitos)', [
+                    'amount'  => WalletService::money($fee),
+                    'months'  => $rules['paid_months'],
+                ]),
+                'ok'       => $feeOk,
+                'current'  => $paidActive ? 1 : 0,
+                'required' => $feeRequired ? 1 : 0,
+                'optional' => !$feeRequired,
+                'detail'   => !$feeRequired
+                    ? t('Cumples los requisitos: no hace falta pagar.')
+                    : ($paidActive
+                        ? t('Tu acceso de pago está vigente hasta el {date}.', ['date' => full_date((string) VerificationAccess::expiresAt($id), false)])
+                        : ($fee <= 0
+                            ? t('Puedes enviar la solicitud sin costo adicional.')
+                            : t('Sin advertencias recientes: puedes pagar {amount} por {months} meses y enviar la solicitud.', [
+                                'amount' => WalletService::money($fee),
+                                'months' => $rules['paid_months'],
+                            ]))),
+            ],
         ];
+
         return [
-            'eligible' => !in_array(false, array_column($checks, 'ok'), true),
-            'checks'   => $checks,
-            'stats'    => ['followers' => $followers, 'avg_likes' => $likes['avg_likes'], 'posts' => $likes['posts']],
+            'meets_requirements' => $meetsRequirements,
+            'warnings_ok'        => $warningsOk,
+            'fee_required'       => $feeRequired,
+            'checks'             => $checks,
+            'stats'              => [
+                'followers' => $followers,
+                'avg_likes' => $likes['avg_likes'],
+                'posts'     => $likes['posts'],
+                'invites'   => $invites,
+            ],
         ];
     }
 
-    /** Estado completo para la pantalla de la app: insignia, requisitos, última solicitud y si puede pedirlo. */
+    /** Estado completo para la pantalla de la app. */
     public static function status(array $user): array
     {
         $verified = (bool) $user['is_verified'];
         $eligibility = self::eligibility($user);
         $latest = VerificationRequest::latestFor((int) $user['id']);
+        $rules = self::rules();
         $blocked = self::blockedReason($user, $latest, $eligibility);
+        $username = (string) $user['username'];
         return [
-            'verified'    => $verified,
-            'eligible'    => $eligibility['eligible'],
-            'checks'      => $eligibility['checks'],
-            'request'     => $latest !== null ? self::presentRequest($latest) : null,
-            'can_apply'   => $blocked === null,
-            'blocked_reason' => $blocked,
-            'categories'  => array_map(static fn ($k, $v) => ['key' => $k, 'label' => t($v)], array_keys(VerificationRequest::CATEGORIES), VerificationRequest::CATEGORIES),
+            'verified'           => $verified,
+            'eligible'           => $eligibility['meets_requirements'],
+            'meets_requirements' => $eligibility['meets_requirements'],
+            'fee_required'       => $eligibility['fee_required'],
+            'warnings_ok'        => $eligibility['warnings_ok'],
+            'checks'             => $eligibility['checks'],
+            'request'            => $latest !== null ? self::presentRequest($latest) : null,
+            'can_apply'          => $blocked === null,
+            'blocked_reason'     => $blocked,
+            'invite_url'         => absolute_url('register.php?ref=' . rawurlencode($username)),
+            'paid_access_until'  => VerificationAccess::expiresAt((int) $user['id']),
+            'rules'              => [
+                'apply_fee'   => WalletService::amount($rules['apply_fee']),
+                'paid_months' => $rules['paid_months'],
+                'min_invites' => $rules['min_invites'],
+            ],
+            'categories'         => array_map(static fn ($k, $v) => ['key' => $k, 'label' => t($v)], array_keys(VerificationRequest::CATEGORIES), VerificationRequest::CATEGORIES),
         ];
     }
 
@@ -138,8 +207,46 @@ final class VerificationService
 
         Guard::rateLimit('verification_request', (string) $id, 'Enviaste demasiadas solicitudes. Inténtalo en {min} min.');
         RateLimit::hit('verification_request', (string) $id);
+
+        $rules = self::rules();
+        $meets = $eligibility['meets_requirements'];
+        $path = 'organic';
+        $feeCents = 0;
+        $feePaid = false;
+
+        if (!$meets) {
+            $path = 'paid';
+            $feeCents = $rules['apply_fee'];
+            if (!VerificationAccess::hasActive($id) && $feeCents > 0) {
+                Database::transaction(static function () use ($user, $id, $feeCents, $rules, &$feePaid): void {
+                    Wallet::lock($id);
+                    $charged = WalletService::charge($user, $id, $feeCents, 'adjustment', [], t('Acceso anual para solicitud de verificado'));
+                    if ($charged['balance'] === null) {
+                        throw new ActionError(t('Tu saldo no alcanza: el acceso cuesta {amount}. Recarga tu monedero.', [
+                            'amount' => WalletService::money($feeCents),
+                        ]), 402);
+                    }
+                    VerificationAccess::extend($id, $rules['paid_months'], $feeCents);
+                    $feePaid = !WalletService::infiniteWallet($user);
+                });
+            } else {
+                $feePaid = VerificationAccess::hasActive($id);
+            }
+        }
+
         $stats = $eligibility['stats'];
-        VerificationRequest::create($id, $category, $fullName, $note !== '' ? $note : null, $stats['followers'], $stats['avg_likes'], min(255, $stats['posts']));
+        VerificationRequest::create(
+            $id,
+            $category,
+            $fullName,
+            $note !== '' ? $note : null,
+            $stats['followers'],
+            $stats['avg_likes'],
+            min(255, $stats['posts']),
+            $path,
+            $feeCents,
+            $feePaid
+        );
         return self::status($user);
     }
 
@@ -193,6 +300,8 @@ final class VerificationService
             'category_label' => VerificationRequest::CATEGORIES[$r['category']] ?? $r['category'],
             'full_name'      => $r['full_name'],
             'note'           => $r['note'],
+            'apply_path'     => $r['apply_path'] ?? 'organic',
+            'fee_paid'       => (bool) ($r['fee_paid'] ?? false),
             'status'         => $r['status'],
             'status_label'   => VerificationRequest::STATUSES[$r['status']] ?? $r['status'],
             'decision_note'  => $r['decision_note'],
@@ -215,7 +324,10 @@ final class VerificationService
             && strtotime((string) $latest['reviewed_at']) > time() - $days * 86400) {
             return t('Podrás volver a pedirlo desde el {date}.', ['date' => full_date(date('Y-m-d H:i:s', strtotime((string) $latest['reviewed_at']) + $days * 86400), false)]);
         }
-        if (!$eligibility['eligible']) {
+        if (!$eligibility['warnings_ok']) {
+            return t('Sin advertencias en los últimos {n} días es obligatorio, incluso con la vía de pago.', ['n' => self::rules()['warning_days']]);
+        }
+        if (!$eligibility['meets_requirements'] && !$eligibility['fee_required']) {
             return t('Aún no cumples todos los requisitos.');
         }
         return null;

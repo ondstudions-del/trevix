@@ -21,7 +21,7 @@ use Trevix\Services\MusicService;
 /** Biblioteca de música, canciones de cada artista, panel del artista y revisión por moderación. */
 final class MusicController extends ApiController
 {
-    private const ADMIN_STATUSES = ['pending', 'published', 'rejected', 'removed', 'withdrawn'];
+    private const ADMIN_STATUSES = ['pending', 'published', 'rejected', 'removed', 'withdrawn', 'untitled'];
 
     /** GET /music?q=&genre=&sort=recent|popular&source=trevix|original&page= */
     public function library(): never
@@ -169,7 +169,31 @@ final class MusicController extends ApiController
         Reply::ok(['message' => t($message), 'song' => $song !== null ? Present::song($song) : null]);
     }
 
-    /** GET /admin/music?status=pending|published|rejected|removed|withdrawn&q=&page= */
+    /**
+     * POST /admin/sounds/{id} — moderador/admin: título, artist (nombre mostrado), featuring?, cover?, remove_cover?
+     */
+    public function adminEditSound(string $id): never
+    {
+        $multipart = str_starts_with(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/');
+        if ($multipart && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && $_POST === [] && $_FILES === []) {
+            throw new ActionError('El archivo supera el tamaño que acepta el servidor.', 413);
+        }
+        $title = Input::has('title') ? Input::str('title') : null;
+        $artist = Input::has('artist') ? Input::str('artist') : null;
+        $featuring = Input::has('featuring') ? Input::str('featuring') : null;
+        $message = MusicService::editSoundStaff(
+            $this->user(),
+            (int) $id,
+            $title,
+            $artist,
+            $featuring,
+            Input::bool('remove_cover') === true,
+        );
+        $song = Song::findPublished((int) $id, $this->uid());
+        Reply::ok(['message' => t($message), 'song' => $song !== null ? Present::song($song) : null]);
+    }
+
+    /** GET /admin/music?status=pending|published|rejected|removed|withdrawn|untitled&q=&page= */
     public function adminList(): never
     {
         $status = Request::queryIn('status', self::ADMIN_STATUSES, 'pending');

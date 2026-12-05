@@ -72,7 +72,7 @@ $postPrompt = $firstName !== '' ? t('¿Qué quieres compartir, {name}?', ['name'
                 <?php \Trevix\Core\View::partial('gif-field'); ?>
 
                 <fieldset class="composer__backgrounds" data-composer-backgrounds hidden>
-                    <legend class="composer__legend"><?= icon('palette') ?> <?= e(t('Fondo del hilo')) ?></legend>
+                    <legend class="composer__legend"><?= icon('palette') ?> <?= e(t('Fondo de la publicación')) ?></legend>
                     <label class="bg-swatch bg-swatch--none" data-tooltip="<?= e(t('Sin fondo')) ?>">
                         <input class="sr-only" type="radio" name="background" value="" checked>
                         <span class="sr-only"><?= e(t('Sin fondo')) ?></span>
@@ -237,7 +237,7 @@ $postPrompt = $firstName !== '' ? t('¿Qué quieres compartir, {name}?', ['name'
             <div class="composer__submit">
                 <span class="char-counter" data-char-counter aria-live="polite"><?= $maxBody ?></span>
                 <button type="submit" class="btn btn--primary" data-composer-submit
-                    <?= Auth::check() ? '' : 'disabled aria-disabled="true" data-tooltip="' . e(t('Inicia sesión para publicar')) . '"' ?>><?= e(t('Publicar')) ?></button>
+                    <?= Auth::check() ? '' : 'disabled aria-disabled="true" data-tooltip="' . e(t('Inicia sesión o crea una cuenta para publicar')) . '"' ?>><?= e(t('Publicar')) ?></button>
             </div>
         </footer>
     </form>

@@ -22,6 +22,7 @@ use Trevix\Models\Community;
  */
 $private = $community['visibility'] === 'private';
 $viewerId = (int) ($viewer['id'] ?? 0);
+View::partial('guest-cta', ['guestCta' => $guestCta ?? false]);
 $limits = Config::get('app.limits');
 $csrfAction = static function (string $action, int $userId, string $label, string $class, string $icon, string $confirm = '') use ($community): string {
     return '<form method="post" action="' . e(url('api/communities.php')) . '"'

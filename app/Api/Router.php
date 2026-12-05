@@ -26,6 +26,7 @@ final class Router
         'code'     => '([A-Za-z0-9]{4,12})',
         'gif'      => '([A-Za-z0-9_-]{1,64})',
         'clientId' => '(tvx_[A-Za-z0-9]{16,64})',
+        'token'    => '([A-Za-z0-9_-]{8,128})',
     ];
 
     /** @return array{handler: list<string>, access: string, params: list<string>} */

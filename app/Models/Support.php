@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Trevix\Models;
 
 use Trevix\Core\Config;
+use Trevix\Core\Password;
 
 /**
  * Atención al cliente: la cuenta de soporte (app.ix.username), los mensajes de su chat que necesita IX y las
@@ -48,6 +49,54 @@ final class Support extends Model
     {
         $account = self::account();
         return $account !== null ? (int) $account['id'] : null;
+    }
+
+    /** Crea la cuenta @soport si falta (solo sistema; sin inicio de sesión público). */
+    public static function ensureAccount(): ?array
+    {
+        if (self::account() !== null) {
+            return self::account();
+        }
+        $username = mb_strtolower(trim((string) Config::get('app.ix.username', 'soport')));
+        if ($username === '' || !preg_match('/^[a-z0-9_]{2,30}$/', $username)) {
+            return null;
+        }
+        if (User::usernameExists($username)) {
+            self::resetAccountCache();
+            $row = self::fetchOne(
+                "SELECT id, username, display_name, status FROM users WHERE username = ? LIMIT 1",
+                [$username]
+            );
+            if ($row !== null && ($row['status'] ?? 'active') !== 'active') {
+                User::reactivate((int) $row['id']);
+            }
+            self::resetAccountCache();
+            return self::account();
+        }
+        $email = 'soporte.trevix@ond-s.com';
+        if (User::emailExists($email)) {
+            $email = 'ix+' . $username . '@ond-s.com';
+        }
+        $hash = Password::hash(bin2hex(random_bytes(24)));
+        $id = User::create([
+            'username'      => $username,
+            'email'           => $email,
+            'password_hash'   => $hash,
+            'display_name'    => (string) Config::get('app.ix.name', 'IX'),
+            'birth_date'      => '1990-01-01',
+        ]);
+        self::execute(
+            "UPDATE users SET status = 'active', email_verified_at = NOW(), message_privacy = 'everyone',
+                    bio = ? WHERE id = ?",
+            [t('Asistente de soporte de TREVIX. Escríbeme para dudas, errores o sugerencias.'), $id]
+        );
+        self::resetAccountCache();
+        return self::account();
+    }
+
+    private static function resetAccountCache(): void
+    {
+        self::$account = null;
     }
 
     public static function isAccount(int $userId): bool

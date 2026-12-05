@@ -91,6 +91,7 @@ return [
     'Cancelar anuncio' => 'Cancel ad',
     'Anuncio de {name}' => 'Ad by {name}',
     'Patrocinado' => 'Sponsored',
+    'Patrocinador' => 'Sponsor',
     'Ver comunidad' => 'View community',
     'Abrir grupo' => 'Open group',
     '{n} anuncios por revisar' => '{n} ads to review',

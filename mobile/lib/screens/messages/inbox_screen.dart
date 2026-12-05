@@ -25,6 +25,7 @@ import 'chat_style.dart';
 import 'e2ee_screens.dart';
 import 'group_screens.dart';
 import 'new_message_screen.dart';
+import '../../core/pet_model_cache.dart';
 import 'pet_streak_ui.dart';
 import 'private_chats_screens.dart';
 
@@ -58,6 +59,7 @@ class _InboxScreenState extends State<InboxScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(PetModelCache.warmAssets());
     unawaited(_bootstrapInbox());
     _poll = Timer.periodic(const Duration(seconds: 4), (_) => _refresh(silent: true));
     WidgetsBinding.instance.addPostFrameCallback((_) {

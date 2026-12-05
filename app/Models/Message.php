@@ -5,6 +5,7 @@ namespace Trevix\Models;
 
 use Trevix\Services\GiftService;
 use Trevix\Services\Giphy;
+use Trevix\Services\PetEmoteService;
 use Trevix\Services\MediaUpload;
 use Trevix\Services\PushNotifier;
 
@@ -119,7 +120,7 @@ final class Message extends Model
         foreach ($messages as &$message) {
             $message['story'] = $stories[(int) ($message['story_id'] ?? 0)] ?? null;
             $message['poll'] = $polls[(int) $message['id']] ?? null;
-            $message['gif'] = Giphy::fromRow($message);
+            $message['gif'] = Giphy::fromRow($message) ?? PetEmoteService::presentGifFromRow($message);
             // «gift_thanks» nunca debe mostrar el sticker del regalo (evita que parezca un reenvío).
             $giftRow = (($message['context'] ?? '') === 'gift_thanks')
                 ? null

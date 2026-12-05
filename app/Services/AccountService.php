@@ -139,9 +139,14 @@ final class AccountService
             throw ActionError::fields($errors);
         }
 
+        $inviterId = User::resolveInviterId(isset($input['ref']) ? (string) $input['ref'] : null);
+
         $hash = Password::hash($password);
         try {
-            $id = User::create($data + ['password_hash' => $hash]);
+            $id = User::create($data + [
+                'password_hash'       => $hash,
+                'invited_by_user_id'  => $inviterId,
+            ]);
         } catch (PDOException $e) {
             if ($e->getCode() === '23000') {
                 $message = 'El usuario o el correo ya están registrados.';

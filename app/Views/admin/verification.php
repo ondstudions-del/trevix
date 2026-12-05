@@ -32,11 +32,14 @@ $emptyTexts = [
 </nav>
 
 <p class="content-row__muted">
-    <?= e(t('Requisitos: {followers} seguidores, promedio de {likes} «Me gusta» en las últimas publicaciones (mínimo {posts}) y ninguna advertencia en los últimos {days} días.', [
+    <?= e(t('Requisitos orgánicos: {followers} seguidores, promedio de {likes} «Me gusta» (mínimo {posts} publicaciones), {invites} registros con enlace de invitación y sin advertencia en {days} días. Vía de pago: {fee} cada {months} meses (sin advertencias igualmente obligatorio).', [
         'followers' => number_format($rules['min_followers'], 0, ',', '.'),
         'likes'     => (int) $rules['min_avg_likes'],
         'posts'     => (int) $rules['min_posts'],
+        'invites'   => (int) ($rules['min_invites'] ?? 30),
         'days'      => (int) $rules['warning_days'],
+        'fee'       => \Trevix\Services\WalletService::money((int) ($rules['apply_fee'] ?? 2400)),
+        'months'    => (int) ($rules['paid_months'] ?? 12),
     ])) ?>
     <?= e(t('Se piden desde la app.')) ?>
 </p>
@@ -74,6 +77,9 @@ $emptyTexts = [
                                 'likes'     => compact_number((int) $r['avg_likes']),
                                 'posts'     => (int) $r['posts_counted'],
                             ])) ?>
+                            <?php if (($r['apply_path'] ?? 'organic') === 'paid'): ?>
+                                · <span class="chip chip--muted"><?= e(t('Vía de pago')) ?></span>
+                            <?php endif; ?>
                             · <?= e(t('enviada')) ?> <?= time_tag((string) $r['created_at']) ?>
                         </p>
                         <?php if ($r['now'] !== null): ?>

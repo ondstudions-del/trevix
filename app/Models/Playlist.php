@@ -3,20 +3,25 @@ declare(strict_types=1);
 
 namespace Trevix\Models;
 
+use Trevix\Services\ImageUpload;
+
 /**
  * Listas de reproducción de reels de los creadores de contenido. Los videos se ven en el orden en que se
  * agregaron a la lista (el primero que se agregó va primero).
  */
 final class Playlist extends Model
 {
-    private const COLUMNS = 'pl.id, pl.user_id, pl.title, pl.description, pl.created_at, pl.updated_at,
+    private const COLUMNS = 'pl.id, pl.user_id, pl.title, pl.description, pl.cover_custom, pl.created_at, pl.updated_at,
         u.username, u.display_name, u.avatar_path, u.is_verified, u.is_private,
         (SELECT COUNT(*) FROM playlist_posts pc JOIN posts cp ON cp.id = pc.post_id AND cp.status = \'published\'
             WHERE pc.playlist_id = pl.id) AS items_count,
-        (SELECT pm.poster_path FROM playlist_posts pp
-            JOIN posts vp ON vp.id = pp.post_id AND vp.status = \'published\'
-            JOIN post_media pm ON pm.post_id = pp.post_id AND pm.type = \'video\'
-            WHERE pp.playlist_id = pl.id ORDER BY pp.added_at, pp.post_id, pm.position LIMIT 1) AS cover_path';
+        COALESCE(
+            IF(pl.cover_custom = 1 AND pl.cover_path IS NOT NULL AND pl.cover_path <> \'\', pl.cover_path, NULL),
+            (SELECT pm.poster_path FROM playlist_posts pp
+                JOIN posts vp ON vp.id = pp.post_id AND vp.status = \'published\'
+                JOIN post_media pm ON pm.post_id = pp.post_id AND pm.type = \'video\'
+                WHERE pp.playlist_id = pl.id ORDER BY pp.added_at, pp.post_id, pm.position LIMIT 1)
+        ) AS cover_path';
 
     public static function find(int $id): ?array
     {
@@ -48,9 +53,13 @@ final class Playlist extends Model
         return (int) self::fetchValue('SELECT COUNT(*) FROM playlists WHERE user_id = ?', [$userId]);
     }
 
-    public static function create(int $userId, string $title, ?string $description): int
+    public static function create(int $userId, string $title, ?string $description, ?string $coverPath = null): int
     {
-        self::execute('INSERT INTO playlists (user_id, title, description) VALUES (?, ?, ?)', [$userId, $title, $description]);
+        $custom = $coverPath !== null && $coverPath !== '' ? 1 : 0;
+        self::execute(
+            'INSERT INTO playlists (user_id, title, description, cover_path, cover_custom) VALUES (?, ?, ?, ?, ?)',
+            [$userId, $title, $description, $coverPath, $custom]
+        );
         return (int) self::db()->lastInsertId();
     }
 
@@ -59,8 +68,33 @@ final class Playlist extends Model
         self::execute('UPDATE playlists SET title = ?, description = ? WHERE id = ?', [$title, $description, $id]);
     }
 
+    /** Portada personalizada; con $remove quita la propia y vuelve a la miniatura del primer video. */
+    public static function setCover(int $id, ?string $coverPath, bool $remove): void
+    {
+        if ($remove) {
+            $row = self::fetchOne('SELECT cover_path, cover_custom FROM playlists WHERE id = ? LIMIT 1', [$id]);
+            if ($row !== null && !empty($row['cover_custom'])) {
+                ImageUpload::delete($row['cover_path'] ?? null);
+            }
+            self::execute('UPDATE playlists SET cover_path = NULL, cover_custom = 0 WHERE id = ?', [$id]);
+            return;
+        }
+        if ($coverPath === null || $coverPath === '') {
+            return;
+        }
+        $row = self::fetchOne('SELECT cover_path, cover_custom FROM playlists WHERE id = ? LIMIT 1', [$id]);
+        if ($row !== null && !empty($row['cover_custom'])) {
+            ImageUpload::delete($row['cover_path'] ?? null);
+        }
+        self::execute('UPDATE playlists SET cover_path = ?, cover_custom = 1 WHERE id = ?', [$coverPath, $id]);
+    }
+
     public static function delete(int $id): void
     {
+        $row = self::fetchOne('SELECT cover_path, cover_custom FROM playlists WHERE id = ? LIMIT 1', [$id]);
+        if ($row !== null && !empty($row['cover_custom'])) {
+            ImageUpload::delete($row['cover_path'] ?? null);
+        }
         self::execute('DELETE FROM playlists WHERE id = ?', [$id]);
     }
 
@@ -106,6 +140,7 @@ final class Playlist extends Model
             'description' => (string) ($r['description'] ?? ''),
             'items_count' => (int) $r['items_count'],
             'cover_path'  => $r['cover_path'],
+            'cover_custom' => !empty($r['cover_custom']),
             'created_at'  => $r['created_at'],
             'updated_at'  => $r['updated_at'],
             'user'        => [

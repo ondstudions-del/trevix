@@ -36,8 +36,8 @@ abstract class Controller
         $preview = $this->isPreview();
         return [
             'trends'      => $preview ? DemoData::trends() : Hashtag::trending(5),
-            'suggestions' => $preview ? DemoData::suggestions() : Follow::suggestions((int) Auth::id(), 3),
-            'communities' => $preview ? array_slice(DemoData::communities(), 0, 3) : Community::suggestions((int) Auth::id(), 3),
+            'suggestions' => $preview ? DemoData::suggestions() : Follow::suggestions((int) (Auth::id() ?? 0), 3),
+            'communities' => $preview ? array_slice(DemoData::communities(), 0, 3) : Community::suggestions((int) (Auth::id() ?? 0), 3),
         ];
     }
 

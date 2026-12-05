@@ -22,4 +22,13 @@ final class Authenticate
         Session::flash('info', 'Inicia sesión para continuar.');
         Response::redirect(url('login.php'));
     }
+
+    /**
+     * Lectura pública: permite invitados (y scrapers OG/Google) en post/perfil/comunidad/música.
+     * Las acciones (comentar, seguir, etc.) siguen exigiendo sesión en sus endpoints.
+     */
+    public static function allowGuest(): void
+    {
+        // Intencionadamente vacío: documenta el acceso abierto frente a handle().
+    }
 }

@@ -17,6 +17,7 @@ use Trevix\Models\Community;
 use Trevix\Models\Post;
 use Trevix\Services\MediaUpload;
 use Trevix\Services\PostService;
+use Trevix\Services\Seo;
 use Trevix\Services\Translator;
 
 /** Crear, ver, editar y eliminar publicaciones; me gusta y guardados. */
@@ -102,10 +103,10 @@ final class PostController extends Controller
         Response::json(['ok' => true] + $result);
     }
 
-    /** post.php?id= : publicación con sus comentarios paginados. */
+    /** post.php?id= : publicación con sus comentarios paginados (también para invitados si es pública). */
     public function show(): void
     {
-        Authenticate::handle();
+        Authenticate::allowGuest();
         $id = (int) Request::query('id');
         $viewer = $this->viewer();
 
@@ -125,9 +126,15 @@ final class PostController extends Controller
             return;
         }
 
-        $uid = (int) $viewer['id'];
+        $uid = (int) ($viewer['id'] ?? 0);
         $post = $id > 0 ? Post::findVisible($id, $uid) : null;
         if ($post === null) {
+            // Contenido privado / solo seguidores: invita a iniciar sesión en lugar de 404 genérico si hay sesión y no se ve.
+            if ($uid < 1 && $id > 0) {
+                Session::set('_intended', (string) ($_SERVER['REQUEST_URI'] ?? ''));
+                Session::flash('info', t('Inicia sesión para ver esta publicación.'));
+                Response::redirect(url('login.php'));
+            }
             Response::abort(404, 'Esta publicación no existe o ya no está disponible.');
         }
         Post::recordViews([$id], $uid);
@@ -252,25 +259,15 @@ final class PostController extends Controller
     private function renderPost(array $post, array $comments, int $page): void
     {
         $viewer = $this->viewer();
-        $body = trim(preg_replace('/\s+/u', ' ', strip_tags((string) ($post['body'] ?? ''))) ?? '');
-        $ogImage = null;
-        foreach ($post['media'] ?? [] as $media) {
-            $type = (string) ($media['type'] ?? 'image');
-            $path = $type !== 'video'
-                ? (string) ($media['src'] ?? '')
-                : (string) ($media['poster'] ?? $media['src'] ?? '');
-            if ($path === '') {
-                continue;
-            }
-            $ogImage = preg_match('#^https?://#i', $path) ? $path : absolute_url(ltrim($path, '/'));
-            break;
-        }
+        $seo = Seo::post($post);
         $this->render('pages/post', [
-            'title'       => t('{name} en TREVIX', ['name' => $post['user']['display_name']]),
-            'description' => $body !== ''
-                ? mb_substr($body, 0, 180) . (mb_strlen($body) > 180 ? '…' : '')
-                : t('{name} compartió una publicación en TREVIX.', ['name' => $post['user']['display_name']]),
-            'ogImage'     => $ogImage,
+            'title'       => $seo['title'],
+            'description' => $seo['description'],
+            'ogImage'     => $seo['ogImage'],
+            'canonical'   => $seo['canonical'],
+            'robots'      => $seo['robots'],
+            'ogType'      => $seo['ogType'],
+            'jsonLd'      => $seo['jsonLd'],
             'activeNav'   => '',
             'post'        => $post,
             'comments'    => $comments['comments'],
@@ -278,6 +275,7 @@ final class PostController extends Controller
             'hasMore'     => $comments['hasMore'],
             'canModerate' => $viewer !== null && (int) $viewer['id'] === (int) $post['user']['id'],
             'aside'       => $this->asideData(),
+            'guestCta'    => $viewer === null,
         ]);
     }
 

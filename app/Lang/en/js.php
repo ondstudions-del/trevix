@@ -116,6 +116,7 @@ return [
 
     // music.js
     'No se pudo reproducir la canción.' => 'Couldn\'t play the song.',
+    'Inicia sesión para reproducir videos y canciones.' => 'Log in to play videos and songs.',
     'Reproducir' => 'Play',
     'Pausar' => 'Pause',
     'Reproducir «{title}»' => 'Play “{title}”',

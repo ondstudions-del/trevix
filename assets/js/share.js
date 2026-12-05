@@ -29,9 +29,15 @@
         return;
     }
     const link = $('[data-app-open-link]', banner);
+    const storeLink = $('[data-app-store-link]', banner);
+    const storeUrl = isAndroid ? banner.dataset.storeAndroid : banner.dataset.storeIos;
     if (isAndroid) {
         link.href = link.dataset.androidHref;
         $('[data-app-open-name]', banner).textContent = t('TREVIX para Android');
+    }
+    if (storeLink && storeUrl) {
+        storeLink.href = storeUrl;
+        storeLink.hidden = false;
     }
     banner.hidden = false;
     $('[data-app-open-close]', banner).addEventListener('click', () => {
@@ -47,6 +53,9 @@
         const timer = window.setTimeout(() => {
             if (!document.hidden) {
                 window.Trevix.toast(t('Instala TREVIX en tu {device} para abrir este enlace en la app.', { device: isAndroid ? 'Android' : 'iPhone' }), 'info', 4500);
+                if (storeLink && storeUrl && window.confirm(t('¿Descargar TREVIX ahora?'))) {
+                    window.location.href = storeUrl;
+                }
             }
         }, 1600);
         document.addEventListener('visibilitychange', () => window.clearTimeout(timer), { once: true });

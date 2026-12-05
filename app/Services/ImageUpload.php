@@ -90,7 +90,7 @@ final class ImageUpload
                 throw new RuntimeException('No se pudo guardar la imagen.');
             }
 
-            return $folder . '/' . $name;
+            return self::publish($folder . '/' . $name);
         }
 
         if (!extension_loaded('gd')) {
@@ -123,7 +123,7 @@ final class ImageUpload
             throw new RuntimeException('No se pudo guardar la imagen.');
         }
 
-        return $folder . '/' . $name;
+        return self::publish($folder . '/' . $name);
     }
 
     /** Carpeta de los comprobantes de pago: dentro de storage/, que nunca se sirve por HTTP (solo los ve el panel). */
@@ -236,7 +236,8 @@ final class ImageUpload
             if (!move_uploaded_file($path, $dir . '/' . $name)) {
                 throw new RuntimeException('No se pudo guardar la imagen.');
             }
-            return ['path' => self::GIFT_FOLDER . '/' . $name, 'width' => (int) $info[0], 'height' => (int) $info[1]];
+            $rel = self::publish(self::GIFT_FOLDER . '/' . $name);
+            return ['path' => $rel, 'width' => (int) $info[0], 'height' => (int) $info[1]];
         }
 
         if (!extension_loaded('gd')) {
@@ -263,13 +264,15 @@ final class ImageUpload
         if (!$saved) {
             throw new RuntimeException('No se pudo guardar la imagen.');
         }
-        return ['path' => self::GIFT_FOLDER . '/' . $name, 'width' => $outW, 'height' => $outH];
+        $rel = self::publish(self::GIFT_FOLDER . '/' . $name);
+        return ['path' => $rel, 'width' => $outW, 'height' => $outH];
     }
 
     /** Borra la imagen de un regalo (solo si nunca se vendió: los envíos guardan la misma ruta). */
     public static function deleteGift(?string $relativePath): void
     {
         if ($relativePath !== null && preg_match('#^' . preg_quote(self::GIFT_FOLDER, '#') . '/[a-f0-9]{32}\.(gif|webp|png)$#', $relativePath)) {
+            ObjectStorage::purge($relativePath);
             @unlink(BASE_PATH . '/' . $relativePath);
         }
     }
@@ -300,6 +303,7 @@ final class ImageUpload
         }
         foreach (array_unique(self::FOLDERS) as $folder) {
             if (preg_match('#^' . preg_quote($folder, '#') . '/[a-f0-9]{32}\.(webp|jpg|gif|png)$#', $relativePath)) {
+                ObjectStorage::purge($relativePath);
                 $file = BASE_PATH . '/' . $relativePath;
                 if (is_file($file)) {
                     @unlink($file);
@@ -307,6 +311,12 @@ final class ImageUpload
                 return;
             }
         }
+    }
+
+    private static function publish(string $relative): string
+    {
+        ObjectStorage::mirror($relative);
+        return $relative;
     }
 
     /** Recorta al centro con la proporción de destino y escala sin agrandar más de lo necesario. */

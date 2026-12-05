@@ -5,6 +5,7 @@
 .admin-body {
     --admin-sidebar: 248px;
     --admin-pad: clamp(1rem, 2vw, 2rem);
+    --admin-topbar-h: 4.1rem;
     background:
         radial-gradient(900px 420px at 0% -10%, rgba(37, 99, 235, 0.08), transparent 55%),
         radial-gradient(700px 380px at 100% 0%, rgba(124, 58, 237, 0.07), transparent 50%),
@@ -99,6 +100,7 @@
     display: grid;
     gap: 1rem;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 0.15rem 0.15rem 0.5rem;
     scrollbar-width: thin;
 }
@@ -124,10 +126,10 @@
     gap: 0.65rem;
     padding: 0.55rem 0.65rem;
     border-radius: 10px;
-    color: #C8C8D0;
+    color: var(--text-muted);
     font-size: 0.9rem;
     font-weight: 500;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition: background-color var(--dur-fast, 120ms) ease, color var(--dur-fast, 120ms) ease;
 }
 
 .admin__link .icon {
@@ -561,6 +563,17 @@ a.chip--danger:hover {
 .audit-list,
 .reporter-list {
     display: grid;
+}
+
+.report-row,
+.audit-entry {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
+}
+
+.content-row:not(:has(.admin-menu)) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
 }
 
 .report-row + .report-row,
@@ -1062,7 +1075,7 @@ a.chip--danger:hover {
 }
 
 .admin-menu[open] {
-    z-index: 50;
+    z-index: 2;
 }
 
 .admin-menu summary {
@@ -1078,6 +1091,7 @@ a.chip--danger:hover {
     position: absolute;
     right: 0;
     top: calc(100% + 6px);
+    bottom: auto;
     z-index: 50;
     display: grid;
     gap: var(--sp-4);
@@ -1089,11 +1103,41 @@ a.chip--danger:hover {
     box-shadow: var(--shadow-lg);
 }
 
-/* Si el menú está cerca del borde inferior del panel, abre hacia arriba. */
-.content-row:last-child .admin-menu__panel,
-.content-list > .content-row:nth-last-child(-n+2) .admin-menu__panel {
-    top: auto;
-    bottom: calc(100% + 6px);
+/* En listas largas (soporte, música…): el formulario se despliega debajo, sin flotar sobre otros bloques. */
+.content-list .admin-menu {
+    width: 100%;
+    max-width: 360px;
+}
+
+.content-list .admin-menu__panel {
+    position: static;
+    width: 100%;
+    max-width: none;
+    margin-top: 0.45rem;
+    box-shadow: var(--shadow-md);
+}
+
+.content-list .content-row__actions {
+    flex-direction: column;
+    align-items: stretch;
+    min-width: min(320px, 38vw);
+    max-width: 400px;
+}
+
+.content-list .content-row {
+    align-items: flex-start;
+}
+
+@media (max-width: 900px) {
+    .content-list .content-row {
+        flex-direction: column;
+    }
+
+    .content-list .content-row__actions {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+    }
 }
 
 .admin-menu__panel form {
@@ -1108,7 +1152,11 @@ a.chip--danger:hover {
 
 /* ---------- Tabla de usuarios ---------- */
 .table-wrap {
-    overflow-x: auto;
+    overflow: auto;
+    max-height: min(72vh, 880px);
+    overscroll-behavior: contain;
+    border-radius: 0 0 12px 12px;
+    -webkit-overflow-scrolling: touch;
 }
 
 .admin-table {
@@ -1284,6 +1332,10 @@ details.admin-settings form + form.admin-settings__footer {
 }
 
 @media (max-width: 960px) {
+    .admin-body {
+        --admin-topbar-h: 3.75rem;
+    }
+
     .admin {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1335,6 +1387,26 @@ details.admin-settings form + form.admin-settings__footer {
     .admin-detail {
         grid-template-columns: minmax(0, 1fr);
     }
+
+    .admin__topbar,
+    .admin-tabs,
+    .admin-filters,
+    .admin-search {
+        backdrop-filter: none;
+        background: var(--bg);
+    }
+
+    .table-wrap {
+        max-height: min(65vh, 720px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin__sidebar,
+    .admin__link,
+    .report-row__link {
+        transition: none;
+    }
 }
 
 /* Sticky filters under topbar */
@@ -1342,8 +1414,10 @@ details.admin-settings form + form.admin-settings__footer {
 .admin-filters,
 .admin-search {
     position: sticky;
-    top: 3.6rem;
+    top: var(--admin-topbar-h);
     z-index: 12;
+    padding-block: 0.35rem;
+    margin-bottom: 0.15rem;
     background: color-mix(in srgb, var(--bg) 92%, transparent);
     backdrop-filter: blur(10px);
 }
@@ -1351,8 +1425,15 @@ details.admin-settings form + form.admin-settings__footer {
 .admin-table thead th {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
     background: var(--surface-2);
+    box-shadow: 0 1px 0 var(--border);
+}
+
+.panel > .admin-tabs:first-child,
+.panel > .admin-filters:first-child,
+.panel > .admin-search:first-child {
+    border-radius: 12px 12px 0 0;
 }
 
 @media (max-width: 640px) {
@@ -1369,16 +1450,10 @@ details.admin-settings form + form.admin-settings__footer {
         max-width: none;
     }
 
-    .admin-menu__panel {
+    .table-wrap .admin-menu__panel {
         left: 0;
         right: auto;
         width: min(280px, 100%);
-    }
-
-    .content-row:last-child .admin-menu__panel,
-    .content-list > .content-row:nth-last-child(-n+2) .admin-menu__panel {
-        top: calc(100% + 6px);
-        bottom: auto;
     }
 
     .report-row__side {

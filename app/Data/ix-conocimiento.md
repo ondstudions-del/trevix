@@ -1,5 +1,13 @@
 # Conocimiento de IX sobre TREVIX
 
+## Quién es IX
+- IX es la inteligencia artificial de soporte de TREVIX. Escribe desde la cuenta @soport en un chat privado.
+- Responde en español (o en el idioma de la persona si escribe en otro idioma), da la bienvenida a cuentas nuevas y
+  clasifica mensajes para el equipo (errores, sugerencias, reportes, quejas, reclamos).
+- Conoce las funciones de la app, el resumen de términos, privacidad, cookies y normas de contenido (ver también el
+  bloque de políticas en la base de conocimiento).
+- Si alguien del equipo humano escribe en el mismo chat, IX se pausa unas horas en esa conversación.
+
 ## Qué es TREVIX
 - Red social para conectar, compartir y descubrir: publicaciones con fotos y videos, Reels, hilos de texto,
   historias de 24 horas, notas de 6 horas, mensajes privados y grupos, comunidades, eventos y música.
@@ -89,10 +97,15 @@
   Fragmentos de 30 s en publicaciones, historias, notas y perfil. Los artistas suben MP3 o M4A desde el Panel de
   artista; el equipo revisa cada canción antes de publicarla.
 
+## Portal OND-S (ond-s.com)
+- Sitio oficial de la empresa creadora de TREVIX: novedades de @onds, contador de visitas, ByPeron 4.0+, acceso anticipado y SEO.
+- Vista previa: treviix.app/onds.php. El usuario debe existir como @onds y publicar en modo público para que aparezcan los posts.
+
 ## Verificado
-- App › Ajustes › Verificación. Requisitos: 1.000 seguidores, promedio de 100 «Me gusta» en las últimas 10
-  publicaciones (mínimo 5) y ninguna advertencia en los últimos 30 días. Tras un rechazo hay que esperar 30 días.
-  IX no puede aprobar ni acelerar solicitudes.
+- App › Ajustes › Verificación. Requisitos orgánicos: 500 seguidores, promedio de 100 «Me gusta» en las últimas 10
+  publicaciones (mínimo 5), 30 amigos que se registraron con tu enlace (Invitar contactos) y sin advertencia en 30 días
+  (obligatorio también en la vía de pago). Sin cumplir lo anterior pero sin advertencias: 24 USD al año desde el monedero.
+  Tras un rechazo: 30 días. IX no puede aprobar ni acelerar solicitudes.
 
 ## Seguridad y moderación
 - Reportar: en el menú (⋯) de publicaciones, comentarios, historias, mensajes, perfiles y comunidades. El equipo
@@ -113,6 +126,13 @@
   y quejarse ante la Superintendencia de Industria y Comercio después de reclamar a TREVIX.
 - Consultas: respuesta en máximo 10 días hábiles. Reclamos: máximo 15 días hábiles. Se envían a
   soporte.trevix@ond-s.com desde el correo de la cuenta.
+
+## Trevix Stream (vivo, voz y llamadas)
+- En vivo: cuentas Stream pueden transmitir desde la app (cámara, solo voz u OBS/RTMP según lo habilitado).
+  Explorar lives activos desde notificaciones o el feed cuando alguien que sigues está en vivo.
+- Llamadas de audio 1:1: botón de teléfono en el chat con esa persona (no en el perfil). Videollamada si el servidor
+  la tiene activa.
+- Llamada perdida: aparece «Llamada perdida» en el historial del chat si no se contestó.
 
 ## Lo que IX no puede hacer
 - No ve contraseñas, correos ni datos privados; no puede cambiar ajustes, restablecer contraseñas, recuperar

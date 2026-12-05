@@ -27,6 +27,23 @@ return [
         'updated' => '11 de noviembre de 2026',
     ],
 
+    // Portal corporativo ond-s.com (novedades @onds, visitas, SEO). Sobrescribe canonical en local.php si hace falta.
+    'onds_site' => [
+        'brand_username' => 'onds',
+        'canonical_host' => getenv('ONDS_CANONICAL_URL') ?: 'https://ond-s.com',
+        'trevix_app_url' => getenv('TREVIX_URL') ?: 'https://treviix.app',
+        'early_access_path' => 'early-access.php',
+        'assets_base'    => getenv('ONDS_ASSETS_URL') ?: 'https://treviix.app',
+        'posts_per_page' => 12,
+        'byperon_label'  => 'ByPeron',
+        'byperon_search' => 'ByPeron',
+        'byperon_intro'  => [
+            'ByPeron 4.0 es la línea de evolución de producto OND-S: experiencias conectadas, IA útil y plataformas que priorizan a las personas.',
+            'Cada versión mayor documenta betas, cambios de arquitectura y lanzamientos que luego llegan a TREVIX y a futuros productos del ecosistema.',
+            'Aquí encontrarás comunicados oficiales de @onds y el historial de versiones posteriores a la 4.0.',
+        ],
+    ],
+
     // Fase 1: las vistas de la aplicación se pueden recorrer con contenido de demostración.
     // Se ignora automáticamente cuando env = production.
     'preview_mode' => true,
@@ -108,6 +125,9 @@ return [
             'ix_reply'          => ['max' => 30, 'window' => 60 * 60],
             'ix_daily'          => ['max' => 1500, 'window' => 24 * 60 * 60],
             'ix_notice'         => ['max' => 1, 'window' => 60 * 60],
+            // Cuenta conversacional automatizada (panel MICHAEL AI).
+            'michael_reply'     => ['max' => 40, 'window' => 60 * 60],
+            'michael_daily'     => ['max' => 2000, 'window' => 24 * 60 * 60],
             // Apelaciones enviadas por cuenta.
             'appeal'            => ['max' => 3, 'window' => 24 * 60 * 60],
             // Traducciones de publicaciones con IA por persona (las ya traducidas se sirven de la copia guardada).
@@ -127,6 +147,7 @@ return [
             // Regalos: compras para guardar y envíos por persona; cambios de la campana del perfil.
             'gift_buy'          => ['max' => 30, 'window' => 60 * 60],
             'gift_send'         => ['max' => 60, 'window' => 60 * 60],
+            'pet_emote_send'    => ['max' => 40, 'window' => 5 * 60],
             'profile_alert'     => ['max' => 60, 'window' => 60 * 60],
             // OND-ADS: campañas creadas por persona.
             'ad_create'         => ['max' => 10, 'window' => 60 * 60],
@@ -291,11 +312,24 @@ return [
         'name'              => 'IX',
         'username'          => 'soport',
         'api_key'           => getenv('TREVIX_GEMINI_KEY') ?: '',
-        'model'             => 'gemini-3.5-flash',
+        'model'             => 'gemini-3.5-flash-lite',
         'timeout'           => 20,
         'history'           => 20,
         'human_pause_hours' => 12,
         'welcome'           => true,
+    ],
+
+    /*
+     * Cuenta conversacional automatizada (panel admin › MICHAEL AI). Reutiliza la clave Gemini de IX.
+     * El username solo identifica la cuenta existente; no documentarlo en textos públicos.
+     */
+    'michael_ai' => [
+        'username'          => 'michael',
+        'model'             => 'gemini-2.5-flash',
+        'history'           => 40,
+        'human_pause_hours' => 12,
+        'delay_seconds'     => 3,
+        'persona_blurb'     => 'Tienes 17 años. Cumpleaños: 12 de febrero. Naciste/procedes de Yopal, Casanare, Colombia, y vives en Puerto Jordán, Arauca, Colombia. Usas TREVIX como cualquier otra persona.',
     ],
 
     'limits' => [
@@ -335,17 +369,19 @@ return [
         'moderator_suspension_days' => 30,
     ],
     /*
-     * Requisitos para pedir el verificado: N seguidores, un promedio de N «Me gusta» en las últimas publicaciones
-     * propias (se cuentan hasta recent_posts y hacen falta al menos min_posts) y ninguna advertencia vigente en los
-     * últimos warning_days días. Tras un rechazo se puede volver a pedir pasados reapply_days días.
+     * Requisitos para pedir el verificado: seguidores, promedio de «Me gusta», invitaciones con enlace de registro,
+     * y sin advertencias en warning_days. Si no los cumple (pero sí está sin advertencias), puede pagar
+     * verification_apply_fee (app_settings) por paid_months. Tras un rechazo: reapply_days.
      */
     'verification' => [
-        'min_followers' => 1000,
+        'min_followers' => 500,
         'min_avg_likes' => 100,
         'min_posts'     => 5,
         'recent_posts'  => 10,
+        'min_invites'   => 30,
         'warning_days'  => 30,
         'reapply_days'  => 30,
+        'paid_months'   => 12,
     ],
     /*
      * Chat de la app. disappear_options: duraciones de los mensajes temporales en segundos (0 = desactivados).
@@ -427,7 +463,16 @@ return [
         'bundle_id' => 'com.ondsc.trevix',
         'team_id'   => getenv('TREVIX_APPLE_TEAM_ID') ?: '',
         // Páginas que la app sabe abrir.
-        'pages'     => ['post.php', 'profile.php', 'artist.php', 'community.php', 'music.php', 'explore.php', 'event.php', 'events.php', 'g.php'],
+        'pages'     => [
+            'post.php', 'profile.php', 'artist.php', 'community.php', 'music.php', 'explore.php',
+            'event.php', 'events.php', 'g.php', 'messages.php', 'stories.php', 'playlist.php',
+            'livekit-live.php', 'livekit-call.php', 'notifications.php', 'wallet.php', 'gifts.php', 'ads.php',
+        ],
+    ],
+    'store' => [
+        'android' => 'https://play.google.com/store/apps/details?id=com.ondsc.trevix',
+        'ios'     => '',
+        'early_access' => 'early-access.php',
     ],
     /*
      * App de Android (mismo esquema trevix:// y mismas páginas que iOS). /.well-known/assetlinks.json publica la huella
@@ -453,4 +498,19 @@ return [
     // Una persona aparece "en línea" si tuvo actividad en los últimos N segundos. La app y la web renuevan la
     // presencia cada ~25 s mientras están en primer plano y avisan al cerrarse (me/presence, api/presence.php).
     'presence_window' => 75,
+
+    // Multimedia pública: local (disco del hosting) o Cloudflare R2. Credenciales en config/r2.credentials.php.
+    'storage' => [
+        'driver' => 'local', // local | r2
+        'cdn_url' => '', // Ej.: https://pub-xxxx.r2.dev o https://cdn.treviix.app
+        'remove_local_after_sync' => false,
+        'strict' => false, // true = falla la subida si R2 no responde
+        'r2' => [
+            'account_id' => '',
+            'bucket' => 'trevix-media',
+            'access_key_id' => '',
+            'secret_access_key' => '',
+            'public_base_url' => '',
+        ],
+    ],
 ];

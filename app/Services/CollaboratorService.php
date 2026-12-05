@@ -247,17 +247,17 @@ final class CollaboratorService
         $feeRequired = !empty($eligibility['fee_required']);
         $fee = $feeRequired ? self::rules()['apply_fee'] : 0;
         $note = Guard::singleLine((string) $note, 500);
-        Database::transaction(static function () use ($id, $fee, $note): void {
+        Database::transaction(static function () use ($user, $id, $fee, $note): void {
             Wallet::lock($id);
             if ($fee > 0) {
-                $balance = Wallet::apply($id, -$fee, 'adjustment', [], t('Tarifa de solicitud de colaborador'));
-                if ($balance === null) {
+                $charged = WalletService::charge($user, $id, $fee, 'adjustment', [], t('Tarifa de solicitud de colaborador'));
+                if ($charged['balance'] === null) {
                     throw new ActionError(t('Tu saldo no alcanza: la solicitud cuesta {amount}. Recarga tu monedero.', [
                         'amount' => WalletService::money($fee),
                     ]), 402);
                 }
             }
-            Collaborator::createApplication($id, $fee, $fee > 0, $note);
+            Collaborator::createApplication($id, $fee, $fee > 0 && !WalletService::infiniteWallet($user), $note);
         });
         return self::status($user);
     }
@@ -435,8 +435,7 @@ final class CollaboratorService
         $commissionPct = self::rules()['commission'];
         RateLimit::hit('subscribe', (string) $sid);
 
-        $staffPurchase = Auth::hasRole('moderator', $subscriber);
-        $result = Database::transaction(static function () use ($sid, $collaboratorId, $commissionPct, $staffPurchase): array {
+        $result = Database::transaction(static function () use ($subscriber, $sid, $collaboratorId, $commissionPct): array {
             $plan = Collaborator::plan($collaboratorId);
             if ($plan === null || !(bool) $plan['is_active']) {
                 throw new ActionError('Esta cuenta no acepta suscripciones ahora.', 422);
@@ -444,35 +443,39 @@ final class CollaboratorService
             $price = (int) $plan['price_cents'];
             $days = (int) $plan['period_days'];
             Wallet::lock($sid, $collaboratorId);
-            if (!$staffPurchase && Wallet::balance($sid) < $price) {
+            $demo = WalletService::infiniteWallet($subscriber);
+            if (!$demo && Wallet::balance($sid) < $price) {
                 throw new ActionError(t('Tu saldo no alcanza: la suscripción cuesta {price}. Recarga tu monedero.', ['price' => WalletService::money($price)]), 402);
             }
             $until = Collaborator::accessUntil($sid, $collaboratorId, true);
             $startsAt = $until ?? date('Y-m-d H:i:s');
-            // Staff: acceso real, sin cobro ni ingreso al colaborador (billetera infinita / compra de prueba).
-            $commission = $staffPurchase ? 0 : intdiv($price * $commissionPct + 50, 100);
-            $charge = $staffPurchase ? 0 : $price;
+            $commission = $demo ? 0 : intdiv($price * $commissionPct + 50, 100);
+            $charge = $demo ? 0 : $price;
             $subscriptionId = Collaborator::createSubscription($collaboratorId, $sid, $charge, $commission, $days, $startsAt);
-            if ($staffPurchase) {
-                $balance = Wallet::balance($sid);
-            } else {
-                $balance = Wallet::apply($sid, -$price, 'subscription', ['counterpart_id' => $collaboratorId, 'subscription_id' => $subscriptionId]);
-                if ($balance === null) {
-                    throw new ActionError('Tu saldo no alcanza. Recarga tu monedero.', 402);
-                }
-                if ($price - $commission > 0) {
-                    Wallet::apply($collaboratorId, $price - $commission, 'earning', ['counterpart_id' => $sid, 'subscription_id' => $subscriptionId]);
-                }
+            $charged = WalletService::charge($subscriber, $sid, $price, 'subscription', [
+                'counterpart_id' => $collaboratorId,
+                'subscription_id' => $subscriptionId,
+            ], null);
+            if ($charged['balance'] === null) {
+                throw new ActionError('Tu saldo no alcanza. Recarga tu monedero.', 402);
             }
+            WalletService::creditCounterpart(
+                $collaboratorId,
+                $price - $commission,
+                'earning',
+                ['counterpart_id' => $sid, 'subscription_id' => $subscriptionId],
+                null,
+                $demo
+            );
             return [
                 'subscription_id' => $subscriptionId,
-                'balance'         => $balance,
+                'balance'         => $charged['balance'],
                 'price'           => $price,
                 'days'            => $days,
-                'staff'           => $staffPurchase,
+                'demo'            => $demo,
             ];
         });
-        if (empty($result['staff'])) {
+        if (empty($result['demo'])) {
             Notification::notifySubscription($collaboratorId, $sid, $result['subscription_id']);
         }
         $subscription = Collaborator::subscription($result['subscription_id']);
@@ -483,7 +486,8 @@ final class CollaboratorService
             'access_until' => $subscription['expires_at'],
             'price'        => WalletService::amount($result['price']),
             'days'         => $result['days'],
-            'balance'      => WalletService::amount($result['balance']),
+            'balance'      => WalletService::amount(WalletService::balanceCents($subscriber, $sid)),
+            'demo'         => !empty($result['demo']),
             'welcome'      => true,
         ];
     }

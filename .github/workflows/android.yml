@@ -91,17 +91,22 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: APK release
-        run: flutter build apk --release --build-number=${{ steps.ver.outputs.build }}
+        run: |
+          flutter build apk --release --build-number=${{ steps.ver.outputs.build }} \
+            --split-per-abi --target-platform=android-arm,android-arm64
 
       - name: AAB release
-        run: flutter build appbundle --release --build-number=${{ steps.ver.outputs.build }}
+        run: |
+          flutter build appbundle --release --build-number=${{ steps.ver.outputs.build }} \
+            --target-platform=android-arm,android-arm64
 
       - name: Artefactos
         env:
           APP_VERSION: ${{ steps.ver.outputs.app }}
         run: |
           mkdir -p ../_android_out
-          cp build/app/outputs/flutter-apk/app-release.apk "../_android_out/APK ${APP_VERSION}.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "../_android_out/APK ${APP_VERSION}.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "../_android_out/APK ${APP_VERSION}-armv7.apk"
           cp build/app/outputs/bundle/release/app-release.aab "../_android_out/ABB ${APP_VERSION}.aab"
 
       - uses: actions/upload-artifact@v4

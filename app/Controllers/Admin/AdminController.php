@@ -11,16 +11,9 @@ use Trevix\Core\Response;
 use Trevix\Core\Session;
 use Trevix\Middleware\RequireRole;
 use Trevix\Middleware\VerifyCsrf;
-use Trevix\Models\Ad;
-use Trevix\Models\AndroidEarlyAccess;
-use Trevix\Models\Appeal;
-use Trevix\Models\OAuthApp;
+use Trevix\Models\AdminBadgeCounts;
+use Trevix\Models\AdminStats;
 use Trevix\Models\RateLimit;
-use Trevix\Models\Report;
-use Trevix\Models\Song;
-use Trevix\Models\Support;
-use Trevix\Models\VerificationRequest;
-use Trevix\Models\Wallet;
 
 /**
  * Base de las secciones del panel. Lectura: rol mínimo de la sección (la vista previa sin sesión muestra
@@ -28,7 +21,7 @@ use Trevix\Models\Wallet;
  */
 abstract class AdminController extends Controller
 {
-    private const BADGE_TTL = 45;
+    private const BADGE_TTL = 120;
     private const BADGE_CACHE = '/storage/cache/admin-badges.json';
 
     public const SECTIONS = [
@@ -40,12 +33,13 @@ abstract class AdminController extends Controller
         'users'       => ['label' => 'Usuarios', 'icon' => 'users', 'path' => 'admin/users.php', 'role' => 'moderator'],
         'appeals'     => ['label' => 'Apelaciones', 'icon' => 'scale', 'path' => 'admin/appeals.php', 'role' => 'moderator'],
         'support'     => ['label' => 'Soporte IX', 'icon' => 'sparkles', 'path' => 'admin/support.php', 'role' => 'moderator'],
+        'michael_ai'  => ['label' => 'MICHAEL AI', 'icon' => 'messages-square', 'path' => 'admin/michael-ai.php', 'role' => 'moderator'],
         'verification' => ['label' => 'Verificación', 'icon' => 'badge-check', 'path' => 'admin/verification.php', 'role' => 'admin'],
         'wallet'      => ['label' => 'Monedero', 'icon' => 'wallet', 'path' => 'admin/wallet.php', 'role' => 'admin'],
         'gifts'       => ['label' => 'Regalos', 'icon' => 'gift', 'path' => 'admin/gifts.php', 'role' => 'admin'],
         'ads'         => ['label' => 'OND-ADS', 'icon' => 'megaphone', 'path' => 'admin/ads.php', 'role' => 'admin'],
         'push'        => ['label' => 'Avisos push', 'icon' => 'bell-ring', 'path' => 'admin/push.php', 'role' => 'admin'],
-        'livekit'     => ['label' => 'LiveKit', 'icon' => 'video', 'path' => 'admin/livekit.php', 'role' => 'admin'],
+        'livekit'     => ['label' => 'Trevix Stream', 'icon' => 'video', 'path' => 'admin/livekit.php', 'role' => 'admin'],
         'early_access'=> ['label' => 'Acceso Anticipado', 'icon' => 'smartphone', 'path' => 'admin/early-access.php', 'role' => 'admin'],
         'communities' => ['label' => 'Comunidades', 'icon' => 'users-round', 'path' => 'admin/communities.php', 'role' => 'admin'],
         'settings'    => ['label' => 'Configuración', 'icon' => 'sliders-horizontal', 'path' => 'admin/settings.php', 'role' => 'admin'],
@@ -109,27 +103,7 @@ abstract class AdminController extends Controller
             return self::scopeBadges($cached + $empty, $isAdmin);
         }
 
-        $badges = [
-            'openReports' => Report::openCount(),
-            'pendingSongs' => Song::pendingCount(),
-            'openTickets' => Support::openCount(),
-            'pendingAppeals' => Appeal::pendingCount(),
-            'pendingVerifications' => VerificationRequest::pendingCount(),
-            'pendingWallet' => Wallet::pendingCount(),
-            'pendingAds' => Ad::reviewCount(),
-            'pendingEarlyAccess' => 0,
-            'pendingOauthApps' => 0,
-        ];
-        try {
-            $badges['pendingEarlyAccess'] = AndroidEarlyAccess::pendingCount();
-        } catch (\Throwable) {
-            // Tabla aún no migrada.
-        }
-        try {
-            $badges['pendingOauthApps'] = OAuthApp::pendingCount();
-        } catch (\Throwable) {
-            // Tabla aún no migrada.
-        }
+        $badges = AdminBadgeCounts::all();
         self::writeBadgeCache($badges);
 
         return self::scopeBadges($badges, $isAdmin);
@@ -196,6 +170,7 @@ abstract class AdminController extends Controller
     protected static function forgetBadges(): void
     {
         @unlink(BASE_PATH . self::BADGE_CACHE);
+        AdminStats::forgetCache();
     }
 
     /** Valida un envío del panel y devuelve a quien actúa. */

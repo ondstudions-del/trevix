@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0A0E1A"/>
+      <stop offset="1" stop-color="#101828"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A52F5"/>
+      <stop offset="1" stop-color="#00D4FF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="75%" cy="25%" r="55%">
+      <stop offset="0" stop-color="#00D4FF" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#00D4FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect x="80" y="175" width="140" height="140" rx="36" fill="url(#brand)"/>
+  <path fill="none" stroke="rgba(255,255,255,0.38)" stroke-width="9" stroke-linecap="round"
+    d="M112 238c18-11 34 10 52-1s34-11 44-1"/>
+  <path fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"
+    d="M112 268c18 11 34-10 52 1s34 11 44 1"/>
+  <text x="250" y="235" fill="#F8FAFC" font-family="system-ui,sans-serif" font-size="68" font-weight="700">OND-S</text>
+  <text x="250" y="300" fill="#94A3B8" font-family="system-ui,sans-serif" font-size="34">Creadores de TREVIX</text>
+  <text x="250" y="380" fill="#64748B" font-family="system-ui,sans-serif" font-size="26">Tecnología con alma · ond-s.com</text>
+</svg>

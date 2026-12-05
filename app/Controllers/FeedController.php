@@ -40,7 +40,8 @@ final class FeedController extends Controller
         $newer = (int) Request::query('newer');
         if ($newer > 0) {
             $uid = (int) Auth::id();
-            Response::json(['ok' => true, 'count' => $uid > 0 && $feed !== 'trending' ? Post::countNewer($uid, self::query($feed, $uid), $newer) : 0]);
+            $q = self::tabQuery($feed, $uid);
+            Response::json(['ok' => true, 'count' => $uid > 0 && $feed !== 'trending' ? Post::countNewer($uid, $q, $newer) : 0]);
         }
 
         if ($preview) {
@@ -78,6 +79,12 @@ final class FeedController extends Controller
             'stories'   => $preview ? DemoData::stories() : Story::tray((int) $this->viewer()['id']),
             'aside'     => $this->asideData(),
         ]);
+    }
+
+    /** Filtro de la pestaña más «No me interesa» (mismo criterio que una página del feed). */
+    public static function tabQuery(string $feed, int $uid): array
+    {
+        return self::withoutNotInterested(self::query($feed, $uid), $uid);
     }
 
     /** Filtro de Post::feed de cada pestaña del inicio (también lo usa la API). */

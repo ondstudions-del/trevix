@@ -20,7 +20,7 @@ final class PlaylistService
     public const TITLE_MAX = 80;
     public const DESCRIPTION_MAX = 300;
 
-    public static function create(array $user, string $title, string $description): int
+    public static function create(array $user, string $title, string $description, ?string $coverPath = null): int
     {
         self::assertCreator($user);
         $uid = (int) $user['id'];
@@ -30,7 +30,22 @@ final class PlaylistService
             throw new ActionError(t('Puedes tener hasta {n} listas de reproducción.', ['n' => self::MAX_LISTS]));
         }
         RateLimit::hit('playlist_action', 'user:' . $uid);
-        return Playlist::create($uid, $title, $description);
+        return Playlist::create($uid, $title, $description, $coverPath);
+    }
+
+    public static function setCover(array $user, int $id, ?string $coverPath, bool $remove): void
+    {
+        $list = self::own($user, $id);
+        self::throttle((int) $user['id']);
+        if ($remove) {
+            Playlist::setCover($list['id'], null, true);
+            return;
+        }
+        if ($coverPath === null || $coverPath === '') {
+            throw ActionError::field('cover', t('Elige una foto de portada para la lista.'));
+        }
+        RateLimit::hit('playlist_action', 'user:' . (int) $user['id']);
+        Playlist::setCover($list['id'], $coverPath, false);
     }
 
     public static function update(array $user, int $id, string $title, string $description): void

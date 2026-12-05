@@ -27,7 +27,7 @@ $pageTitle = isset($sections[$section]['label'])
 
 $navGroups = [
     'overview' => ['label' => 'Resumen', 'keys' => ['dashboard']],
-    'moderation' => ['label' => 'Moderación', 'keys' => ['reports', 'content', 'music', 'oauth_apps', 'appeals', 'support']],
+    'moderation' => ['label' => 'Moderación', 'keys' => ['reports', 'content', 'music', 'oauth_apps', 'appeals', 'support', 'michael_ai']],
     'accounts' => ['label' => 'Cuentas', 'keys' => ['users', 'verification']],
     'economy' => ['label' => 'Economía', 'keys' => ['wallet', 'gifts', 'ads']],
     'platform' => ['label' => 'Plataforma', 'keys' => ['push', 'livekit', 'early_access', 'communities', 'settings', 'audit']],

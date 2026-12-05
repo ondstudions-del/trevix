@@ -48,6 +48,7 @@ return [
     'Esta lista de reproducción no existe.' => 'This playlist doesn\'t exist.',
     'Las listas de reproducción son para cuentas de creador de contenido. Actívalo en Configuración › Cuenta.' => 'Playlists are for content creator accounts. Turn it on in Settings › Account.',
     'Ponle un nombre a la lista.' => 'Give the playlist a name.',
+    'Elige una foto de portada para la lista.' => 'Choose a cover photo for the playlist.',
     'Hiciste muchos cambios seguidos en tus listas. Inténtalo de nuevo en {min} min.' => 'You made too many changes to your playlists in a row. Try again in {min} min.',
     'Creamos la lista y agregamos el video.' => 'Playlist created and video added.',
     'Creamos la lista de reproducción.' => 'Playlist created.',

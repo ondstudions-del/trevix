@@ -137,6 +137,10 @@ final class LiveKitService
             throw new ActionError('Esta llamada ya no está sonando.', 409);
         }
         LiveSession::updateStatus($sessionId, 'declined', null, gmdate('Y-m-d H:i:s'));
+        $peerId = $session['peer_user_id'] !== null ? (int) $session['peer_user_id'] : 0;
+        if ($peerId > 0) {
+            LiveKitNotify::callEnded($peerId, $sessionId);
+        }
         $fresh = LiveSession::find($sessionId);
         return self::present($fresh ?? $session, $user);
     }
@@ -144,10 +148,13 @@ final class LiveKitService
     /** Reserva RTMP para OBS antes de «Iniciar LIVE» (servidor + clave en la app). */
     public static function prepareObsLive(array $host): array
     {
-        self::requireConfigured();
         if (!self::kindEnabled('live')) {
             throw new ActionError('El live está desactivado.', 403);
         }
+        if (\Trevix\Services\Agora\AgoraSettings::useAgoraForObs()) {
+            return \Trevix\Services\Agora\AgoraObsService::prepare($host);
+        }
+        self::requireConfigured();
         if (!User::isStreamer($host)) {
             throw new ActionError('Solo las cuentas Stream pueden emitir en vivo.', 403);
         }
@@ -160,6 +167,18 @@ final class LiveKitService
         $room = ($staging !== null && trim((string) ($staging['room_name'] ?? '')) !== '')
             ? (string) $staging['room_name']
             : ('trevix-live-obs-' . $uid);
+        if ($staging !== null
+            && trim((string) ($staging['obs_rtmp_url'] ?? '')) === ''
+            && trim((string) ($staging['obs_stream_key'] ?? '')) === '') {
+            $fromCloud = LiveKitIngress::findRtmpForRoomPublic($room);
+            if ($fromCloud !== null) {
+                LiveObsStaging::upsert($uid, $room, $fromCloud['ingress_id'], $fromCloud['rtmp_url'], $fromCloud['stream_key']);
+                return self::obsBundleFromRows([
+                    'obs_rtmp_url'   => $fromCloud['rtmp_url'],
+                    'obs_stream_key' => $fromCloud['stream_key'],
+                ], null);
+            }
+        }
         try {
             $ing = LiveKitIngress::ensureRtmpForRoom($room);
         } catch (ActionError $e) {
@@ -270,7 +289,11 @@ final class LiveKitService
         $uid = (int) $host['id'];
         $prev = LiveSession::activeLiveForUser($uid);
         if ($prev !== null && !empty($prev['obs_ingress_id'])) {
-            LiveKitIngress::delete((string) $prev['obs_ingress_id']);
+            if (str_starts_with((string) $prev['obs_ingress_id'], 'agora:')) {
+                \Trevix\Services\Agora\AgoraObsService::revokeIngress((string) $prev['obs_ingress_id'], (string) ($prev['obs_stream_key'] ?? ''));
+            } else {
+                LiveKitIngress::delete((string) $prev['obs_ingress_id']);
+            }
         }
         LiveSession::endActiveLivesForHost($uid);
         $staging = $liveMode === 'obs' ? LiveObsStaging::forHost($uid) : null;
@@ -293,6 +316,9 @@ final class LiveKitService
             'live_mode'   => $liveMode,
             'is_adult'    => $isAdult ? 1 : 0,
         ];
+        if ($liveMode === 'obs' || str_starts_with($room, 'trevix-live-obs-')) {
+            LiveSession::releaseRoomNameForReuse($room);
+        }
         $id = LiveSession::insert($room, 'live', $uid, null, 'active', $clean, $insertMeta);
         LiveSession::updateStatus($id, 'active', gmdate('Y-m-d H:i:s'), null);
         $session = LiveSession::find($id);
@@ -315,8 +341,15 @@ final class LiveKitService
                         (string) $staging['obs_stream_key'],
                     );
                     LiveObsStaging::clear($uid);
+                } elseif (\Trevix\Services\Agora\AgoraSettings::useAgoraForObs()) {
+                    $ing = \Trevix\Services\Agora\AgoraObsGateway::createStreamingKey(
+                        $room,
+                        \Trevix\Services\Agora\AgoraObsService::publisherUid($uid),
+                    );
+                    LiveSession::setObsIngress($id, $ing['ingress_id'], $ing['rtmp_url'], $ing['stream_key']);
+                    self::discardObsStaging($uid);
                 } else {
-                    $ing = LiveKitIngress::createRtmp($room);
+                    $ing = LiveKitIngress::ensureRtmpForRoom($room);
                     LiveSession::setObsIngress($id, $ing['ingress_id'], $ing['rtmp_url'], $ing['stream_key']);
                     self::discardObsStaging($uid);
                 }
@@ -365,7 +398,6 @@ final class LiveKitService
     /** @return array{token: string, url: string, session: array} */
     public static function token(array $user, int $sessionId): array
     {
-        self::requireConfigured();
         $session = self::sessionForParticipant($user, $sessionId, true);
         if (in_array($session['status'], ['ended', 'declined', 'missed'], true)) {
             throw new ActionError('Esta sesión ya terminó.', 410);
@@ -378,12 +410,13 @@ final class LiveKitService
         if ($session['kind'] === 'live' && $session['status'] === 'active') {
             LiveSession::touchAudience($sessionId, $uid);
         }
+        $liveMode = (string) ($session['live_mode'] ?? 'camera');
+        self::requireConfigured();
         $creds = LiveKitSettings::resolve();
         $identity = 'u' . (int) $user['id'];
         $name = (string) ($user['display_name'] ?: $user['username']);
         $isLive = $session['kind'] === 'live';
 
-        $liveMode = (string) ($session['live_mode'] ?? 'camera');
         $canPublish = $isLive ? $isHost : true;
         if ($isLive && $isHost && $liveMode === 'obs') {
             $canPublish = false;
@@ -423,6 +456,22 @@ final class LiveKitService
                 $join['obs'] = $obs;
             }
         }
+        if (
+            $isLive
+            && $liveMode === 'obs'
+            && \Trevix\Services\Agora\AgoraSettings::useAgoraForObs()
+        ) {
+            $hostId = (int) $session['host_user_id'];
+            $playback = \Trevix\Services\Agora\AgoraObsService::playbackForUser(
+                $user,
+                (string) $session['room_name'],
+                \Trevix\Services\Agora\AgoraObsService::publisherUid($hostId),
+                false,
+            );
+            if ($playback !== null) {
+                $join['playback'] = $playback;
+            }
+        }
         return $join;
     }
 
@@ -445,14 +494,29 @@ final class LiveKitService
         }
         if (in_array($session['kind'], ['audio', 'video'], true) && $session['status'] === 'ringing') {
             $isCaller = (int) $session['host_user_id'] === $uid;
-            LiveSession::updateStatus($sessionId, $isCaller ? 'missed' : 'declined', null, gmdate('Y-m-d H:i:s'));
-            $fresh = LiveSession::find($sessionId);
-            return self::present($fresh ?? $session, $user);
+            $next = $isCaller ? 'missed' : 'declined';
+            LiveSession::updateStatus($sessionId, $next, null, gmdate('Y-m-d H:i:s'));
+            $fresh = LiveSession::find($sessionId) ?? $session;
+            $peerId = $fresh['peer_user_id'] !== null ? (int) $fresh['peer_user_id'] : 0;
+            if ($peerId > 0) {
+                LiveKitNotify::callEnded($peerId, $sessionId);
+            }
+            if ($next === 'missed') {
+                self::recordMissedCallInChat($fresh);
+            }
+            return self::present($fresh, $user);
         }
         LiveSession::updateStatus($sessionId, 'ended', null, gmdate('Y-m-d H:i:s'));
         if ($session['kind'] === 'live' && $isHost) {
             if (!empty($session['obs_ingress_id'])) {
-                LiveKitIngress::delete((string) $session['obs_ingress_id']);
+                if (str_starts_with((string) $session['obs_ingress_id'], 'agora:')) {
+                    \Trevix\Services\Agora\AgoraObsService::revokeIngress(
+                        (string) $session['obs_ingress_id'],
+                        (string) ($session['obs_stream_key'] ?? ''),
+                    );
+                } else {
+                    LiveKitIngress::delete((string) $session['obs_ingress_id']);
+                }
             }
             $gifts = Gift::totalCentsForLiveSession($sessionId);
             LiveSession::setGiftsTotal($sessionId, $gifts);
@@ -723,6 +787,12 @@ final class LiveKitService
     }
 
     /** @param array<string, mixed> $row */
+    public static function obsBundlePublic(array $row, ?string $overlayToken): ?array
+    {
+        return self::obsBundleFromRows($row, $overlayToken);
+    }
+
+    /** @param array<string, mixed> $row */
     private static function obsBundleFromRows(array $row, ?string $overlayToken): ?array
     {
         $url = trim((string) ($row['obs_rtmp_url'] ?? ''));
@@ -766,7 +836,12 @@ final class LiveKitService
     private static function isIngressQuotaError(ActionError $e): bool
     {
         $msg = strtolower($e->getMessage());
-        return str_contains($msg, 'ingress minutes') || str_contains($msg, 'ingress_minutes') || str_contains($msg, 'quota');
+        return str_contains($msg, 'ingress minutes')
+            || str_contains($msg, 'ingress_minutes')
+            || str_contains($msg, 'límite de ingress')
+            || str_contains($msg, 'cuota de ingress')
+            || str_contains($msg, 'ingress agotad')
+            || str_contains($msg, 'quota');
     }
 
     /** @param array<string, mixed> $row */
@@ -801,7 +876,34 @@ final class LiveKitService
 
     private static function expireStaleRinging(): void
     {
-        LiveSession::expireStaleRinging();
+        foreach (LiveSession::expireStaleRinging() as $row) {
+            self::recordMissedCallInChat($row);
+            $peerId = $row['peer_user_id'] !== null ? (int) $row['peer_user_id'] : 0;
+            if ($peerId > 0) {
+                LiveKitNotify::callEnded($peerId, (int) $row['id']);
+            }
+        }
+    }
+
+    /** Aviso «Llamada perdida» en el chat directo entre quien llamó y quien no contestó. */
+    private static function recordMissedCallInChat(array $session): void
+    {
+        if (!in_array((string) ($session['kind'] ?? ''), ['audio', 'video'], true)) {
+            return;
+        }
+        $host = (int) ($session['host_user_id'] ?? 0);
+        $peer = $session['peer_user_id'] !== null ? (int) $session['peer_user_id'] : 0;
+        if ($host < 1 || $peer < 1) {
+            return;
+        }
+        $convId = Conversation::findDirectId($host, $peer);
+        if ($convId === null || $convId < 1) {
+            return;
+        }
+        try {
+            Conversation::notice($convId, $host, 'call:missed');
+        } catch (\Throwable) {
+        }
     }
 
     private static function roomName(string $prefix, int $a, ?int $b): string

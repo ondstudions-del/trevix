@@ -54,11 +54,52 @@ final class WalletService
         return ['cents' => $cents, 'formatted' => self::money($cents)];
     }
 
-    /** Resumen para la pantalla del monedero. */
-    /** Billetera sin límite para administradores y moderadores (compras de prueba: no pagan ni acreditan). */
+    /** Saldo mostrado cuando la cuenta tiene monedero de demostración (administradores). */
+    public const INFINITE_DISPLAY_CENTS = 99_999_999;
+
+    /**
+     * Monedero infinito para administradores (demos): no descuenta saldo ni acredita a terceros en compras de prueba.
+     * Se puede desactivar en panel con wallet_infinite_admin.
+     */
     public static function infiniteWallet(?array $user): bool
     {
-        return $user !== null && Auth::hasRole('moderator', $user);
+        if ($user === null || !Auth::hasRole('admin', $user)) {
+            return false;
+        }
+        return AppSetting::get('wallet_infinite_admin') !== '0';
+    }
+
+    public static function balanceCents(?array $user, int $userId): int
+    {
+        return self::infiniteWallet($user) ? self::INFINITE_DISPLAY_CENTS : Wallet::balance($userId);
+    }
+
+    /**
+     * Cobra al monedero si la cuenta no tiene saldo infinito. Devuelve el saldo después o null si no alcanza.
+     *
+     * @return array{balance: ?int, demo: bool}
+     */
+    public static function charge(array $user, int $userId, int $amountCents, string $type, array $refs = [], ?string $note = null): array
+    {
+        if ($amountCents <= 0) {
+            return ['balance' => Wallet::balance($userId), 'demo' => self::infiniteWallet($user)];
+        }
+        if (self::infiniteWallet($user)) {
+            return ['balance' => Wallet::balance($userId), 'demo' => true];
+        }
+        $balance = Wallet::apply($userId, -$amountCents, $type, $refs, $note);
+        return ['balance' => $balance, 'demo' => false];
+    }
+
+    /**
+     * Acredita a un tercero solo si el pago fue real (no demo).
+     */
+    public static function creditCounterpart(int $userId, int $amountCents, string $type, array $refs, ?string $note, bool $demoPayer): ?int
+    {
+        if ($demoPayer || $amountCents <= 0) {
+            return null;
+        }
+        return Wallet::apply($userId, $amountCents, $type, $refs, $note);
     }
 
     public static function summary(int $userId): array
@@ -69,7 +110,7 @@ final class WalletService
         return [
             'currency'           => 'USD',
             'infinite'           => $infinite,
-            'balance'            => self::amount($infinite ? 99999999 : Wallet::balance($userId)),
+            'balance'            => self::amount(self::balanceCents($user, $userId)),
             'withdrawable'       => self::amount($infinite ? 0 : Wallet::withdrawable($userId)),
             'min_withdrawal'     => self::amount(self::settingCents('wallet_min_withdrawal')),
             'max_topup'          => self::amount(self::settingCents('wallet_max_topup')),

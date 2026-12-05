@@ -133,15 +133,26 @@ final class LiveSession extends Model
         );
     }
 
-    public static function expireStaleRinging(): void
+    /** @return list<array<string, mixed>> sesiones que pasaron a «missed». */
+    public static function expireStaleRinging(): array
     {
         $sec = self::CALL_RING_TIMEOUT_SEC;
-        self::execute(
-            "UPDATE live_sessions SET status = ?, ended_at = NOW()
+        $rows = self::fetchAll(
+            'SELECT id, host_user_id, peer_user_id, kind, status FROM live_sessions
              WHERE status = ? AND kind IN (?, ?)
-               AND TIMESTAMPDIFF(SECOND, created_at, NOW()) >= ?",
-            ['missed', 'ringing', 'audio', 'video', $sec]
+               AND TIMESTAMPDIFF(SECOND, created_at, NOW()) >= ?',
+            ['ringing', 'audio', 'video', $sec]
         );
+        if ($rows === []) {
+            return [];
+        }
+        $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        self::execute(
+            "UPDATE live_sessions SET status = ?, ended_at = NOW() WHERE id IN ($placeholders)",
+            array_merge(['missed'], $ids)
+        );
+        return $rows;
     }
 
     /** Live activo del host (uno como máximo en la práctica). */
@@ -162,6 +173,20 @@ final class LiveSession extends Model
             'UPDATE live_sessions SET status = ?, ended_at = NOW()
              WHERE host_user_id = ? AND kind = ? AND status = ?',
             ['ended', $hostId, 'live', 'active']
+        );
+    }
+
+    /** Libera `room_name` en sesiones terminadas (OBS usa sala fija por host; UNIQUE uq_live_room). */
+    public static function releaseRoomNameForReuse(string $roomName): void
+    {
+        $roomName = trim($roomName);
+        if ($roomName === '' || strlen($roomName) > 128) {
+            return;
+        }
+        self::execute(
+            "UPDATE live_sessions SET room_name = CONCAT(LEFT(room_name, 64), '#', id)
+             WHERE room_name = ? AND status <> 'active'",
+            [$roomName]
         );
     }
 

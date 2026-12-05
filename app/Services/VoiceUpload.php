@@ -54,6 +54,9 @@ final class VoiceUpload
         if (!move_uploaded_file($file['tmp_name'], BASE_PATH . '/' . $relative)) {
             throw new RuntimeException('No se pudo guardar la nota de voz.');
         }
+        if (!$protected) {
+            ObjectStorage::mirror($relative, $mime);
+        }
         return ['path' => $relative, 'mime_type' => $mime, 'duration' => $duration];
     }
 

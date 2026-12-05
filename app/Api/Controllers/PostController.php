@@ -58,14 +58,14 @@ final class PostController extends ApiController
         ]);
     }
 
-    /** GET /feed/newer?tab=&since=UNIX [&loaded=1,2,3] [&include=1] — publicadas después de since y no en loaded (hasta 99; include devuelve hasta 25). */
+    /** GET /feed/newer?tab=&after=ID [&since=UNIX] [&loaded=1,2,3] [&include=1] — id &gt; after (y opc. created_at &gt; since), no en loaded. */
     public function newer(): never
     {
         $uid = $this->uid();
         $tab = Request::queryIn('tab', array_keys(FeedController::FEEDS), 'foryou');
-        $since = max(0, (int) Request::query('since'));
         $after = max(0, (int) Request::query('after'));
-        if ($tab === 'trending' || ($since <= 0 && $after <= 0)) {
+        $since = max(0, (int) Request::query('since'));
+        if ($tab === 'trending' || ($after <= 0 && $since <= 0)) {
             Reply::ok(Request::query('include') === '1' ? [] : ['count' => 0]);
         }
         $q = FeedController::tabQuery($tab, $uid);

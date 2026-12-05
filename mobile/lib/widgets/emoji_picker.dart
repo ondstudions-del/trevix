@@ -10,6 +10,9 @@ import '../core/nav.dart';
 import '../core/paged.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import '../core/pet_emote_assets.dart';
+import '../models/pet_emote.dart';
+import 'pet_emote_thumb.dart';
 import '../models/pet_streak.dart';
 import 'common.dart';
 import 'emoji_text.dart';
@@ -63,16 +66,30 @@ const quickEmojis = ['❤️', '😂', '😍', '🔥', '👏', '😮', '😢', '
 
 /// Resultado del teclado del chat: emoji, sticker/GIF o acción de mascota.
 class ChatKeyboardPick {
-  const ChatKeyboardPick.emoji(this.emoji) : gif = null, petInvite = false;
-  const ChatKeyboardPick.gif(this.gif) : emoji = null, petInvite = false;
+  const ChatKeyboardPick.emoji(this.emoji)
+      : gif = null,
+        petInvite = false,
+        petEmoteKey = null;
+  const ChatKeyboardPick.gif(this.gif)
+      : emoji = null,
+        petInvite = false,
+        petEmoteKey = null;
   const ChatKeyboardPick.petInvite()
       : emoji = null,
         gif = null,
-        petInvite = true;
+        petInvite = true,
+        petEmoteKey = null;
+  const ChatKeyboardPick.petEmote(this.petEmoteKey)
+      : emoji = null,
+        gif = null,
+        petInvite = false;
 
   final String? emoji;
   final Gif? gif;
   final bool petInvite;
+  final String? petEmoteKey;
+
+  bool get isPetEmote => petEmoteKey != null && petEmoteKey!.isNotEmpty;
 }
 
 /// Recientes del teléfono (los últimos 24 elegidos).
@@ -237,6 +254,8 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
   Timer? _debounce;
   late Paged<Gif> _list;
   final Set<String> _favorites = {};
+  PetEmoteCatalog? _petCatalog;
+  bool _petCatalogLoading = false;
 
   @override
   void initState() {
@@ -270,6 +289,22 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
     if (i == _section) return;
     setState(() => _section = i);
     if (i == 1 || i == 2) _reloadGifs();
+    if (i == 3 && _petCatalog == null && !_petCatalogLoading) unawaited(_loadPetCatalog());
+  }
+
+  Future<void> _loadPetCatalog() async {
+    setState(() => _petCatalogLoading = true);
+    try {
+      final cat = await PetEmoteAssets.fetchCatalog();
+      if (mounted) {
+        setState(() => _petCatalog = cat);
+        // Solo emotes desbloqueados/gratis primero; el resto bajo demanda al tocar.
+        prefetchPetEmoteModels(cat.emotes.where((e) => e.canSend).take(16));
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _petCatalogLoading = false);
+    }
   }
 
   void _reloadGifs() {
@@ -456,10 +491,98 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
     ]);
   }
 
+  Widget _petEmoteTile(PetEmoteItem e) {
+    final locked = !e.canSend;
+    final price = e.price?.formatted ?? Money.local(50).formatted;
+    return InkWell(
+      onTap: () => Navigator.pop(context, ChatKeyboardPick.petEmote(e.key)),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Tx.surface3,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Tx.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PetEmoteThumb(emoteKey: e.key, pack: e.pack, thumbUrl: e.thumbUrl, seasonal: e.seasonal, height: 72),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                    child: Center(
+                      child: Text(
+                        e.name,
+                        style: Tx.body(10, weight: FontWeight.w600, color: Tx.muted),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (e.free)
+              Positioned(
+                left: 4,
+                top: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  decoration: BoxDecoration(color: Tx.success.withAlpha(38), borderRadius: BorderRadius.circular(6)),
+                  child: Text(tr('Gratis'), style: Tx.body(9, weight: FontWeight.w700, color: Tx.success)),
+                ),
+              ),
+            if (e.seasonal)
+              Positioned(
+                right: 4,
+                top: 4,
+                child: Text('🎄', style: const TextStyle(fontSize: 12)),
+              ),
+            if (locked)
+              Container(
+                color: Tx.alpha(Tx.bg, .55),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.lock_fill, color: Tx.muted, size: 20),
+                    const SizedBox(height: 4),
+                    Text(price, style: Tx.body(10, weight: FontWeight.w700, color: Tx.text)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _petEmoteSection(String title, List<PetEmoteItem> items) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: Tx.body(12, weight: FontWeight.w700, color: Tx.subtle)),
+      const SizedBox(height: 8),
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: .72),
+        itemCount: items.length,
+        itemBuilder: (_, i) => _petEmoteTile(items[i]),
+      ),
+      const SizedBox(height: 14),
+    ]);
+  }
+
   Widget _petBody() {
     final pet = widget.pet;
     final active = pet != null && pet.isActive;
     final invite = pet != null && pet.isInvite;
+    final catalog = _petCatalog;
+    final december = DateTime.now().month == 12;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
@@ -475,29 +598,20 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
           const SizedBox(height: 4),
           Text(pet.displayName, style: Tx.body(13.5, color: Tx.muted)),
           const SizedBox(height: 14),
-          Text(tr('Emotes de mascota'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.subtle)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final e in petEmotes)
-                InkWell(
-                  onTap: () => Navigator.pop(context, ChatKeyboardPick.emoji(e.$1)),
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    width: 64,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(14), border: Border.all(color: Tx.border)),
-                    child: Column(children: [
-                      _emojiGlyph(e.$1, size: 26),
-                      const SizedBox(height: 4),
-                      Text(tr(e.$2), style: Tx.body(10, color: Tx.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ]),
-                  ),
-                ),
+          if (_petCatalogLoading && catalog == null)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Loading())
+          else if (catalog != null) ...[
+            if (december) ...[
+              _petEmoteSection(tr('Navidad'), catalog.emotes.where((e) => e.seasonal).toList()),
             ],
-          ),
+            _petEmoteSection(
+              tr('Emotes 3D'),
+              catalog.emotes.where((e) => december ? !e.seasonal : true).toList(),
+            ),
+            if (catalog.staffUnlimited)
+              Text(tr('Cuenta staff: todos los emotes desbloqueados.'), style: Tx.body(11.5, color: Tx.muted)),
+          ] else
+            ErrorState(error: tr('No se pudo cargar el catálogo.'), onRetry: _loadPetCatalog),
         ] else if (invite) ...[
           Text(tr('Invitación pendiente'), style: Tx.display(16, weight: FontWeight.w700)),
           const SizedBox(height: 8),

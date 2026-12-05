@@ -29,7 +29,6 @@ final class Ix
 {
     private const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
     private const IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
-    private const KNOWLEDGE = '/app/Data/ix-conocimiento.md';
     private const EMAIL = 'soporte.trevix@ond-s.com';
     private const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
@@ -38,9 +37,14 @@ final class Ix
      * Flash-Lite para esa respuesta.
      */
     public const MODELS = [
-        'gemini-3.5-flash'         => 'Gemini 3.5 Flash · equilibrado (recomendado)',
+        'gemini-3.5-flash-lite'    => 'Gemini 3.5 Flash-Lite · recomendado (rápido y con cupo)',
+        'gemini-3.1-flash-lite'    => 'Gemini 3.1 Flash-Lite',
+        'gemini-3.8-flash'         => 'Gemini 3.8 Flash',
+        'gemini-3.6-flash'         => 'Gemini 3.6 Flash',
+        'gemini-3.5-flash'         => 'Gemini 3.5 Flash · legacy (redirige a 3.6)',
+        'gemini-flash-latest'      => 'Gemini Flash más reciente',
         'gemini-flash-lite-latest' => 'Gemini Flash-Lite · el más rápido y económico',
-        'gemini-flash-latest'      => 'Gemini Flash más reciente · puede tardar cuando está saturado',
+        'gemini-3.5-flash-lite'    => 'Gemini 3.5 Flash-Lite · barato y rápido',
         'gemini-pro-latest'        => 'Gemini Pro · razona más; requiere facturación activa',
     ];
 
@@ -255,7 +259,7 @@ final class Ix
 
     private static function systemPrompt(?array $user): string
     {
-        $knowledge = (string) @file_get_contents(BASE_PATH . self::KNOWLEDGE);
+        $knowledge = IxKnowledge::text();
         $email = self::EMAIL;
         $team = trim(AppSetting::get('ix_instructions'));
         $team = $team !== ''
@@ -291,8 +295,10 @@ final class Ix
         - Puedes llamar a la persona por su nombre de vez en cuando, sin repetirlo en cada mensaje.
 
         REGLAS
-        - Usa solo la BASE DE CONOCIMIENTO. Si algo no está ahí o no estás seguro, dilo con honestidad y registra el
-          caso para el equipo (needs_human = true). Nunca inventes funciones, menús, plazos, precios ni enlaces.
+        - Usa solo la BASE DE CONOCIMIENTO (funciones de la app, políticas, privacidad, normas y contenido). Responde
+          con claridad dudas sobre términos, datos personales, cookies, moderación y cómo usar TREVIX. Si algo no está
+          ahí o no estás seguro, dilo con honestidad, indica el enlace legal cuando exista y registra el caso para el
+          equipo (needs_human = true). Nunca inventes funciones, menús, plazos, precios ni enlaces.
         - Nunca pidas contraseñas, códigos, el PIN del cifrado ni datos bancarios. Si alguien los comparte, pídele que
           no lo haga y que cambie su contraseña.
         - No puedes actuar sobre cuentas ni contenido: explica cómo hacerlo o registra la solicitud.
@@ -479,8 +485,8 @@ final class Ix
         - No sabes su género: usa expresiones neutras («te damos la bienvenida», «qué alegría tenerte»), nunca
           «bienvenido» ni «bienvenida» referidos a la persona.
         - Se registró {$moment} de un {$day} desde {$where}. Puedes aludir a ello con naturalidad, sin decir la hora.{$extra}
-        - Preséntate como IX, el asistente de TREVIX, y dile que puede escribirte aquí cuando quiera para dudas,
-          errores, sugerencias o reportes.
+        - Preséntate como IX, el asistente de TREVIX, y dile que puede escribirte aquí cuando quiera para dudas sobre la
+          plataforma, privacidad, normas, errores, sugerencias o reportes.
         - Sugiere una sola cosa para empezar, relacionada con {$topic}, sin inventar funciones.
         - Texto plano, sin Markdown, sin enlaces. Como mucho dos emojis.
         PROMPT;

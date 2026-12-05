@@ -20,7 +20,8 @@ final class Gemini
      * después otra vez con el elegido, con una pausa corta tras cada respuesta de saturación.
      */
     private const FALLBACK_MODEL = 'gemini-flash-lite-latest';
-    private const RETRY_STATUS = [429, 500, 502, 503, 504];
+    /** 403/404: modelo no disponible para la clave; conviene probar el fallback. */
+    private const RETRY_STATUS = [403, 404, 429, 500, 502, 503, 504];
     private const RETRYABLE = 1;
     /** Código de la excepción cuando Gemini se niega a responder por sus filtros de seguridad. */
     public const BLOCKED = 2;
@@ -72,11 +73,19 @@ final class Gemini
         $model ??= (string) Config::get('app.ix.model', self::FALLBACK_MODEL);
         $timeout = max(5, (int) Config::get('app.ix.timeout', 20));
         $errors = [];
-        $attempts = $model === self::FALLBACK_MODEL ? [$model, $model, $model] : [$model, self::FALLBACK_MODEL, $model];
+        $attempts = array_values(array_unique(array_filter([
+            $model,
+            'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite',
+            'gemini-3.8-flash',
+            'gemini-3.6-flash',
+            self::FALLBACK_MODEL,
+            'gemini-flash-latest',
+        ])));
         $started = time();
         try {
             foreach ($attempts as $i => $candidate) {
-                if ($i > 0 && time() - $started > 40) {
+                if ($i > 0 && time() - $started > 45) {
                     break;
                 }
                 try {
@@ -86,8 +95,14 @@ final class Gemini
                         throw $e;
                     }
                     $errors[] = $candidate . ': ' . $e->getMessage();
+                    // Clave inválida / API deshabilitada: no tiene sentido seguir con otros modelos.
+                    if (str_contains($e->getMessage(), 'API_KEY_INVALID')
+                        || str_contains($e->getMessage(), 'API key not valid')
+                        || str_contains($e->getMessage(), 'CONSUMER_INVALID')) {
+                        break;
+                    }
                     if ($i < count($attempts) - 1 && str_contains($e->getMessage(), 'HTTP')) {
-                        sleep(2 * ($i + 1));
+                        sleep($i === 0 && str_contains($e->getMessage(), '403') ? 0 : 2 * ($i + 1));
                     }
                 }
             }
@@ -106,9 +121,11 @@ final class Gemini
         [$status, $body] = self::post(sprintf(self::ENDPOINT, $model), $key, $payload, $timeout);
         $data = json_decode($body, true);
         if ($status < 200 || $status >= 300 || !is_array($data)) {
-            $reason = is_array($data) ? (string) ($data['error']['status'] ?? $data['error']['message'] ?? '') : '';
+            $statusName = is_array($data) ? (string) ($data['error']['status'] ?? '') : '';
+            $message = is_array($data) ? (string) ($data['error']['message'] ?? '') : '';
+            $reason = trim($statusName . ($message !== '' ? ' ' . $message : ''));
             throw new RuntimeException(
-                'Gemini respondió HTTP ' . $status . ($reason !== '' ? ' (' . mb_substr($reason, 0, 120) . ')' : '') . '.',
+                'Gemini respondió HTTP ' . $status . ($reason !== '' ? ' (' . mb_substr($reason, 0, 220) . ')' : '') . '.',
                 in_array($status, self::RETRY_STATUS, true) ? self::RETRYABLE : 0
             );
         }

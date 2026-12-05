@@ -26,6 +26,8 @@ $commentCount = (int) $post['comments_count'];
     </div>
 </header>
 
+<?php View::partial('guest-cta', ['guestCta' => $guestCta ?? false]); ?>
+
 <div class="feed feed--single">
     <?php View::partial('post-card', ['post' => $post, 'viewer' => $viewer]); ?>
 </div>
@@ -55,7 +57,11 @@ $commentCount = (int) $post['comments_count'];
             </div>
         </form>
     <?php else: ?>
-        <p class="comments__login"><a href="<?= e(url('login.php')) ?>"><?= e(t('Inicia sesión')) ?></a> <?= e(t('para comentar.')) ?></p>
+        <p class="comments__login"><?= e(t('Para comentar necesitas una cuenta.')) ?>
+            <a href="<?= e(url('login.php')) ?>"><?= e(t('Iniciar sesión')) ?></a>
+            ·
+            <a href="<?= e(url('register.php')) ?>"><?= e(t('Crear cuenta')) ?></a>
+        </p>
     <?php endif; ?>
 
     <?php if ($page > 1): ?>

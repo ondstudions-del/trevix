@@ -20,6 +20,10 @@ $showAside = !$layoutWide && $aside !== [];
         'title'       => $title ?? 'TREVIX',
         'description' => $description ?? null,
         'ogImage'     => $ogImage ?? null,
+        'canonical'   => $canonical ?? null,
+        'robots'      => $robots ?? null,
+        'ogType'      => $ogType ?? null,
+        'jsonLd'      => $jsonLd ?? null,
         'styles'      => ['layout', 'pages', 'music'],
     ]); ?>
 </head>

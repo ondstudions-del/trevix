@@ -255,6 +255,7 @@ final class MediaUpload
             return;
         }
         $file = BASE_PATH . '/' . $relativePath;
+        ObjectStorage::purge($relativePath);
         if (is_file($file)) {
             @unlink($file);
         }
@@ -278,6 +279,7 @@ final class MediaUpload
         if (!is_file($source) || !@copy($source, BASE_PATH . '/' . $target)) {
             return null;
         }
+        ObjectStorage::copy($relativePath, $target);
         return ['path' => $target, 'size_bytes' => (int) filesize(BASE_PATH . '/' . $target)];
     }
 
@@ -336,7 +338,7 @@ final class MediaUpload
             if (!move_uploaded_file($path, BASE_PATH . '/' . $relative)) {
                 throw new RuntimeException('No se pudo guardar la imagen.');
             }
-            return self::row('image', $relative, 'image/gif', $info[0], $info[1]);
+            return self::committed(self::row('image', $relative, 'image/gif', $info[0], $info[1]));
         }
 
         if (!extension_loaded('gd')) {
@@ -360,7 +362,7 @@ final class MediaUpload
         if (!$saved) {
             throw new RuntimeException('No se pudo guardar la imagen.');
         }
-        return self::row('image', $relative, $useWebp ? 'image/webp' : 'image/jpeg', imagesx($output), imagesy($output));
+        return self::committed(self::row('image', $relative, $useWebp ? 'image/webp' : 'image/jpeg', imagesx($output), imagesy($output)));
     }
 
     /** $maxSeconds > 0: la duración se lee del propio archivo y se rechaza si no se puede leer o si la supera. */
@@ -394,7 +396,7 @@ final class MediaUpload
         $row = self::row('video', $relative, $container, self::dimension($probe['width'] ?? null), self::dimension($probe['height'] ?? null));
         $row['duration_seconds'] = $probe !== null ? (int) min(65535, max(1, round($probe['seconds']))) : null;
         $row['has_audio'] = !empty($probe['audio']);
-        return $row;
+        return self::committed($row);
     }
 
     private static function minutes(int $seconds): string
@@ -460,6 +462,16 @@ final class MediaUpload
         if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
             throw new RuntimeException('No se pudo guardar el archivo.');
         }
+    }
+
+    /** Sincroniza uploads/* con R2 tras escribir en disco. */
+    private static function committed(array $row): array
+    {
+        ObjectStorage::mirror($row['path'], $row['mime_type'] ?? null);
+        if (!empty($row['poster_path'])) {
+            ObjectStorage::mirror((string) $row['poster_path'], 'image/jpeg');
+        }
+        return $row;
     }
 
     private static function row(string $type, string $path, string $mime, ?int $width, ?int $height): array

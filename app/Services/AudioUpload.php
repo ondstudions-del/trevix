@@ -58,6 +58,7 @@ final class AudioUpload
         if (!move_uploaded_file($file['tmp_name'], BASE_PATH . '/' . $relative)) {
             throw new RuntimeException('No se pudo guardar la canción.');
         }
+        ObjectStorage::mirror($relative, $mime);
         return ['path' => $relative, 'mime' => $mime, 'size' => (int) filesize(BASE_PATH . '/' . $relative), 'duration' => $duration];
     }
 
@@ -67,6 +68,7 @@ final class AudioUpload
         if ($relativePath === null || !preg_match('#^' . preg_quote(self::FOLDER, '#') . '/[a-f0-9]{32}\.(mp3|m4a)$#', $relativePath)) {
             return;
         }
+        ObjectStorage::purge($relativePath);
         $file = BASE_PATH . '/' . $relativePath;
         if (is_file($file)) {
             @unlink($file);

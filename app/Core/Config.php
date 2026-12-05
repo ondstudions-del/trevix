@@ -20,6 +20,8 @@ final class Config
 
         self::mergeOptionalPhp($directory . '/paypal.credentials.php');
         self::mergeOptionalPhp($directory . '/livekit.credentials.php');
+        self::mergeOptionalPhp($directory . '/gemini.credentials.php');
+        self::mergeOptionalPhp($directory . '/r2.credentials.php');
 
         if (self::isProduction()) {
             self::$items['app']['debug'] = false;

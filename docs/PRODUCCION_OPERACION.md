@@ -7,8 +7,8 @@
 | `trevix.ond-s.com` | `domains/ond-s.com/public_html/trevix` |
 | `treviix.app` | `domains/treviix.app/public_html` solo `_gateway.php` + `.htaccess` → **ejecuta el mismo árbol `trevix`** |
 
-**TUS:** subir siempre contra **trevix.ond-s.com** → File Manager → carpeta `trevix` → copiar JWT.  
-Base típica: `https://srv….hstgr.io/rest/…/api/tus` (sin `public_html` extra).
+**TUS:** generar con Hostinger MCP `hosting_files_generate-upload-url` para **`trevix.ond-s.com`** (base `…/api/tus`, sin prefijo; la raíz del TUS ya es `public_html/trevix`). Alternativa legacy: **`treviix.app`** → base `…/api/tus/public_html` + prefijo `trevix/`.  
+Guardar JWT con `ConvertTo-Json | Set-Content` en la misma sesión que el deploy (evita corrupción al copiar). `%TEMP%\trevix-deploy\`. No commitear.
 
 JSON de ejemplo: `%TEMP%\trevix-deploy\tus-onds-trevix.json` (`tus_base`, `auth`, `rest`).
 

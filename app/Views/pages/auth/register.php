@@ -30,6 +30,12 @@
 
     <form class="form" method="post" action="<?= e(url('register.php')) ?>" novalidate data-validate>
         <?= csrf_field() ?>
+        <?php
+        $ref = $old['ref'] ?? ($ref ?? '');
+        if (is_string($ref) && $ref !== '' && preg_match('/^[a-z0-9_.]{3,30}$/', $ref)):
+        ?>
+            <input type="hidden" name="ref" value="<?= e($ref) ?>">
+        <?php endif; ?>
 
         <div class="form__grid">
             <div class="field">

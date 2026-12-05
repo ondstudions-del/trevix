@@ -1,8 +1,12 @@
 <?php
+
+use Trevix\Core\Auth;
+
 /** @var array $post Publicación compartida (citada) dentro de otra. */
 $author = $post['user'];
 $cover = $post['media'][0] ?? null;
 $extra = count($post['media'] ?? []) - 1;
+$canPlay = Auth::check();
 ?>
 <div class="post-embed">
     <div class="post-embed__byline">
@@ -19,7 +23,17 @@ $extra = count($post['media'] ?? []) - 1;
     <?php if ($cover && $cover['type'] === 'image'): ?>
         <img class="post-embed__media" src="<?= e(url($cover['src'])) ?>" alt="<?= e($cover['alt'] ?? '') ?>" loading="lazy" decoding="async">
     <?php elseif ($cover && $cover['type'] === 'video'): ?>
-        <video class="post-embed__media" src="<?= e(url($cover['src'])) ?>"<?= !empty($cover['poster']) ? ' poster="' . e(url($cover['poster'])) . '"' : '' ?> controls preload="metadata" playsinline></video>
+        <?php if ($canPlay): ?>
+            <video class="post-embed__media" src="<?= e(url($cover['src'])) ?>"<?= !empty($cover['poster']) ? ' poster="' . e(url($cover['poster'])) . '"' : '' ?> controls preload="metadata" playsinline></video>
+        <?php else: ?>
+            <div class="media-login media-login--embed">
+                <video class="post-embed__media" src="<?= e(url($cover['src'])) ?>"<?= !empty($cover['poster']) ? ' poster="' . e(url($cover['poster'])) . '"' : '' ?> preload="metadata" playsinline muted data-login-media></video>
+                <a class="media-login__gate" href="<?= e(url('login.php')) ?>">
+                    <span class="media-login__play" aria-hidden="true"><?= icon('play') ?></span>
+                    <span><?= e(t('Inicia sesión para reproducir')) ?></span>
+                </a>
+            </div>
+        <?php endif; ?>
     <?php endif; ?>
     <?php if (!empty($post['song'])): ?>
         <?php \Trevix\Core\View::partial('song-chip', ['song' => $post['song'], 'mode' => 'clip']); ?>

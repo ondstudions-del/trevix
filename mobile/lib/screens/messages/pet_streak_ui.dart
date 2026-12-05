@@ -53,6 +53,26 @@ class PetStreakChip extends StatelessWidget {
   }
 }
 
+/// Poster instantáneo mientras carga el GLB (evita el «parpadeo» al reentrar al chat).
+class PetStagePoster extends StatelessWidget {
+  const PetStagePoster({super.key, required this.stage});
+
+  final String stage;
+
+  @override
+  Widget build(BuildContext context) {
+    final baby = stage == 'baby';
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: Tx.brandSoft,
+        borderRadius: BorderRadius.circular(Tx.radiusLg),
+      ),
+      child: Text(baby ? '🐉' : '🥚', style: TextStyle(fontSize: baby ? 42 : 38, height: 1)),
+    );
+  }
+}
+
 /// Viewer 3D del huevo/dragón (HTTP local + ModelViewer).
 class PetModelView extends StatefulWidget {
   const PetModelView({
@@ -112,43 +132,34 @@ class _PetModelViewState extends State<PetModelView> {
   @override
   Widget build(BuildContext context) {
     final src = _src;
-    if (_loading && src == null) {
-      return SizedBox(
-        height: widget.height,
-        child: Center(
-          child: SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 2, color: Tx.alpha(Tx.purple500, .6)),
-          ),
-        ),
-      );
-    }
-    if (src == null) {
-      return SizedBox(
-        height: widget.height,
-        child: Center(
-          child: Text(
-            widget.stage == 'baby' ? '🐉' : '🥚',
-            style: TextStyle(fontSize: widget.height * 0.38),
-          ),
-        ),
-      );
-    }
-    final viewer = ModelViewer(
-      key: ValueKey('pet-${widget.stage}-$src'),
-      src: src,
-      alt: tr('Mascota de racha'),
-      autoRotate: widget.autoRotate,
-      cameraControls: widget.interactive,
-      disableZoom: !widget.interactive,
-      backgroundColor: Colors.transparent,
-    );
+    final viewerReady = src != null && !_loading;
+    final viewer = src == null
+        ? const SizedBox.shrink()
+        : ModelViewer(
+            key: ValueKey('pet-${widget.stage}-$src'),
+            src: src,
+            alt: tr('Mascota de racha'),
+            autoRotate: widget.autoRotate,
+            cameraControls: widget.interactive,
+            disableZoom: !widget.interactive,
+            backgroundColor: Colors.transparent,
+          );
     return SizedBox(
       height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(Tx.radiusLg),
-        child: widget.interactive ? viewer : IgnorePointer(child: viewer),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PetStagePoster(stage: widget.stage),
+            AnimatedOpacity(
+              opacity: viewerReady ? 1 : 0,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+              child: widget.interactive ? viewer : IgnorePointer(child: viewer),
+            ),
+          ],
+        ),
       ),
     );
   }

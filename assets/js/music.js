@@ -11,9 +11,41 @@
 
     const { $, $$, config, toast, t } = window.Trevix;
     const base = config.baseUrl || '';
+    const loggedIn = !!config.loggedIn;
+    const loginUrl = config.loginUrl || ((base || '') + '/login.php');
     const ICON_PLAY = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>';
     const ICON_PAUSE = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>';
     const ICON_MUSIC = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+
+    function requireLoginToPlay() {
+        if (loggedIn) {
+            return true;
+        }
+        toast(t('Inicia sesión para reproducir videos y canciones.'), 'info');
+        window.setTimeout(() => {
+            window.location.href = loginUrl;
+        }, 700);
+        return false;
+    }
+
+    /* Invitados: ningún video ni audio se reproduce (la portada sí se ve). */
+    document.addEventListener('play', (event) => {
+        if (loggedIn || !(event.target instanceof HTMLMediaElement)) {
+            return;
+        }
+        const media = event.target;
+        if (media.hasAttribute('data-login-media') || media.closest('.media-login')) {
+            media.pause();
+            try {
+                media.currentTime = 0;
+            } catch {
+                /* ignore */
+            }
+            return;
+        }
+        media.pause();
+        requireLoginToPlay();
+    }, true);
 
     function clock(seconds) {
         const s = Math.max(0, Math.floor(seconds));
@@ -91,6 +123,9 @@
             return;
         }
         event.preventDefault();
+        if (!requireLoginToPlay()) {
+            return;
+        }
         const player = button.closest('[data-song-player]');
         const audio = player ? $('audio', player) : null;
         if (!audio) {

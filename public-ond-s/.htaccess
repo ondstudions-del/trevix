@@ -1,0 +1,21 @@
+# OND-S.com · portal en la raíz. Conserva /ipa, /store, /splivmax, /trevix
+Options -Indexes
+ServerSignature Off
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    RewriteRule ^$ index.php [L]
+
+    RewriteRule ^router\.php$ - [F,L]
+    RewriteRule ^(ooodaaa|companion|lunafest|apis|includes|data|config|scripts|backups)(/|$) - [F,L]
+
+    RewriteRule ^onds-sitemap\.xml$ trevix/onds-sitemap.php [L,QSA]
+    RewriteRule ^robots\.txt$ trevix/onds-robots.php [L,QSA]
+</IfModule>
+
+<FilesMatch "^(ond\.zip|router\.php)$">
+    Require all denied
+</FilesMatch>

@@ -16,6 +16,7 @@ use Trevix\Models\Song;
  */
 $action = url('admin/music.php');
 $emptyTexts = [
+    'untitled'  => t('No hay sonidos de reels sin título.'),
     'pending'   => t('No hay canciones esperando revisión.'),
     'published' => t('Todavía no hay canciones publicadas.'),
     'rejected'  => t('No hay canciones rechazadas.'),
@@ -59,6 +60,9 @@ $emptyTexts = [
                 <?php
                 $sid = (int) $s['id'];
                 $duration = (int) $s['duration_seconds'];
+                $canEditStaff = $s['status'] === 'published'
+                    && in_array($s['source'], ['trevix', 'original'], true);
+                $isLibrarySong = Song::isArtistLibrarySong($s);
                 ?>
                 <li class="content-row song-review" id="cancion-<?= $sid ?>">
                     <div class="song-review__cover" aria-hidden="true">
@@ -100,6 +104,39 @@ $emptyTexts = [
                         <audio class="song-review__audio" controls preload="none" src="<?= e(url($s['audio_path'])) ?>">
                             <a href="<?= e(url($s['audio_path'])) ?>"><?= e(t('Descargar el audio')) ?></a>
                         </audio>
+                        <?php if ($canEditStaff): ?>
+                            <details class="admin-menu admin-menu--block" style="margin-top: .75rem">
+                                <summary class="btn btn--secondary btn--sm"><?= icon('pencil') ?> <?= e(t('Editar título, artista y portada')) ?></summary>
+                                <div class="admin-menu__panel">
+                                    <form method="post" action="<?= e($action) ?>" enctype="multipart/form-data">
+                                        <?= csrf_field() ?>
+                                        <input type="hidden" name="id" value="<?= $sid ?>">
+                                        <input type="hidden" name="action" value="edit">
+                                        <label class="field__label" for="edit-title-<?= $sid ?>"><?= e(t('Título')) ?></label>
+                                        <input class="input" id="edit-title-<?= $sid ?>" name="title" maxlength="100" required
+                                            value="<?= e(Song::isDefaultOriginalTitle((string) $s['title']) ? '' : (string) $s['title']) ?>"
+                                            placeholder="<?= e(t('Nombre en la biblioteca')) ?>">
+                                        <?php if ($s['source'] === 'original'): ?>
+                                            <label class="field__label" for="edit-artist-<?= $sid ?>"><?= e(t('Artista mostrado')) ?> <span class="field__hint"><?= e(t('(opcional)')) ?></span></label>
+                                            <input class="input" id="edit-artist-<?= $sid ?>" name="artist" maxlength="120"
+                                                value="<?= e((string) ($s['external_artist'] ?? '')) ?>">
+                                        <?php endif; ?>
+                                        <label class="field__label" for="edit-feat-<?= $sid ?>"><?= e(t('Invitados (feat.)')) ?> <span class="field__hint"><?= e(t('(opcional)')) ?></span></label>
+                                        <input class="input" id="edit-feat-<?= $sid ?>" name="featuring" maxlength="120" value="<?= e((string) ($s['featuring'] ?? '')) ?>">
+                                        <label class="field__label" for="edit-cover-<?= $sid ?>"><?= e(t('Portada')) ?></label>
+                                        <input class="input" id="edit-cover-<?= $sid ?>" type="file" name="cover" accept="image/jpeg,image/png,image/webp">
+                                        <?php if (!empty($s['cover_path'])): ?>
+                                            <label class="field field--check">
+                                                <input type="checkbox" name="remove_cover" value="1">
+                                                <?= e(t('Quitar portada actual')) ?>
+                                            </label>
+                                        <?php endif; ?>
+                                        <p class="field__hint"><?= e(t('Los sonidos «Sonido original» no aparecen en la biblioteca hasta que tengan un título propio.')) ?></p>
+                                        <button type="submit" class="btn btn--primary btn--sm btn--block"><?= icon('save') ?> <?= e(t('Guardar cambios')) ?></button>
+                                    </form>
+                                </div>
+                            </details>
+                        <?php endif; ?>
                         <?php if ($s['reviewed_at'] !== null): ?>
                             <p class="content-row__muted">
                                 <?= e(t('Revisada')) ?> <?= time_tag((string) $s['reviewed_at']) ?><?= $s['reviewer_username'] !== null ? ' ' . e(t('por @{username}', ['username' => $s['reviewer_username']])) : '' ?>
@@ -143,13 +180,19 @@ $emptyTexts = [
                                 <summary class="btn btn--ghost btn--sm"><?= icon('archive') ?> <?= e(t('Retirar')) ?></summary>
                                 <div class="admin-menu__panel">
                                     <form method="post" action="<?= e($action) ?>"
-                                        data-confirm="<?= e(t('¿Retirar «{title}»? Saldrá de la biblioteca y, donde se usó, se mostrará «Canción no disponible». El artista no podrá volver a publicarla.', ['title' => $s['title']])) ?>" data-confirm-label="<?= e(t('Retirar')) ?>">
+                                        data-confirm="<?= e($isLibrarySong
+                                            ? t('¿Retirar «{title}» de la biblioteca? Seguirá sonando en los reels donde ya se usa hasta que la edites o la restaures.', ['title' => $s['title']])
+                                            : t('¿Ocultar «{title}» de la biblioteca? Es un sonido de reel: no avisamos al autor y seguirá disponible donde ya se use.', ['title' => $s['title']])) ?>" data-confirm-label="<?= e(t('Retirar')) ?>">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="id" value="<?= $sid ?>">
                                         <input type="hidden" name="action" value="remove">
-                                        <label class="field__label" for="remove-<?= $sid ?>"><?= e(t('Motivo (lo verá el artista)')) ?></label>
-                                        <input class="input" id="remove-<?= $sid ?>" name="reason" required minlength="5" maxlength="255">
-                                        <button type="submit" class="btn btn--danger btn--sm btn--block"><?= icon('archive') ?> <?= e(t('Retirar canción')) ?></button>
+                                        <?php if ($isLibrarySong): ?>
+                                            <label class="field__label" for="remove-<?= $sid ?>"><?= e(t('Motivo (lo verá el artista)')) ?></label>
+                                            <input class="input" id="remove-<?= $sid ?>" name="reason" required minlength="5" maxlength="255">
+                                        <?php else: ?>
+                                            <p class="field__hint"><?= e(t('No se envía notificación: es un sonido, no una canción subida a la biblioteca.')) ?></p>
+                                        <?php endif; ?>
+                                        <button type="submit" class="btn btn--danger btn--sm btn--block"><?= icon('archive') ?> <?= e(t('Quitar de la biblioteca')) ?></button>
                                     </form>
                                 </div>
                             </details>

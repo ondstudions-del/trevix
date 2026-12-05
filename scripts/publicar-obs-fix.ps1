@@ -23,7 +23,7 @@ if (-not (Test-Path -LiteralPath $SecretsFile)) {
     exit 1
 }
 
-& (Join-Path $PSScriptRoot 'deploy-obs-ingress-fix.ps1') -SecretsFile $SecretsFile
+& (Join-Path $PSScriptRoot 'deploy-trevix-stream.ps1') -SecretsFile $SecretsFile
 
 $cfg = Get-Content -LiteralPath $SecretsFile -Raw | ConvertFrom-Json
 $base = [string]$cfg.tus_base

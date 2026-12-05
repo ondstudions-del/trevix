@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_path       VARCHAR(255)    NULL,
     cover_path        VARCHAR(255)    NULL,
     birth_date        DATE            NULL,
+    invited_by_user_id BIGINT UNSIGNED NULL COMMENT 'Quién invitó con register.php?ref=username',
     country           CHAR(2)         NULL,
     locale            CHAR(2)         NULL COMMENT 'Idioma de la interfaz (es, en); NULL = el del navegador',
     website           VARCHAR(255)    NULL,
@@ -232,6 +233,7 @@ CREATE TABLE IF NOT EXISTS songs (
     reviewed_at       DATETIME          NULL,
     published_at      DATETIME          NULL,
     uses_count        INT UNSIGNED      NOT NULL DEFAULT 0,
+    library_hidden    TINYINT(1)        NOT NULL DEFAULT 0 COMMENT 'No aparece en biblioteca; sigue sonando donde ya se usó',
     created_at        DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -326,6 +328,9 @@ CREATE TABLE IF NOT EXISTS verification_requests (
     followers_count  INT UNSIGNED    NOT NULL DEFAULT 0,
     avg_likes        INT UNSIGNED    NOT NULL DEFAULT 0,
     posts_counted    TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    apply_path       ENUM('organic', 'paid') NOT NULL DEFAULT 'organic',
+    fee_cents        INT UNSIGNED    NOT NULL DEFAULT 0,
+    fee_paid         TINYINT(1)      NOT NULL DEFAULT 0,
     status           ENUM('pending', 'approved', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
     reviewed_by      BIGINT UNSIGNED NULL,
     reviewed_at      DATETIME        NULL,
@@ -336,6 +341,33 @@ CREATE TABLE IF NOT EXISTS verification_requests (
     KEY idx_verification_user (user_id, created_at),
     CONSTRAINT fk_verification_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT fk_verification_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS onds_site_stats (
+    id                 TINYINT UNSIGNED NOT NULL PRIMARY KEY DEFAULT 1,
+    total_pageviews    BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    unique_visitors    BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    updated_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO onds_site_stats (id, total_pageviews, unique_visitors) VALUES (1, 0, 0)
+    ON DUPLICATE KEY UPDATE id = id;
+
+CREATE TABLE IF NOT EXISTS onds_site_visitors (
+    visitor_key        CHAR(64)        NOT NULL,
+    first_seen_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (visitor_key),
+    KEY idx_onds_visitors_last (last_seen_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS verification_paid_access (
+    user_id    BIGINT UNSIGNED NOT NULL,
+    expires_at DATETIME        NOT NULL,
+    fee_cents  INT UNSIGNED    NOT NULL DEFAULT 0,
+    updated_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    CONSTRAINT fk_verification_paid_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -674,6 +706,7 @@ CREATE TABLE IF NOT EXISTS messages (
     reply_to_id      BIGINT UNSIGNED NULL,
     forwarded        TINYINT(1)      NOT NULL DEFAULT 0,
     sent_by_ix       TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Lo escribió IX desde la cuenta de soporte',
+    sent_by_michael  TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Respuesta automática de la cuenta conversacional vinculada',
     body             TEXT            NULL,
     poll             JSON            NULL COMMENT 'Encuesta: {"q":"…","opts":["a","b"]}',
     e2ee_epoch       INT UNSIGNED    NULL COMMENT 'Mensaje cifrado de extremo a extremo con la clave de esa época (body = cifrado)',
@@ -1038,6 +1071,8 @@ CREATE TABLE IF NOT EXISTS playlists (
     user_id      BIGINT UNSIGNED NOT NULL,
     title        VARCHAR(80)     NOT NULL,
     description  VARCHAR(300)    NULL,
+    cover_path   VARCHAR(500)    NULL,
+    cover_custom TINYINT(1)      NOT NULL DEFAULT 0,
     created_at   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -1543,6 +1578,51 @@ CREATE TABLE IF NOT EXISTS support_tickets (
     CONSTRAINT fk_support_tickets_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT fk_support_tickets_conversation FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE SET NULL,
     CONSTRAINT fk_support_tickets_closer FOREIGN KEY (closed_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Cuenta conversacional automatizada (panel MICHAEL AI).
+CREATE TABLE IF NOT EXISTS michael_memory (
+    user_id         BIGINT UNSIGNED NOT NULL,
+    nickname        VARCHAR(80)     NULL,
+    preferences     TEXT            NULL,
+    summary         TEXT            NULL,
+    message_count   INT UNSIGNED    NOT NULL DEFAULT 0,
+    first_at        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_at         DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    CONSTRAINT fk_michael_memory_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS michael_chat_state (
+    conversation_id   BIGINT UNSIGNED NOT NULL,
+    peer_user_id      BIGINT UNSIGNED NOT NULL,
+    manual_pause      TINYINT(1)      NOT NULL DEFAULT 0,
+    auto_paused_until DATETIME        NULL,
+    inbound_count     INT UNSIGNED    NOT NULL DEFAULT 0,
+    outbound_count    INT UNSIGNED    NOT NULL DEFAULT 0,
+    last_inbound_at   DATETIME        NULL,
+    last_outbound_at  DATETIME        NULL,
+    last_error        VARCHAR(500)    NULL,
+    created_at        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (conversation_id),
+    KEY idx_michael_chat_peer (peer_user_id, updated_at),
+    CONSTRAINT fk_michael_chat_conversation FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE,
+    CONSTRAINT fk_michael_chat_peer FOREIGN KEY (peer_user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS michael_admin_log (
+    id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    staff_id         BIGINT UNSIGNED NULL,
+    action           VARCHAR(64)     NOT NULL,
+    conversation_id  BIGINT UNSIGNED NULL,
+    peer_user_id     BIGINT UNSIGNED NULL,
+    detail           VARCHAR(500)    NOT NULL DEFAULT '',
+    created_at       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_michael_admin_log_created (created_at),
+    CONSTRAINT fk_michael_admin_log_staff FOREIGN KEY (staff_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Acceso anticipado a la app de Android (lista de verificadores / testers).

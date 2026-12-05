@@ -84,6 +84,23 @@ final class PostService
             $communityId = $community['id'];
             $visibility = 'public';
         }
+        $listingData = null;
+        if ($communityId !== null) {
+            $commKind = $community['kind'] ?? 'club';
+            if ($commKind === 'sales') {
+                if ($sharedParam > 0 || $format === 'thread') {
+                    throw new ActionError('En comunidades de ventas solo publica productos (publicación con foto).', 403);
+                }
+                $listingData = ListingService::parseInput($input);
+                $listingErrors = ListingService::validate($community, $listingData);
+                if ($listingErrors !== []) {
+                    throw ActionError::fields($listingErrors);
+                }
+                if ($body === '' && ($listingData['title'] ?? '') !== '') {
+                    $body = (string) $listingData['title'];
+                }
+            }
+        }
         if ($visibility === 'subscribers') {
             if ($sharedParam > 0) {
                 throw ActionError::field('visibility', 'Los compartidos no pueden ser solo para suscriptores.');
@@ -148,6 +165,13 @@ final class PostService
             $media[$i]['filter'] = $filter;
             $media[$i]['song_sync'] = $songSync && $item['type'] === 'video';
         }
+        if ($listingData !== null && $media === []) {
+            throw ActionError::field('media', 'Sube al menos una imagen del producto.');
+        }
+        $isAdult = in_array((string) ($input['is_adult'] ?? ''), ['1', 'true', 'on'], true);
+        if ($isAdult && $media === [] && $extras['gif'] === null) {
+            throw ActionError::field('is_adult', 'El contenido para adultos debe incluir al menos una foto o un video.');
+        }
 
         $cover = null;
         $eventId = null;
@@ -166,7 +190,7 @@ final class PostService
                 'location'   => $extras['location'],
                 'gif'        => $extras['gif'],
                 'event_id'   => $eventId,
-                'is_adult'   => in_array((string) ($input['is_adult'] ?? ''), ['1', 'true', 'on'], true),
+                'is_adult'   => $isAdult,
                 'poll'       => $poll,
             ]);
         } catch (Throwable $e) {
@@ -180,6 +204,9 @@ final class PostService
             throw $e;
         }
         self::registerOriginalSound($uid, $postId, $media, $song === null && $visibility === 'public' && $communityId === null);
+        if ($listingData !== null) {
+            ListingService::attach($postId, $listingData);
+        }
         self::notifyNewPost($uid, $postId, $body, $sharedId, $communityId);
         if ($sharedId !== null) {
             InterestService::fromPost($uid, $sharedId, InterestService::SHARE);
@@ -336,12 +363,12 @@ final class PostService
 
         $background = trim((string) ($input['background'] ?? ''));
         if ($background !== '') {
-            if ($format !== 'thread') {
-                $errors['background'] = 'El fondo de color es para hilos.';
+            if (!in_array($format, ['post', 'thread'], true)) {
+                $errors['background'] = 'El fondo de color es para publicaciones de texto.';
             } elseif (!isset(Story::BACKGROUNDS[$background])) {
                 $errors['background'] = 'Elige un fondo válido.';
             } elseif ($files !== []) {
-                $errors['background'] = 'Un hilo con fondo de color no lleva fotos ni videos.';
+                $errors['background'] = 'Una publicación con fondo de color no lleva fotos ni videos.';
             } else {
                 $out['background'] = $background;
             }

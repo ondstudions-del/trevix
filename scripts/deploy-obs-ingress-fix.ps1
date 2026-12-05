@@ -21,7 +21,12 @@ $rels = @(
     'app/Services/LiveKitIngress.php',
     'app/Services/LiveKitService.php',
     'app/Models/LiveObsStaging.php',
-    'app/Models/LiveSession.php'
+    'app/Models/LiveSession.php',
+    'app/Services/TrevixStream/TrevixStreamSettings.php',
+    'app/Services/TrevixStream/TrevixStreamService.php',
+    'app/Api/Controllers/TrevixStreamController.php',
+    'app/Api/Controllers/AppController.php',
+    'app/Api/routes.php'
 )
 foreach ($rel in $rels) {
     $path = Join-Path $root ($rel -replace '/', '\')

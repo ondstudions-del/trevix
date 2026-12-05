@@ -1,5 +1,6 @@
 <?php
 
+use Trevix\Core\Auth;
 use Trevix\Core\Config;
 
 /**
@@ -22,19 +23,30 @@ if (empty($song['available'])): ?>
     </div>
 <?php return; endif;
 
+$canPlay = Auth::check();
 $start = $mode === 'clip' ? (int) ($song['start'] ?? 0) : 0;
 $clip = !empty($clipLength) ? min(60, (int) $clipLength) : (int) Config::get('app.limits.song_clip_seconds', 30);
 $end = $mode === 'clip' ? min($song['duration'], $start + $clip) : 0;
 $length = $mode === 'clip' ? $end - $start : $song['duration'];
 $songUrl = url('music.php', ['id' => $song['id']]);
+$loginUrl = url('login.php');
 $artist = $song['artist']['display_name'] . (!empty($song['featuring']) ? ' · feat. ' . $song['featuring'] : '')
     . (!in_array($song['source'] ?? 'trevix', ['trevix', 'original'], true) ? ' · ' . $song['source_label'] : '');
+$playLabel = $canPlay
+    ? t('Reproducir «{title}»', ['title' => $song['title']])
+    : t('Inicia sesión para reproducir');
 ?>
-<div class="<?= cx('song-chip', 'song-chip--' . $size) ?>" data-song-player>
-    <button type="button" class="song-chip__play js-only" data-song-toggle aria-label="<?= e(t('Reproducir «{title}»', ['title' => $song['title']])) ?>">
-        <span class="song-chip__icon-play"><?= icon('play') ?></span>
-        <span class="song-chip__icon-pause"><?= icon('pause') ?></span>
-    </button>
+<div class="<?= cx('song-chip', 'song-chip--' . $size, ['song-chip--locked' => !$canPlay]) ?>"<?= $canPlay ? ' data-song-player' : '' ?>>
+    <?php if ($canPlay): ?>
+        <button type="button" class="song-chip__play js-only" data-song-toggle aria-label="<?= e($playLabel) ?>">
+            <span class="song-chip__icon-play"><?= icon('play') ?></span>
+            <span class="song-chip__icon-pause"><?= icon('pause') ?></span>
+        </button>
+    <?php else: ?>
+        <a class="song-chip__play" href="<?= e($loginUrl) ?>" aria-label="<?= e($playLabel) ?>" data-tooltip="<?= e($playLabel) ?>">
+            <span class="song-chip__icon-play"><?= icon('play') ?></span>
+        </a>
+    <?php endif; ?>
     <<?= $link ? 'a href="' . e($songUrl) . '" tabindex="-1"' : 'span' ?> class="song-chip__cover" aria-hidden="true">
         <?php if (!empty($song['cover'])): ?>
             <img src="<?= e(url($song['cover'])) ?>" alt="" loading="lazy">
@@ -51,5 +63,7 @@ $artist = $song['artist']['display_name'] . (!empty($song['featuring']) ? ' · f
         <span class="song-chip__bar" aria-hidden="true"><span data-song-progress></span></span>
     </span>
     <span class="song-chip__time" data-song-time><?= e(sprintf('%d:%02d', intdiv($length, 60), $length % 60)) ?></span>
-    <audio preload="none" src="<?= e(url($song['src'])) ?>" data-start="<?= $start ?>" data-end="<?= $end ?>"></audio>
+    <?php if ($canPlay): ?>
+        <audio preload="none" src="<?= e(url($song['src'])) ?>" data-start="<?= $start ?>" data-end="<?= $end ?>"></audio>
+    <?php endif; ?>
 </div>

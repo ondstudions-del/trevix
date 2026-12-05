@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use Trevix\Core\Auth;
 use Trevix\Core\Config;
 use Trevix\Core\Csrf;
 use Trevix\Core\Lang;
@@ -57,8 +58,21 @@ function base_path(): string
 
 function url(string $path = '', array $query = []): string
 {
-    // Archivos de catálogos externos (audio y portadas de Audius o Free To Use, GIF de GIPHY).
-    $url = str_starts_with($path, 'https://') ? $path : base_path() . '/' . ltrim($path, '/');
+    // Catálogos externos (Audius, Free To Use, GIPHY) ya vienen como https://…
+    if (str_starts_with($path, 'https://') || str_starts_with($path, 'http://')) {
+        $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
+        return $query ? $path . (str_contains($path, '?') ? '&' : '?') . http_build_query($query) : $path;
+    }
+    // Tras R2 + purge local: avatares y medios que ya no están en disco usan el CDN (igual que absolute_url / API).
+    $pathOnly = ltrim(str_replace('\\', '/', $path), '/');
+    if ($pathOnly !== '') {
+        $cdnUrl = \Trevix\Services\ObjectStorage::publicCdnOrEmpty($pathOnly);
+        if ($cdnUrl !== '') {
+            $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
+            return $query ? $cdnUrl . '?' . http_build_query($query) : $cdnUrl;
+        }
+    }
+    $url = base_path() . '/' . $pathOnly;
     $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
     return $query ? $url . '?' . http_build_query($query) : $url;
 }
@@ -69,6 +83,14 @@ function url(string $path = '', array $query = []): string
  */
 function absolute_url(string $path = '', array $query = []): string
 {
+    $pathOnly = ltrim($path, '/');
+    if ($pathOnly !== '' && !preg_match('#^https?://#i', $path)) {
+        $cdnUrl = \Trevix\Services\ObjectStorage::publicCdnOrEmpty($pathOnly);
+        if ($cdnUrl !== '') {
+            $query = array_filter($query, static fn ($v) => $v !== null && $v !== '');
+            return $query ? $cdnUrl . '?' . http_build_query($query) : $cdnUrl;
+        }
+    }
     $url = url($path, $query);
     if (preg_match('#^https?://#i', $url)) {
         return $url;
@@ -86,6 +108,57 @@ function asset(string $path): string
     $file = BASE_PATH . '/assets/' . ltrim($path, '/');
     $version = is_file($file) ? (string) filemtime($file) : '1';
     return url('assets/' . ltrim($path, '/')) . '?v=' . $version;
+}
+
+/** Recursos estáticos del portal OND-S (CSP exige mismo origen en ond-s.com → /trevix/assets/). */
+function onds_asset(string $path): string
+{
+    $rel = ltrim(str_replace('\\', '/', $path), '/');
+    $file = BASE_PATH . '/assets/' . $rel;
+    $version = is_file($file) ? (string) filemtime($file) : '1';
+
+    $canonical = rtrim((string) \Trevix\Core\Config::get('app.onds_site.canonical_host', 'https://ond-s.com'), '/');
+    $canonicalHost = strtolower((string) (parse_url($canonical, PHP_URL_HOST) ?: 'ond-s.com'));
+    $reqHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $reqHost = (string) preg_replace('/:\d+$/', '', $reqHost);
+
+    if ($reqHost === $canonicalHost || $reqHost === 'www.' . $canonicalHost) {
+        return '/trevix/assets/' . $rel . '?v=' . $version;
+    }
+
+    $base = rtrim((string) \Trevix\Core\Config::get('app.onds_site.assets_base', 'https://treviix.app'), '/');
+
+    return $base . '/assets/' . $rel . '?v=' . $version;
+}
+
+/** Base de estáticos del portal (preconnect / og cuando el HTML se sirve en ond-s.com). */
+function onds_assets_origin(): string
+{
+    $canonical = rtrim((string) \Trevix\Core\Config::get('app.onds_site.canonical_host', 'https://ond-s.com'), '/');
+    $canonicalHost = strtolower((string) (parse_url($canonical, PHP_URL_HOST) ?: 'ond-s.com'));
+    $reqHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $reqHost = (string) preg_replace('/:\d+$/', '', $reqHost);
+
+    if ($reqHost === $canonicalHost || $reqHost === 'www.' . $canonicalHost) {
+        return $canonical;
+    }
+
+    return rtrim((string) \Trevix\Core\Config::get('app.onds_site.assets_base', 'https://treviix.app'), '/');
+}
+
+/** Medios de publicaciones enlazados desde ond-s.com hacia treviix.app (o CDN si el archivo ya no está en disco). */
+function onds_upload_url(?string $relativePath): ?string
+{
+    if ($relativePath === null || trim($relativePath) === '') {
+        return null;
+    }
+    $pathOnly = ltrim(str_replace('\\', '/', $relativePath), '/');
+    $cdnUrl = \Trevix\Services\ObjectStorage::publicCdnOrEmpty($pathOnly);
+    if ($cdnUrl !== '') {
+        return $cdnUrl;
+    }
+    $base = rtrim((string) \Trevix\Core\Config::get('app.onds_site.trevix_app_url', 'https://treviix.app'), '/');
+    return $base . '/' . $pathOnly;
 }
 
 function csrf_field(): string
@@ -385,9 +458,15 @@ function client_config(): string
     $video = (array) ($uploads['video'] ?? []);
     $audio = (array) ($uploads['audio'] ?? []);
     $voice = (array) ($uploads['voice'] ?? []);
+    $store = (array) Config::get('app.store', []);
     return (string) json_encode([
         'baseUrl'   => base_path(),
         'csrfToken' => Csrf::token(),
+        'loggedIn'  => Auth::check(),
+        'loginUrl'  => url('login.php'),
+        'store'     => [
+            'android' => (string) ($store['android'] ?? 'https://play.google.com/store/apps/details?id=com.ondsc.trevix'),
+        ],
         'lang'      => locale(),
         'i18n'      => (object) Lang::clientDictionary(),
         'preview'   => Config::previewEnabled(),

@@ -4,16 +4,19 @@ declare(strict_types=1);
 namespace Trevix\Controllers\Admin;
 
 use DomainException;
+use Trevix\Core\ActionError;
 use Trevix\Core\Request;
 use Trevix\Core\Response;
 use Trevix\Core\Session;
 use Trevix\Models\Song;
 use Trevix\Services\Moderation;
+use Trevix\Services\MusicService;
 
 /** Música: revisar las canciones que envían los artistas (aprobar o rechazar) y retirar o restaurar publicadas. */
 final class MusicController extends AdminController
 {
     public const TABS = [
+        'untitled'  => 'Sonidos sin título',
         'pending'   => 'Por revisar',
         'published' => 'Publicadas',
         'rejected'  => 'Rechazadas',
@@ -40,7 +43,7 @@ final class MusicController extends AdminController
         $this->page('music', 'music', [
             'status'  => $status,
             'q'       => $q,
-            'counts'  => $staff !== null ? Song::adminCounts() : array_fill_keys(array_keys(Song::STATUSES), 0),
+            'counts'  => $staff !== null ? Song::adminCounts() : Song::adminCounts(),
             'songs'   => $result['songs'],
             'prevUrl' => $page > 1 ? $this->sectionUrl('music', $query + ['page' => $page - 1]) : null,
             'nextUrl' => $result['hasMore'] ? $this->sectionUrl('music', $query + ['page' => $page + 1]) : null,
@@ -74,10 +77,34 @@ final class MusicController extends AdminController
                     Moderation::restoreSong($staff, $song, $this->note());
                     return t('«{title}» vuelve a estar en la biblioteca.', ['title' => $song['title']]);
                 })(),
+                'edit'    => (function () use ($staff, $song): string {
+                    $title = Request::has('title') ? trim((string) Request::input('title')) : null;
+                    if ($title === '') {
+                        $title = null;
+                    }
+                    $artist = Request::has('artist') ? trim((string) Request::input('artist')) : null;
+                    if ($artist === '') {
+                        $artist = null;
+                    }
+                    $featuring = Request::has('featuring') ? trim((string) Request::input('featuring')) : null;
+                    if ($featuring === '') {
+                        $featuring = null;
+                    }
+                    $removeCover = Request::input('remove_cover') === '1';
+
+                    return MusicService::editSoundStaff(
+                        $staff,
+                        (int) $song['id'],
+                        $title,
+                        $artist,
+                        $featuring,
+                        $removeCover,
+                    );
+                })(),
                 default   => Response::abort(400, 'Acción no válida.'),
             };
             Session::flash('success', $message);
-        } catch (DomainException $e) {
+        } catch (DomainException | ActionError $e) {
             Session::flash('error', $e->getMessage());
         }
         $this->redirectBack($fallback);

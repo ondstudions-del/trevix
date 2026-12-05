@@ -16,7 +16,7 @@ final class GiftController extends ApiController
     /** GET /gifts — saldo, comisión, catálogo por categorías y lo guardado en «Mis regalos». */
     public function index(): never
     {
-        Reply::ok(GiftService::summary($this->uid()));
+        Reply::ok(GiftService::summary($this->uid(), $this->user()));
     }
 
     /** POST /gifts/{id}/buy {quantity} — compra unidades para enviarlas después. */

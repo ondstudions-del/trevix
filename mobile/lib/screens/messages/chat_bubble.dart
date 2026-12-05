@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -19,7 +20,10 @@ import '../../widgets/emoji_text.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/rich_body.dart';
+import '../../widgets/pet_emote_overlay.dart';
+import '../../widgets/pet_emote_thumb.dart';
 import '../../widgets/song_chip.dart';
+import '../../core/pet_emote_assets.dart';
 import '../reels/reels_screen.dart' show openReels;
 import 'chat_style.dart';
 import 'chat_video.dart';
@@ -183,6 +187,42 @@ class ChatBubble extends StatelessWidget {
               style: Tx.body(14.5, weight: FontWeight.w700, color: fg),
             ),
           ),
+        ]),
+      ));
+    } else if (m.context == 'pet_emote' && m.gif != null) {
+      final emote = m.gif!;
+      content.add(GestureDetector(
+        onTap: () {
+          unawaited(PetEmoteAssets.ensureKey(emote.id));
+          unawaited(showPetEmoteOverlay(
+            context,
+            messageId: m.id,
+            emoteKey: emote.id,
+            title: emote.title.isNotEmpty ? emote.title : tr('Emote'),
+          ));
+        },
+        child: Column(crossAxisAlignment: CrossAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(CupertinoIcons.cube_fill, size: 14, color: soft),
+            const SizedBox(width: 5),
+            Text(mine ? tr('Enviaste un emote') : tr('Emote de mascota'), style: Tx.body(12.5, weight: FontWeight.w600, color: soft)),
+          ]),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              width: 120,
+              height: 120,
+              child: PetEmoteThumb(emoteKey: emote.id, height: 120),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            emote.title.isNotEmpty ? emote.title : tr('Toca para ver en 3D'),
+            textAlign: TextAlign.center,
+            style: Tx.body(14.5, weight: FontWeight.w700, color: fg),
+          ),
+          Text(tr('Toca para repetir'), style: Tx.body(11, color: soft)),
         ]),
       ));
     } else if (m.gift != null) {

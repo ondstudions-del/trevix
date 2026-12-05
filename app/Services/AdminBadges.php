@@ -27,7 +27,7 @@ final class AdminBadges
         $isAdmin = Auth::hasRole('admin', $staff);
         $badges = [
             'reports'      => Report::openCount(),
-            'music'        => Song::pendingCount(),
+            'music'        => Song::pendingCount() + Song::untitledOriginalsCount(),
             'support'      => Support::openCount(),
             'appeals'      => Appeal::pendingCount(),
             'verification' => VerificationRequest::pendingCount(),

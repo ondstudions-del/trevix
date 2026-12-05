@@ -74,16 +74,23 @@ final class LiveKitIngress
         if ($existing !== null) {
             return $existing;
         }
-        self::purgeKnownIngressIds();
+        self::reclaimIngressCapacity();
         try {
             return self::createRtmp($roomName);
         } catch (ActionError $e) {
             if (!self::isIngressQuotaMessage($e->getMessage())) {
                 throw $e;
             }
-            self::purgeKnownIngressIds();
+            self::reclaimIngressCapacity();
             return self::createRtmp($roomName);
         }
+    }
+
+    /** Quita ingress TREVIX conocidos en BD y huérfanos en LiveKit Cloud antes de crear otro RTMP. */
+    public static function reclaimIngressCapacity(): void
+    {
+        self::purgeKnownIngressIds();
+        self::purgeTrevixIngressInCloud();
     }
 
     /** Elimina todos los ingress de una sala (p. ej. staging OBS por host). */
@@ -114,7 +121,42 @@ final class LiveKitIngress
 
     public static function purgeAllTrevixIngress(): void
     {
-        self::purgeKnownIngressIds();
+        self::reclaimIngressCapacity();
+    }
+
+    /** Lista todos los ingress del proyecto y borra los de TREVIX (libera cuota «ingress minutes»). */
+    public static function purgeTrevixIngressInCloud(): void
+    {
+        foreach (self::listIngress(null) as $row) {
+            if (!self::isTrevixIngressRow($row)) {
+                continue;
+            }
+            $id = trim((string) ($row['ingressId'] ?? $row['ingress_id'] ?? ''));
+            if ($id !== '') {
+                self::delete($id);
+            }
+        }
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function isTrevixIngressRow(array $row): bool
+    {
+        $name = strtolower((string) ($row['name'] ?? ''));
+        if (str_starts_with($name, 'trevix-')) {
+            return true;
+        }
+        $room = strtolower((string) ($row['roomName'] ?? $row['room_name'] ?? ''));
+        if (str_starts_with($room, 'trevix-live-obs-') || str_starts_with($room, 'trevix-live-')) {
+            return true;
+        }
+        $identity = strtolower((string) ($row['participantIdentity'] ?? $row['participant_identity'] ?? ''));
+        return $identity === 'trevix_obs';
+    }
+
+    /** @return array{ingress_id: string, rtmp_url: string, stream_key: string}|null */
+    public static function findRtmpForRoomPublic(string $roomName): ?array
+    {
+        return self::findRtmpForRoom(trim($roomName));
     }
 
     /** @return array{ingress_id: string, rtmp_url: string, stream_key: string}|null */
@@ -154,7 +196,9 @@ final class LiveKitIngress
         $msg = strtolower($msg);
         return str_contains($msg, 'ingress minutes')
             || str_contains($msg, 'ingress_minutes')
-            || str_contains($msg, 'límite de ingress');
+            || str_contains($msg, 'límite de ingress')
+            || str_contains($msg, 'cuota de ingress')
+            || str_contains($msg, 'ingress agotad');
     }
 
     /** @return list<array<string, mixed>> */

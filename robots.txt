@@ -1,0 +1,16 @@
+User-agent: *
+Allow: /
+Allow: /post.php
+Allow: /profile.php
+Allow: /community.php
+Allow: /music.php
+Allow: /g.php
+Disallow: /api/
+Disallow: /admin/
+Disallow: /admin
+Disallow: /messages.php
+Disallow: /settings.php
+Disallow: /login.php
+Disallow: /register.php
+Disallow: /_migrate_
+Sitemap: https://treviix.app/sitemap.php

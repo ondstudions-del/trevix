@@ -8,20 +8,44 @@ use Trevix\Core\Request;
 use Trevix\Core\Session;
 use Trevix\Models\AppSetting;
 use Trevix\Models\AuditLog;
+use Trevix\Services\Agora\AgoraSettings;
 use Trevix\Services\LiveKitSettings;
+use Trevix\Services\TrevixStream\AdminStats;
 
-/** LiveKit: URL, API Key/Secret y funciones habilitadas (llamadas y live). */
+/** Trevix Stream (realtime): estadísticas, credenciales LiveKit y funciones en la app. */
 final class LiveKitController extends AdminController
 {
     public function handle(): void
     {
         $this->guard('livekit');
         if (Request::isPost()) {
-            $this->save();
+            if (Request::input('action') === 'save_agora') {
+                $this->saveAgora();
+            } else {
+                $this->save();
+            }
         }
         $resolved = LiveKitSettings::resolve();
         $hasSecret = LiveKitSettings::configured() || AppSetting::get('livekit_api_secret') !== '';
+        $streamStats = null;
+        try {
+            $streamStats = AdminStats::dashboard();
+        } catch (\Throwable) {
+        }
+        $agora = AgoraSettings::resolve();
+        $hasAgoraCert = AppSetting::get('agora_app_certificate') !== '';
+        $hasAgoraCust = AppSetting::get('agora_customer_secret') !== '';
         $this->page('livekit', 'livekit', [
+            'stream' => $streamStats,
+            'agora'  => [
+                'configured'   => AgoraSettings::configuredForObs(),
+                'obs_provider' => AgoraSettings::obsProvider(),
+                'app_id'       => $agora['app_id'] !== '' ? $agora['app_id'] : AppSetting::get('agora_app_id'),
+                'customer_id'  => $agora['customer_id'] !== '' ? $agora['customer_id'] : AppSetting::get('agora_customer_id'),
+                'region'       => $agora['region'],
+                'has_cert'     => $hasAgoraCert,
+                'has_cust_sec' => $hasAgoraCust,
+            ],
             'livekit' => [
                 'configured' => LiveKitSettings::configured(),
                 'url'        => $resolved['url'] !== '' ? $resolved['url'] : AppSetting::get('livekit_url'),
@@ -54,6 +78,29 @@ final class LiveKitController extends AdminController
                 'livekit' => ['', $result['url']],
             ]);
             Session::flash('success', 'LiveKit configurado. La app ya puede pedir tokens de sala.');
+        } catch (DomainException $e) {
+            Session::flash('error', $e->getMessage());
+        }
+        $this->redirectBack($back);
+    }
+
+    private function saveAgora(): never
+    {
+        $back = $this->sectionUrl('livekit');
+        $staff = $this->beginAction('admin', $back);
+        try {
+            $result = AgoraSettings::saveFromPanel(
+                Request::text('agora_app_id', false),
+                Request::text('agora_app_certificate', false),
+                Request::text('agora_customer_id', false),
+                Request::text('agora_customer_secret', false),
+                Request::text('agora_region', false),
+                Request::text('obs_ingest_provider', false),
+            );
+            AuditLog::record((int) $staff['id'], 'settings.update', 'agora', null, [
+                'obs_provider' => ['', $result['obs_provider']],
+            ]);
+            Session::flash('success', 'Agora OBS configurado.');
         } catch (DomainException $e) {
             Session::flash('error', $e->getMessage());
         }

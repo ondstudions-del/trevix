@@ -22,7 +22,7 @@ $external = $campaign['kind'] === 'custom';
 $host = $external ? (string) preg_replace('/^www\./i', '', (string) parse_url((string) $campaign['link_url'], PHP_URL_HOST)) : '';
 ?>
 <article class="post ad-card" data-ad-id="<?= $adId ?>" aria-label="<?= e(t('Anuncio de {name}', ['name' => $sponsor['display_name']])) ?>">
-    <p class="post__context post__context--sponsored"><?= icon('megaphone') ?> <?= e(t('Patrocinado')) ?></p>
+    <p class="post__context post__context--sponsored"><?= icon('megaphone') ?> <?= e(t('Patrocinador')) ?></p>
     <header class="post__header">
         <a class="post__avatar" href="<?= e(profile_url($sponsor)) ?>" tabindex="-1" aria-hidden="true"><?= avatar($sponsor, 'md') ?></a>
         <div class="post__meta">

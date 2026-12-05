@@ -20,6 +20,15 @@ final class Story extends Model
         'sunset'   => 'Atardecer',
         'ocean'    => 'Océano',
         'graphite' => 'Grafito',
+        'rose'     => 'Rosa',
+        'peach'    => 'Durazno',
+        'mint'     => 'Menta',
+        'lime'     => 'Lima',
+        'candy'    => 'Caramelo',
+        'aurora'   => 'Aurora',
+        'ember'    => 'Brasa',
+        'lavender' => 'Lavanda',
+        'sky'      => 'Cielo',
     ];
 
     /** Segundos que se muestra una foto o un texto. */

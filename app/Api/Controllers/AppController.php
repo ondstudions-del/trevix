@@ -16,6 +16,7 @@ use Trevix\Services\AccountService;
 use Trevix\Services\Fcm;
 use Trevix\Services\Giphy;
 use Trevix\Services\LiveKitSettings;
+use Trevix\Services\TrevixStream\TrevixStreamSettings;
 use Trevix\Services\MusicCatalog;
 use Trevix\Services\ProfileService;
 use Trevix\Services\StoryOverlays;
@@ -69,6 +70,7 @@ final class AppController extends ApiController
                 'music_catalogs' => MusicCatalog::SOURCES,
                 'voice_notes'   => true,
                 'livekit'       => LiveKitSettings::clientConfig(),
+                'trevix_stream' => TrevixStreamSettings::clientConfig(),
             ],
             'audio_extensions'   => array_values((array) $uploads['audio']['extensions']),
             'audio_mimes'        => array_values((array) $uploads['audio']['mimes']),
@@ -92,6 +94,10 @@ final class AppController extends ApiController
             'countries'          => ProfileService::countries(),
             // Datos públicos para iniciar Firebase Cloud Messaging en el teléfono; null = avisos sin Firebase.
             'push'               => Fcm::clientConfig(),
+            'support'            => [
+                'username' => (string) Config::get('app.ix.username', 'soport'),
+                'name'     => (string) Config::get('app.ix.name', 'IX'),
+            ],
         ]);
     }
 }

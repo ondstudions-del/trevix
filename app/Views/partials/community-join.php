@@ -17,10 +17,11 @@ $role = $membership['role'] ?? null;
 $private = ($community['visibility'] ?? 'public') === 'private';
 $size = $block ? ' btn--block btn--sm' : '';
 $canWrite = Auth::check();
-$disabled = $canWrite ? '' : ' disabled aria-disabled="true" data-tooltip="' . e(t('Inicia sesión para unirte')) . '"';
 ?>
 <div class="community-join" data-community-join-box>
-    <?php if ($status === 'active' && $role === 'owner'): ?>
+    <?php if (!$canWrite): ?>
+        <a class="btn btn--primary<?= $size ?>" href="<?= e(url('login.php')) ?>" data-tooltip="<?= e(t('Inicia sesión para unirte a esta comunidad')) ?>"><?= icon('log-in') ?> <?= e(t('Inicia sesión para unirte')) ?></a>
+    <?php elseif ($status === 'active' && $role === 'owner'): ?>
         <a class="btn btn--secondary<?= $size ?>" href="<?= e(community_url($community, ['tab' => 'settings'])) ?>"><?= icon('crown') ?> <?= e(t('Administrar')) ?></a>
     <?php elseif ($status === 'banned'): ?>
         <button type="button" class="btn btn--secondary<?= $size ?>" disabled><?= icon('ban') ?> <?= e(t('No puedes unirte')) ?></button>
@@ -43,7 +44,7 @@ $disabled = $canWrite ? '' : ' disabled aria-disabled="true" data-tooltip="' . e
             <input type="hidden" name="action" value="<?= e($action) ?>">
             <input type="hidden" name="community_id" value="<?= (int) $community['id'] ?>">
             <input type="hidden" name="block" value="<?= $block ? '1' : '0' ?>">
-            <button type="submit" class="<?= e('btn ' . $class . $size . ($hover !== '' ? ' community-join__toggle' : '')) ?>"<?= $disabled ?>
+            <button type="submit" class="<?= e('btn ' . $class . $size . ($hover !== '' ? ' community-join__toggle' : '')) ?>"
                 <?= $hover !== '' ? 'data-hover-label="' . e($hover) . '"' : '' ?>>
                 <?= icon($iconName) ?> <span><?= e($label) ?></span>
             </button>

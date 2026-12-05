@@ -27,52 +27,92 @@ final class LiveKitNotify
         $body = $kind === 'video' ? 'Videollamada entrante' : 'Llamada entrante';
         $messages = [];
         foreach ($devices as $i => $device) {
-            $messages['lk' . $i] = [
+            $platform = strtolower((string) ($device['platform'] ?? ''));
+            $data = [
+                'type'             => 'livekit_call',
+                'session_id'       => (string) $sessionId,
+                'kind'             => $kind,
+                'caller_name'      => $name,
+                'caller_username'  => $username,
+                'caller_avatar'    => $avatar,
+                'trevix_link'      => $link,
+            ];
+            $msg = [
                 'token' => (string) $device['fcm_token'],
-                'notification' => [
+                'data'  => $data,
+            ];
+            // Android: solo «data» para que onMessageReceived construya la UI a pantalla completa (sin notificación FCM).
+            if ($platform !== 'android') {
+                $msg['notification'] = [
                     'title' => $name,
                     'body'  => $body,
+                ];
+            }
+            $msg['android'] = [
+                'priority' => 'HIGH',
+                'ttl'      => '120s',
+            ];
+            if ($platform !== 'android') {
+                $msg['android']['notification'] = [
+                    'channel_id' => 'trevix_llamadas_tono',
+                    'sound'      => 'trevix_llamada',
+                ];
+            }
+            $msg['apns'] = [
+                'headers' => ['apns-priority' => '10', 'apns-push-type' => 'alert'],
+                'payload' => [
+                    'aps' => [
+                        'alert' => [
+                            'title' => $name,
+                            'body'  => $body,
+                        ],
+                        'sound'             => 'default',
+                        'content-available' => 1,
+                    ],
+                    'trevix_link'     => $link,
+                    'type'            => 'livekit_call',
+                    'session_id'      => (string) $sessionId,
+                    'kind'            => $kind,
+                    'caller_name'     => $name,
+                    'caller_username' => $username,
+                    'caller_avatar'   => $avatar,
                 ],
+            ];
+            $messages['lk' . $i] = $msg;
+        }
+        PushNotifier::record(Fcm::sendMany($messages), []);
+    }
+
+    /** Cancela la notificación de llamada entrante en el dispositivo del receptor. */
+    public static function callEnded(int $peerId, int $sessionId): void
+    {
+        if (!Fcm::configured() || $peerId < 1 || $sessionId < 1) {
+            return;
+        }
+        $devices = PushDevice::forUsers([$peerId]);
+        if ($devices === []) {
+            return;
+        }
+        $messages = [];
+        foreach ($devices as $i => $device) {
+            if (strtolower((string) ($device['platform'] ?? '')) !== 'android') {
+                continue;
+            }
+            $messages['lke' . $i] = [
+                'token' => (string) $device['fcm_token'],
                 'data'  => [
-                    'type'             => 'livekit_call',
-                    'session_id'       => (string) $sessionId,
-                    'kind'             => $kind,
-                    'caller_name'      => $name,
-                    'caller_username'  => $username,
-                    'caller_avatar'    => $avatar,
-                    'trevix_link'      => $link,
+                    'type'       => 'livekit_call_end',
+                    'session_id' => (string) $sessionId,
                 ],
                 'android' => [
-                    'priority'     => 'HIGH',
-                    'ttl'          => '120s',
-                    'notification' => [
-                        'channel_id' => 'trevix_llamadas_tono',
-                        'sound'      => 'trevix_llamada',
-                    ],
-                ],
-                'apns' => [
-                    'headers' => ['apns-priority' => '10', 'apns-push-type' => 'alert'],
-                    'payload' => [
-                        'aps' => [
-                            'alert' => [
-                                'title' => $name,
-                                'body'  => $body,
-                            ],
-                            'sound'             => 'default',
-                            'content-available' => 1,
-                        ],
-                        'trevix_link'     => $link,
-                        'type'            => 'livekit_call',
-                        'session_id'      => (string) $sessionId,
-                        'kind'            => $kind,
-                        'caller_name'     => $name,
-                        'caller_username' => $username,
-                        'caller_avatar'   => $avatar,
-                    ],
+                    'priority' => 'HIGH',
+                    'ttl'      => '120s',
                 ],
             ];
         }
-        PushNotifier::record(Fcm::sendMany($messages), []);
+        if ($messages !== []) {
+            PushNotifier::record(Fcm::sendMany($messages), []);
+        }
     }
 
     /** Avisa a seguidores (hasta 200 dispositivos) de que alguien está en vivo. */

@@ -1,0 +1,87 @@
+---
+description: Estética y design system TREVIX (UI móvil/web) — usar en toda UI nueva
+alwaysApply: true
+---
+
+# Diseño TREVIX
+
+Fuente de verdad: `mobile/lib/core/theme.dart` (`Tx` / `TxPalette` / `TxDark`), `mobile/lib/core/brand_theme.dart`, `assets/css/tokens.css`, componentes en `mobile/lib/widgets/common.dart` y `logo.dart`.
+
+Al crear o tocar UI: **reutilizar tokens y widgets existentes**. No inventar paletas, tipografías ni botones sueltos.
+
+## Identidad
+
+- Marca: **TREVIX**. Logo: cuadro redondeado con degradado + «**#**» blanco (`TrevixLogo`).
+- Lema: Conecta. Comparte. Descubre.
+- Look: oscuro zinc / claro lavanda-gris, acento **violeta → azul → cian**, glass, degradados de marca, sensación iOS (Cupertino + Material 3 con `platform: TargetPlatform.iOS`).
+
+## Color (modo oscuro base)
+
+| Token | Hex / uso |
+|-------|-----------|
+| `bg` | `#09090B` |
+| `surface1…4` | `#0F0F12` → `#27272A` |
+| `text` / `muted` / `subtle` | `#FAFAFA` / `#A1A1AA` / `#71717A` |
+| Marca core | `#7C3AED` (purple), mid `#8B5CF6`, secondary `#2563EB`, tertiary `#22D3EE` |
+| danger / success / warning / like | `#F43F5E` / `#10B981` / `#F59E0B` / like = danger |
+
+Claro: `bg #F6F6F9`, superficies blancas/gris lavanda, texto `#0B0B10`. Hay variantes high-contrast.
+
+**Acentos de marca elegibles** (Ajustes › Apariencia): `trevix` (default), `ocean`, `sunset`, `forest`, `ember` → siempre vía `BrandColors` / `Tx.brand*`, nunca hardcodear otra marca.
+
+## Degradados (obligatorios en CTAs / acentos)
+
+- `Tx.brand` — CTA primario, avatares sin foto, logo, chips activos fuertes (135°, mid → core → secondary).
+- `Tx.brandSoft` — fondos suaves seleccionados.
+- `Tx.brandText` — texto con ShaderMask / `GradientText`.
+- `Tx.ring` — anillo de historias (sweep).
+- LIVE: rojo→naranja fijo, no el brand.
+
+Sombras de marca: p. ej. `Tx.alpha(Tx.purple, .38)` blur ~22 offset (0, 8) bajo `GradientButton`.
+
+## Tipografía
+
+- Display / títulos: **Space Grotesk** → `Tx.display(size, weight: w700, letterSpacing: -0.4)`.
+- Cuerpo / UI: **Inter** → `Tx.body(size, …)`.
+- No Inter/Roboto/Arial “a pelo”; no tipografías genéricas fuera de estos helpers.
+
+## Radios y forma
+
+- `radiusSm 10` · `radiusMd 14` · `radiusLg 20` · `radiusXl 28`.
+- Campos: radio **16**, fill `Tx.surface3`, borde `Tx.border`, focus `Tx.purple500` (`fieldDecoration`).
+- Botones: radio ≈ `height / 2.6` (píldora suave, no `rounded-full` extremo).
+- Nav inferior glass + indicador activo con `Tx.brand` (barra ~18×3).
+
+## Componentes a preferir
+
+- Primario: `GradientButton`
+- Secundario: `SoftButton` (surface3 + borderStrong)
+- Avatar / NameLine / VerifiedBadge / NetImage / PillChip / IconBadgeButton / CountBadge
+- Logo: `TrevixLogo` · texto marca: `GradientText`
+- Iconos: Cupertino + `TxIcon` / `TxGlyph` del sistema; no Material Icons sueltos si hay glifo Tx.
+- Pantallas siempre negras (reels, historias, visores): `TxDark` / `TxDark.scope`.
+
+## Comportamiento UX
+
+- Transiciones tipo iOS (`CupertinoPageTransitionsBuilder`); con “reducir movimiento”, fade.
+- Glass / blur en barras y sheets (`Tx.glass`, `Tx.scrim`).
+- Splash: `InkSparkle`; highlight transparente.
+- Animaciones cortas (~180–260 ms), `easeOutCubic` / `easeOutBack` en nav; no glow púrpura genérico ni stacks de sombras multilayers inventados.
+- Copy en español (con `tr()`); tono directo, cercano.
+
+## Anti-patrones (no hacer)
+
+- Temas púrpura-on-white genéricos de plantilla AI distintos de `Tx`.
+- Cards con sombra/borde de más si un contenedor plano `surface*` basta.
+- CTAs planos solid sin `Tx.brand` cuando el patrón es primario.
+- Mezclar otra tipografía o inventar hex de marca.
+- Forzar look Android Material puro: la app **imita iOS** también en Android.
+
+## Checklist UI nueva
+
+1. ¿Colores solo `Tx.*` / `BrandColors`?
+2. ¿Textos con `Tx.display` / `Tx.body`?
+3. ¿CTA con `GradientButton` o `Tx.brand`?
+4. ¿Campos con `fieldDecoration`?
+5. ¿Modo claro/oscuro y contraste siguen funcionando?
+6. ¿Misma estética en web si toca pantallas PHP (tokens.css)?

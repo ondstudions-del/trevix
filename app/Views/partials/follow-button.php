@@ -31,7 +31,7 @@ $classes = static fn (string $s) => cx('btn', $s === 'none' ? $idle : 'btn--seco
 <?php if (Auth::check() && (int) ($user['id'] ?? 0) === (int) Auth::id()): ?>
     <a class="<?= e(cx('btn', 'btn--secondary', ['btn--sm' => ($size ?? '') === 'sm', 'btn--block' => !empty($block)])) ?>" href="<?= e(profile_url($user)) ?>"><?= e(t('Tu perfil')) ?></a>
 <?php elseif (!Auth::check()): ?>
-    <button type="button" class="<?= e($classes($state)) ?>" disabled aria-disabled="true" data-tooltip="<?= e(t('Inicia sesión para seguir')) ?>"><?= e($labels[$state]) ?></button>
+    <a class="<?= e($classes($state)) ?>" href="<?= e(url('login.php')) ?>" data-tooltip="<?= e(t('Inicia sesión para seguir a esta persona')) ?>"><?= e($labels[$state]) ?></a>
 <?php else: ?>
     <form class="follow-form" method="post" action="<?= e(url('api/follows.php')) ?>" data-follow-form
         data-user-id="<?= (int) $user['id'] ?>" data-username="<?= e($user['username']) ?>" data-private="<?= $private ? '1' : '0' ?>"

@@ -30,20 +30,21 @@ final class MusicController extends Controller
         'used'      => 'Utilizadas',
     ];
 
-    /** music.php?q=&genre=&sort=&page=  ·  music.php?id= (ficha de la canción). */
+    /** music.php?q=&genre=&sort=&page=  ·  music.php?id= (ficha de la canción; pública para invitados). */
     public function index(): void
     {
-        Authenticate::handle();
         if (Request::isPost()) {
             header('Allow: GET');
             Response::abort(405, 'Las canciones se envían desde el panel de artista.');
         }
         $id = (int) Request::query('id');
         if ($id > 0) {
+            Authenticate::allowGuest();
             $this->show($id);
             return;
         }
 
+        Authenticate::handle();
         $term = mb_substr(trim((string) Request::query('q', '')), 0, 80);
         $page = max(1, (int) Request::query('page', '1'));
         $viewer = $this->viewer();
@@ -51,7 +52,7 @@ final class MusicController extends Controller
         $genre = isset(Song::GENRES[$genre]) ? $genre : null;
         $sort = Request::queryIn('sort', array_keys(Song::SORTS), 'recent');
         $result = MusicService::browse(
-            $this->isPreview() ? 0 : (int) $viewer['id'],
+            $this->isPreview() ? 0 : (int) ($viewer['id'] ?? 0),
             ['term' => $term, 'genre' => $genre, 'sort' => $sort],
             $page
         );
@@ -67,7 +68,7 @@ final class MusicController extends Controller
             'nextUrl'     => $result['hasMore']
                 ? url('music.php', ['q' => $term, 'genre' => $genre, 'sort' => $sort === 'recent' ? null : $sort, 'page' => $page + 1])
                 : null,
-            'isArtist'    => User::isMusicArtist($viewer),
+            'isArtist'    => $viewer !== null && User::isMusicArtist($viewer),
             'aside'       => $this->asideData(),
         ]);
     }
@@ -158,7 +159,7 @@ final class MusicController extends Controller
     private function show(int $id): void
     {
         $viewer = $this->viewer();
-        $uid = $this->isPreview() ? 0 : (int) $viewer['id'];
+        $uid = $this->isPreview() || $viewer === null ? 0 : (int) $viewer['id'];
         $song = Song::findPublished($id, $uid);
         if ($song === null) {
             Response::abort(404, 'Esta canción no está disponible.');
@@ -178,13 +179,21 @@ final class MusicController extends Controller
             $more = array_slice(array_values(array_filter($more, static fn (array $s): bool => $s['id'] !== $id)), 0, 6);
         }
 
+        $seo = \Trevix\Services\Seo::song($song);
         $this->render('pages/song', [
-            'title'     => $song['title'] . ' · ' . $song['artist']['display_name'] . ' · TREVIX',
-            'activeNav' => 'music',
-            'song'      => $song,
-            'list'      => $list,
-            'more'      => $more,
-            'aside'     => $this->asideData(),
+            'title'       => $seo['title'],
+            'description' => $seo['description'],
+            'ogImage'     => $seo['ogImage'],
+            'canonical'   => $seo['canonical'],
+            'robots'      => $seo['robots'],
+            'ogType'      => $seo['ogType'],
+            'jsonLd'      => $seo['jsonLd'],
+            'activeNav'   => 'music',
+            'song'        => $song,
+            'list'        => $list,
+            'more'        => $more,
+            'aside'       => $this->asideData(),
+            'guestCta'    => $viewer === null,
         ]);
     }
 

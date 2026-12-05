@@ -40,6 +40,7 @@ final class AuthController extends ApiController
             'password'              => Input::str('password', false),
             'password_confirmation' => Input::str('password_confirmation', false),
             'terms'                 => Input::bool('terms') === true,
+            'ref'                   => Input::str('ref', false),
         ]);
         Reply::ok($this->session($result['id'], $result['password_hash']) + ['verification_email_sent' => $result['mail_sent']], [], 201);
     }

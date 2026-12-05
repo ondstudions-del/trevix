@@ -34,10 +34,14 @@ final class ConversationPet extends Model
         return [(int) $pet['user_a_id'], (int) $pet['user_b_id']];
     }
 
+    public static function isDirectConversation(int $conversationId): bool
+    {
+        return (string) self::fetchValue('SELECT type FROM conversations WHERE id = ?', [$conversationId]) === 'direct';
+    }
+
     public static function ensureInvite(int $conversationId, int $invitedBy): ?array
     {
-        $type = (string) self::fetchValue('SELECT type FROM conversations WHERE id = ?', [$conversationId]);
-        if ($type !== 'direct') {
+        if (!self::isDirectConversation($conversationId)) {
             return null;
         }
         $ids = self::directParticipantIds($conversationId);

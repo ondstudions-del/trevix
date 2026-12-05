@@ -147,15 +147,14 @@ $priorityChip = ['alta' => 'chip--danger', 'media' => 'chip--warning', 'baja' =>
     <button type="submit" class="btn btn--secondary"><?= e(t('Filtrar')) ?></button>
 </form>
 
-<p class="content-row__muted">
-    <?= e(t('IX responde en el chat de @{username} y registra aquí los errores, sugerencias, reportes, quejas, reclamos, peticiones y lo que necesita a una persona.', ['username' => $username])) ?>
-    <?= e(t('Si respondes desde aquí (o desde la cuenta de soporte), IX se pausa en ese chat durante unas horas.')) ?>
-</p>
-
 <section class="panel" aria-labelledby="support-queue">
     <header class="panel__head">
         <h2 id="support-queue"><?= icon('sparkles') ?> <?= e($status === 'open' ? t('Solicitudes abiertas') : t('Solicitudes cerradas')) ?></h2>
     </header>
+    <p class="panel__intro">
+        <?= e(t('IX responde en el chat de @{username} y registra aquí los errores, sugerencias, reportes, quejas, reclamos, peticiones y lo que necesita a una persona.', ['username' => $username])) ?>
+        <?= e(t('Si respondes desde aquí (o desde la cuenta de soporte), IX se pausa en ese chat durante unas horas.')) ?>
+    </p>
     <?php if ($tickets === []): ?>
         <div class="panel__empty">
             <?= icon('sparkles') ?>
@@ -165,7 +164,7 @@ $priorityChip = ['alta' => 'chip--danger', 'media' => 'chip--warning', 'baja' =>
         <ul class="content-list">
             <?php foreach ($tickets as $t): ?>
                 <?php $tid = (int) $t['id']; ?>
-                <li class="content-row" id="solicitud-<?= $tid ?>">
+                <li class="content-row content-row--stack" id="solicitud-<?= $tid ?>">
                     <div class="content-row__body">
                         <p class="content-row__author">
                             <?= avatar($t, 'xs') ?>

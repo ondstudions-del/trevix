@@ -89,6 +89,14 @@ final class Wallet extends Model
         return $new;
     }
 
+    public static function hasMovement(int $userId, string $type, string $note): bool
+    {
+        return (bool) self::fetchValue(
+            'SELECT 1 FROM wallet_transactions WHERE user_id = ? AND type = ? AND note = ? LIMIT 1',
+            [$userId, $type, $note]
+        );
+    }
+
     /**
      * Lo que se puede retirar: solo lo ganado (suscripciones como colaborador y regalos recibidos) que no se haya
      * retirado ya (las recargas se gastan dentro de TREVIX), y nunca más que el saldo.

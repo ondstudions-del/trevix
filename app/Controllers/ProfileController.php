@@ -23,6 +23,7 @@ use Trevix\Models\User;
 use Trevix\Services\AccountRules;
 use Trevix\Services\CollaboratorService;
 use Trevix\Services\ProfileService;
+use Trevix\Services\Seo;
 
 final class ProfileController extends Controller
 {
@@ -30,11 +31,15 @@ final class ProfileController extends Controller
 
     public function show(): void
     {
-        Authenticate::handle();
+        Authenticate::allowGuest();
 
         $viewer = $this->viewer();
         $username = mb_strtolower(Request::query('u', (string) ($viewer['username'] ?? '')));
-        if (!preg_match('/^[a-z0-9_.]{3,30}$/', $username)) {
+        if ($username === '' || !preg_match('/^[a-z0-9_.]{3,30}$/', $username)) {
+            if ($viewer === null) {
+                Session::flash('info', t('Inicia sesión para continuar.'));
+                Response::redirect(url('login.php'));
+            }
             Response::abort(404, 'Ese perfil no existe.');
         }
 
@@ -42,7 +47,7 @@ final class ProfileController extends Controller
         $profile = $preview ? DemoData::user($username) : User::findByUsername($username);
         $isOwn = $profile !== null && $viewer !== null && $viewer['username'] === $profile['username'];
         $isBlocked = false;
-        if ($profile !== null && !$preview && !$isOwn) {
+        if ($profile !== null && !$preview && !$isOwn && $viewer !== null) {
             $uid = (int) $viewer['id'];
             $pid = (int) $profile['id'];
             // Si esa cuenta te bloqueó, para ti no existe. Si la bloqueaste tú, ves el perfil para poder desbloquearla.
@@ -51,6 +56,12 @@ final class ProfileController extends Controller
             } else {
                 $isBlocked = Block::exists($uid, $pid);
                 $profile['relation'] = Follow::relation($uid, $pid);
+            }
+        } elseif ($profile !== null && !$preview && $viewer === null) {
+            if (($profile['status'] ?? '') !== 'active') {
+                $profile = null;
+            } else {
+                $profile['relation'] = ['following' => false, 'followed_by' => false, 'requested' => false];
             }
         }
         if ($profile === null) {
@@ -91,9 +102,9 @@ final class ProfileController extends Controller
                 default   => $posts,
             };
         } else {
-            $uid = (int) $viewer['id'];
-            $canView = !$isBlocked && ($isOwn || !$profile['is_private'] || $profile['relation']['following']);
-            $collaborator = $isBlocked ? null : CollaboratorService::profileOffer((int) $profile['id'], $uid);
+            $uid = (int) ($viewer['id'] ?? 0);
+            $canView = !$isBlocked && ($isOwn || !$profile['is_private'] || !empty($profile['relation']['following']));
+            $collaborator = ($isBlocked || $uid < 1) ? null : CollaboratorService::profileOffer((int) $profile['id'], $uid);
             // En una cuenta privada, quien tiene una suscripción vigente ve las publicaciones para suscriptores.
             if (!$canView && !$isBlocked && ($collaborator['access_until'] ?? null) !== null && in_array($tab, ['posts', 'threads', 'media'], true)) {
                 $canView = true;
@@ -152,7 +163,7 @@ final class ProfileController extends Controller
                 $people = $tab === 'followers' ? array_slice($people, 0, 6) : array_slice(array_reverse($people), 0, 5);
             } else {
                 $page = max(1, (int) Request::query('page', '1'));
-                $result = Follow::connections($tab, (int) $profile['id'], (int) $viewer['id'], $page, (int) Config::get('app.limits.people_page', 30));
+                $result = Follow::connections($tab, (int) $profile['id'], (int) ($viewer['id'] ?? 0), $page, (int) Config::get('app.limits.people_page', 30));
                 $people = $result['users'];
                 $peopleNext = $result['hasMore'] ? url('profile.php', ['u' => $profile['username'], 'tab' => $tab, 'page' => $page + 1]) : null;
             }
@@ -160,7 +171,7 @@ final class ProfileController extends Controller
 
         // Botón de mensaje: abre la conversación existente o una nueva, salvo que su privacidad lo impida.
         $message = ['url' => url('messages.php'), 'blocked' => null];
-        if (!$preview && !$isOwn && !$isBlocked) {
+        if (!$preview && !$isOwn && !$isBlocked && $viewer !== null) {
             $conversationId = Conversation::findDirectId((int) $viewer['id'], (int) $profile['id']);
             $message = [
                 'url'     => $conversationId !== null
@@ -170,15 +181,23 @@ final class ProfileController extends Controller
             ];
         }
 
+        $indexable = empty($profile['is_private']) && ($profile['status'] ?? '') === 'active';
+        $seo = Seo::profile($profile, $indexable);
         $this->render('pages/profile', [
-            'title'     => $profile['display_name'] . ' (@' . $profile['username'] . ') · TREVIX',
+            'title'     => $seo['title'],
+            'description' => $seo['description'],
+            'ogImage'   => $seo['ogImage'],
+            'canonical' => $seo['canonical'],
+            'robots'    => $seo['robots'],
+            'ogType'    => $seo['ogType'],
+            'jsonLd'    => $seo['jsonLd'],
             'activeNav' => $isOwn ? 'profile' : '',
             'profile'   => $profile,
             'isOwn'     => $isOwn,
             'isBlocked' => $isBlocked,
             'message'   => $message,
-            'storyRing' => !$preview && !$isBlocked ? Story::ringFor((int) $profile['id'], (int) $viewer['id']) : null,
-            'alertsOn'  => !$preview && !$isOwn && !$isBlocked && \Trevix\Models\ProfileAlert::isOn((int) $viewer['id'], (int) $profile['id']),
+            'storyRing' => !$preview && !$isBlocked && $viewer !== null ? Story::ringFor((int) $profile['id'], (int) $viewer['id']) : null,
+            'alertsOn'  => !$preview && !$isOwn && !$isBlocked && $viewer !== null && \Trevix\Models\ProfileAlert::isOn((int) $viewer['id'], (int) $profile['id']),
             'canView'   => $canView,
             'collaborator' => $collaborator ?? null,
             'peopleNext' => $peopleNext,
@@ -195,6 +214,7 @@ final class ProfileController extends Controller
             'privateStories' => $privateStories,
             'privateStoriesNext' => $privateStoriesNext,
             'aside'     => $this->asideData(),
+            'guestCta'  => $viewer === null,
         ]);
     }
 

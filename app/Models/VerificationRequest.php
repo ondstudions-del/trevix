@@ -24,7 +24,7 @@ final class VerificationRequest extends Model
     ];
 
     private const COLUMNS = 'v.id, v.user_id, v.category, v.full_name, v.note, v.followers_count, v.avg_likes, v.posts_counted,
-        v.status, v.reviewed_at, v.decision_note, v.created_at';
+        v.apply_path, v.fee_cents, v.fee_paid, v.status, v.reviewed_at, v.decision_note, v.created_at';
 
     /** Promedio de «Me gusta» de las últimas $recent publicaciones propias publicadas (sin contar las compartidas). */
     public static function likeStats(int $userId, int $recent): array
@@ -40,12 +40,23 @@ final class VerificationRequest extends Model
         return ['posts' => (int) ($row['posts'] ?? 0), 'avg_likes' => (int) floor((float) ($row['avg_likes'] ?? 0))];
     }
 
-    public static function create(int $userId, string $category, string $fullName, ?string $note, int $followers, int $avgLikes, int $posts): int
-    {
+    public static function create(
+        int $userId,
+        string $category,
+        string $fullName,
+        ?string $note,
+        int $followers,
+        int $avgLikes,
+        int $posts,
+        string $applyPath = 'organic',
+        int $feeCents = 0,
+        bool $feePaid = false
+    ): int {
+        $applyPath = $applyPath === 'paid' ? 'paid' : 'organic';
         self::execute(
-            'INSERT INTO verification_requests (user_id, category, full_name, note, followers_count, avg_likes, posts_counted)
-             VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [$userId, $category, $fullName, $note, $followers, $avgLikes, $posts]
+            'INSERT INTO verification_requests (user_id, category, full_name, note, followers_count, avg_likes, posts_counted, apply_path, fee_cents, fee_paid)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$userId, $category, $fullName, $note, $followers, $avgLikes, $posts, $applyPath, max(0, $feeCents), $feePaid ? 1 : 0]
         );
         return (int) self::db()->lastInsertId();
     }

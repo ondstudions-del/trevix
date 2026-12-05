@@ -3,12 +3,15 @@ declare(strict_types=1);
 
 namespace Trevix\Api\Controllers;
 
+use RuntimeException;
 use Trevix\Api\Input;
 use Trevix\Api\Present;
 use Trevix\Api\Reply;
+use Trevix\Core\ActionError;
 use Trevix\Core\Request;
 use Trevix\Models\Block;
 use Trevix\Models\Playlist;
+use Trevix\Services\ImageUpload;
 use Trevix\Services\PlaylistService;
 
 /** Listas de reproducción de reels de los creadores de contenido (se ven en el orden en que se agregaron). */
@@ -35,10 +38,10 @@ final class PlaylistController extends ApiController
         Reply::ok(Present::posts($result['posts']), ['next' => $result['next']]);
     }
 
-    /** POST /playlists {title, description?} — solo cuentas de creador de contenido. */
+    /** POST /playlists {title, description?} + «cover» opcional (multipart). */
     public function create(): never
     {
-        $id = PlaylistService::create($this->user(), Input::str('title'), Input::str('description', false));
+        $id = PlaylistService::create($this->user(), Input::str('title'), Input::str('description', false), $this->coverUpload());
         $list = Playlist::find($id);
         $this->created($list !== null ? Present::playlist($list) : ['id' => $id]);
     }
@@ -48,6 +51,18 @@ final class PlaylistController extends ApiController
     {
         PlaylistService::update($this->user(), (int) $id, Input::str('title'), Input::str('description', false));
         Reply::ok(Present::playlist($this->visible((int) $id)));
+    }
+
+    /** POST /playlists/{id}/cover (multipart «cover») · DELETE quita la portada personalizada. */
+    public function cover(string $id): never
+    {
+        $playlistId = (int) $id;
+        if (Request::method() === 'DELETE') {
+            PlaylistService::setCover($this->user(), $playlistId, null, true);
+            Reply::ok(Present::playlist($this->visible($playlistId)));
+        }
+        PlaylistService::setCover($this->user(), $playlistId, $this->coverUpload(true), false);
+        Reply::ok(Present::playlist($this->visible($playlistId)));
     }
 
     /** DELETE /playlists/{id} — borra la lista (los videos siguen publicados). */
@@ -81,5 +96,18 @@ final class PlaylistController extends ApiController
             $this->notFound('Esta lista de reproducción no existe.');
         }
         return $list;
+    }
+
+    private function coverUpload(bool $required = false): ?string
+    {
+        try {
+            $path = ImageUpload::storeProfileImage('cover', 'playlist_cover');
+        } catch (RuntimeException $e) {
+            throw ActionError::field('cover', $e->getMessage());
+        }
+        if ($required && ($path === null || $path === '')) {
+            throw ActionError::field('cover', t('Elige una foto de portada para la lista.'));
+        }
+        return $path;
     }
 }

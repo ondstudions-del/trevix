@@ -29,9 +29,10 @@ final class Ad extends Model
     public const CTAS = [
         'learn_more' => 'Más información',
         'shop'       => 'Comprar',
-        'visit'      => 'Visitar',
+        'visit'      => 'Visitar sitio web',
         'sign_up'    => 'Registrarse',
         'contact'    => 'Contactar',
+        'subscribe'  => 'Suscribirse',
     ];
 
     public const PLACEMENTS = ['feed', 'profile', 'stories', 'reels', 'community'];

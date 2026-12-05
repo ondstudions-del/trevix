@@ -29,6 +29,10 @@ AddDefaultCharset UTF-8
     # Asociación del dominio con la app de Android (App Links).
     RewriteRule ^\.well-known/assetlinks\.json$ asset-links.php [L]
 
+    # SEO: robots.txt y sitemap.xml públicos
+    RewriteRule ^robots\.txt$ robots.php [L]
+    RewriteRule ^sitemap\.xml$ sitemap.php [L]
+
     # API v1: la cabecera Authorization llega a PHP (CGI/FastCGI la descartan) y todas las rutas van a su índice.
     RewriteCond %{HTTP:Authorization} .
     RewriteRule ^ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

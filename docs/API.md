@@ -422,18 +422,18 @@ externos `{audius: "Audius", freetouse: "Free To Use"}`; `voice_notes`), `image_
 | GET | `me/private/stories` | `?page=` | `StoryGroup` propio con las historias «Solo yo» (también las de más de 24 horas) o `null` (Alpha 1.3) |
 | POST | `me/deactivate` | `password` | Desactivar (se reactiva al iniciar sesión); cierra todas las sesiones |
 | DELETE | `me` | `password`, `confirm_username` | Eliminación definitiva. Antes hay que transferir o eliminar las comunidades que administras (409). Las cuentas admin no pueden darse de baja (403) |
-| GET | `me/verification` | — | Verificado → `{verified, eligible, checks: [{key, label, ok, current, required, detail}], request, can_apply, blocked_reason, categories: [{key, label}]}` |
-| POST | `me/verification` | `category` (`creator\|artist\|public_figure\|brand\|journalist\|athlete\|other`), `full_name` (2–80), `note?` (≤ 500) | Pedir el verificado (422 con `fields.form` si no cumple o ya hay una en revisión; 3 envíos al día) → el mismo estado + `message` |
+| GET | `me/verification` | — | Verificado → `{verified, eligible, meets_requirements, fee_required, warnings_ok, checks (followers, likes, invites, warnings, fee), invite_url, paid_access_until, rules: {apply_fee, paid_months, min_invites}, request, can_apply, blocked_reason, categories}` |
+| POST | `me/verification` | `category`, `full_name` (2–80), `note?` (≤ 500) | Pedir el verificado: vía orgánica si cumple todo, o vía de pago (monedero, 402 si falta saldo) sin advertencias recientes. 422 con `fields.form` si no puede; 3 envíos/día. |
 | DELETE | `me/verification` | — | Cancelar la solicitud en revisión (404 si no hay) |
 | GET | `me/warnings` | — | Advertencias del equipo → `{warnings: [{id, reason, about, created_at, revoked, active}], active_count, days}` |
 
 Pasar la cuenta a pública acepta las solicitudes pendientes (el mensaje indica cuántas).
 
-**Verificado.** Requisitos (`config/app.php` → `verification`): 1.000 seguidores o más, promedio de 100 «Me gusta»
-en las últimas 10 publicaciones propias (mínimo 5; no cuentan las compartidas) y ninguna advertencia vigente en los
-últimos 30 días. El servidor los comprueba al pedirlo y guarda una foto de los números. Tras un rechazo hay que
-esperar 30 días para volver a pedirlo. Lo aprueba o rechaza un administrador (app o `admin/verification.php`); la
-persona recibe un aviso (`verification_approved` / `verification_rejected`, con el motivo).
+**Verificado.** Requisitos orgánicos (`config/app.php` → `verification`): 500 seguidores, promedio de 100 «Me gusta» en las
+últimas 10 publicaciones propias (mínimo 5), 30 registros con `register.php?ref=username` y sin advertencia en 30 días.
+Sin cumplir todo (pero sin advertencias): pago anual desde el monedero (`verification_apply_fee`, p. ej. 24 USD / 12 meses).
+`POST /auth/register` acepta `ref` (username del invitador). Tras rechazo: 30 días para reintentar. Aprueba admin
+(`admin/verification.php`); avisos `verification_approved` / `verification_rejected`.
 
 **Advertencias.** El equipo puede advertir a una cuenta desde su ficha o al resolver un reporte (medida
 `warn_user`). La persona recibe un aviso `warning` (sin `actor`; el motivo va en `excerpt`). Una advertencia
@@ -587,6 +587,9 @@ ciudad). `reason`: «Lo sigues», «Te sigue», «N amigos en común», «Vive e
 | GET | `notifications` | `?filter=all\|mentions&before=` → avisos; `meta.counts` con los contadores |
 | POST | `notifications/read-all` | `{marked}` |
 | POST | `notifications/{id}/read` | Marca uno y devuelve `target {post_id, comment_id, community_slug, username}` para navegar |
+| DELETE | `notifications/{id}` | Elimina el aviso de la bandeja → `{deleted}` |
+| POST | `notifications/{id}/not-interested` | «No me importa» si lleva `post_id`; quita el aviso → `{not_interested}` |
+| POST | `notifications/{id}/mute` | Desactiva la campana de esa persona y borra sus avisos → `{muted, removed}` |
 
 Las solicitudes de seguimiento no están aquí: van en `me/follow-requests`. Los avisos del sistema (`warning`,
 `verification_approved`, `verification_rejected`) llegan con `actor: null`; la app los muestra como «TREVIX».

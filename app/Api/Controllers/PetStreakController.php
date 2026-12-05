@@ -4,7 +4,11 @@ declare(strict_types=1);
 namespace Trevix\Api\Controllers;
 
 use Trevix\Api\Input;
+use Trevix\Api\Present;
 use Trevix\Api\Reply;
+use Trevix\Core\ActionError;
+use Trevix\Models\User;
+use Trevix\Services\PetEmoteService;
 use Trevix\Services\PetStreakService;
 
 final class PetStreakController extends ApiController
@@ -13,6 +17,36 @@ final class PetStreakController extends ApiController
     public function assets(): never
     {
         Reply::ok(PetStreakService::assets());
+    }
+
+    /** GET /pet-streak/emotes — catálogo 3D, desbloqueos y precios. */
+    public function emotes(): never
+    {
+        $uid = $this->uid();
+        $user = User::findActiveById($uid);
+        Reply::ok(PetEmoteService::catalog($uid, $user));
+    }
+
+    /** GET /pet-streak/emotes/assets — metadatos de descarga masiva de GLB de emotes. */
+    public function emoteAssets(): never
+    {
+        Reply::ok(PetEmoteService::assetsCatalog());
+    }
+
+    /** POST /conversations/{id}/pet/emote { key } */
+    public function sendEmote(string $id): never
+    {
+        $key = trim((string) Input::str('key', false));
+        if ($key === '') {
+            throw ActionError::field('key', 'Elige un emote.');
+        }
+        $user = User::findActiveById($this->uid()) ?? throw new ActionError('Inicia sesión para continuar.', 401);
+        $result = PetEmoteService::send($user, (int) $id, $key);
+        Reply::ok([
+            'message'  => Present::message($result['message'], ''),
+            'unlocked' => $result['unlocked'],
+            'balance'  => $result['balance'],
+        ]);
     }
 
     /** POST /conversations/{id}/pet/invite — crea o reabre la invitación a criar mascota. */

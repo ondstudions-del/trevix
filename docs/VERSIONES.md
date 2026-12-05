@@ -9,6 +9,18 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.11 (compilación de Android 161)
+- Fix envío emotes: rate limit `pet_emote_send` en servidor (evitaba error interno).
+- Emotes/mascota: GLB en disco (`pet_emotes/`), catálogo `catalog.json`; sin WebViews en la rejilla (mascota vuelve a cargar).
+
+## Alpha 4.3.10 (compilación de Android 160)
+- Emotes: miniaturas con emoji + modelo 3D al descargar (ya no cubo genérico); fix servidor `messages.context` para envío.
+- Patch migración 072 `pet_emote` en API.
+
+## Alpha 4.3.9 (compilación de Android 159)
+- Emotes 3D Gobkit en pestaña **Mascota**: catálogo 38 modelos, 5 gratis, resto desbloqueo único US$ 0,50; staff ilimitado; overlay animado al enviar/recibir; sección **Navidad** en diciembre.
+- Mascota: poster instantáneo (🥚/🐉) con cross-fade al GLB; precarga en bandeja de chats.
+
 ## Alpha 4.3.8 (compilación de Android 158)
 - Mascota: toque en la burbuja abre «Tu mascota» (WebView ya no bloquea); GLB en caché al reabrir chat; insignias y hoja rediseñadas.
 

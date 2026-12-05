@@ -19,6 +19,7 @@ $original = $song['source'] === 'original';
 $canUse = Auth::check();
 $songUrl = absolute_url('music.php', ['id' => $song['id']]);
 ?>
+<?php View::partial('guest-cta', ['guestCta' => $guestCta ?? false]); ?>
 <header class="page-header">
     <div class="page-header__row">
         <a class="icon-btn" href="<?= e(url('music.php')) ?>" aria-label="<?= e(t('Volver a la biblioteca')) ?>" data-tooltip="<?= e(t('Biblioteca')) ?>"><?= icon('chevron-left') ?></a>

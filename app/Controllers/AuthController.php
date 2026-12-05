@@ -55,6 +55,10 @@ final class AuthController extends Controller
             $this->attemptRegister();
         }
 
+        $ref = mb_strtolower(trim(Request::query('ref', '')));
+        if ($ref !== '' && !preg_match('/^[a-z0-9_.]{3,30}$/', $ref)) {
+            $ref = '';
+        }
         $this->render('pages/auth/register', [
             'title'       => t('Crear cuenta') . ' · TREVIX',
             'closed'      => !$open,
@@ -62,6 +66,7 @@ final class AuthController extends Controller
             'passwordMin' => (int) Config::get('app.security.password_min_length'),
             'errors'      => Session::pull('_errors', []),
             'old'         => Session::pull('_old', []),
+            'ref'         => $ref,
         ], 'layouts/auth');
     }
 
@@ -342,6 +347,7 @@ final class AuthController extends Controller
                 'password'              => Request::text('password', false),
                 'password_confirmation' => Request::text('password_confirmation', false),
                 'terms'                 => Request::text('terms') === '1',
+                'ref'                   => Request::text('ref', false),
             ]);
         } catch (ActionError $e) {
             $this->backTo('register.php', $e->fields ?: ['form' => $e->getMessage()], $old);

@@ -9,4 +9,29 @@ Los cambios se aplican **principalmente** en la app móvil (**iOS** y **Android*
 
 La **web** (PHP en treviix.app) solo se toca **si lo requiere** la función (API, modelos, migraciones, pantallas web). Si el cambio es solo de UI/flujo de la app Flutter, no hace falta tocar la web.
 
+## Despliegue servidor (obligatorio)
+
+Cuando el agente modifica archivos que afectan **producción** (PHP, CSS/JS web, migraciones, config en servidor), debe **subirlos al hosting** en la misma tarea, sin esperar a que el usuario lo pida.
+
+- **Dominio TUS:** `trevix.ond-s.com` → carpeta `public_html/trevix` (ver `docs/PRODUCCION_OPERACION.md`).
+- Renovar credenciales con Hostinger MCP (`hosting_files_generate-upload-url`, usuario `u762375443`).
+- Guardar JWT en `%TEMP%\trevix-deploy\` y usar los scripts `scripts/deploy-*.ps1` o TUS con `curl`.
+- No commitear tokens. Confirmar códigos HTTP 201/204 por archivo.
+- Migraciones: subir `_migrate_*.php` y ejecutar URL cuando aplique.
+
 Al entregar una versión con cambios de app: subir `pubspec` + `AppConfig.version` + `docs/VERSIONES.md`, compilar APK/AAB y disparar el IPA (GitHub Actions) cuando el usuario lo pida o acepte.
+
+## Entrega de APK / AAB (obligatorio)
+
+Todas las builds nuevas de Android van a:
+
+`C:\Users\USER\Desktop\APPS TREVIX`
+
+Nombres según la versión visible (`AppConfig.version` / `pubspec`, p. ej. Alpha **2.5** → **2.5**):
+
+- `APK 2.5.apk`
+- `ABB 2.5.aab` (el archivo es `.aab`; el prefijo del nombre es **ABB**, como pide el usuario)
+
+Ejemplos: `APK 2.0.apk` + `ABB 2.0.aab`, luego `APK 2.1.apk` + `ABB 2.1.aab`, etc. No dejar la entrega solo en `dev\trevix-mobile\build\...`.
+
+**Compilar Android solo con** `mobile\android_overrides\build-android.ps1` (copia a `%USERPROFILE%\dev\trevix-mobile`, firma con `TREVIX_KEYSTORE`). **Nunca** copiar un `app-release.apk` a mano ni entregar sin verificar `versionCode` (aapt) y tamaño (~350 MB). Si falla `flutter build` en la carpeta con espacios, no sustituir por un APK viejo: usar el script.

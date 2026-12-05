@@ -28,6 +28,7 @@ $joined = strtotime($profile['created_at']) ?: time();
 $tabUrl = static fn (string $key) => url('profile.php', ['u' => $profile['username'], 'tab' => $key === 'posts' ? null : $key]);
 $canAct = Auth::check() && !$isOwn;
 ?>
+<?php View::partial('guest-cta', ['guestCta' => $guestCta ?? false]); ?>
 <section class="profile">
     <div class="profile__cover">
         <?php if ($cover): ?>

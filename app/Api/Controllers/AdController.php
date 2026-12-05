@@ -17,7 +17,7 @@ final class AdController extends ApiController
     public function summary(): never
     {
         AdService::settleDue();
-        $s = AdService::summary($this->uid());
+        $s = AdService::summary($this->uid(), $this->user());
         $s['targets']['posts'] = array_map(static fn (array $p): array => [
             'id' => $p['id'], 'excerpt' => $p['excerpt'], 'thumb_url' => Present::file($p['thumb']), 'created_at' => Present::date($p['created_at']),
         ], $s['targets']['posts']);

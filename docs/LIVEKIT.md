@@ -41,7 +41,7 @@ El **API Secret** solo vive en el servidor (`config/local.php`, `config/livekit.
 - `POST /livekit/calls` — `{ user_id, kind: audio|video }` inicia llamada (estado `ringing`).
 - `POST /livekit/calls/{id}/accept|decline|end`
 - `GET /livekit/incoming` — llamada entrante en curso (poll de respaldo).
-- `POST /livekit/live` — `{ title?, description?, hashtags?, category?, cover_url?, live_mode: camera|voice_chat }` (solo Creador › Stream).
+- `POST /livekit/live` — `{ title?, description?, hashtags?, category?, cover_url?, live_mode: camera|voice_chat|obs }` (solo Creador › Stream). Con `obs`, el servidor crea **Ingress RTMP** en LiveKit y devuelve `join.obs` (`rtmp_url`, `stream_key`) para OBS Studio (Servicio personalizado).
 - `GET /livekit/lives` — lives activos (seguidos primero).
 - `POST /livekit/sessions/{id}/token` — JWT; en `voice_chat` también publican speakers activos.
 - `POST /livekit/sessions/{id}/speakers/invite|accept|remove`
@@ -53,7 +53,18 @@ El **API Secret** solo vive en el servidor (`config/local.php`, `config/livekit.
 
 Las llamadas respetan las mismas reglas que los mensajes (`Conversation::cannotMessage`).
 
-Migraciones: `050_livekit_live_ux.sql`, `051_live_stream_setup.sql` (o `_migrate_050.php` / `_migrate_051.php`).
+Migraciones: `050_livekit_live_ux.sql`, `051_live_stream_setup.sql`, `054_live_obs_ingress.sql` (o `_migrate_050.php` … `_migrate_054.php`).
+
+### Live por OBS
+
+1. En LiveKit Cloud, activa **Ingress** en el proyecto.
+2. En la app: configurar LIVE → modo **OBS Studio** → **Iniciar LIVE** → copiar **Servidor** y **Clave** en OBS (como en la captura de «Personalizado…»).
+3. En OBS, **Iniciar transmisión**. El video entra a la misma sala; espectadores y overlay del live no cambian (`VideoViewFit.cover`).
+4. **Browser Source (opcional):** tras iniciar el live, copia las dos URLs en OBS → fuente «Navegador» 1280×720:
+   - Comentarios: `live-obs-comments.php?t=…`
+   - Regalos: `live-obs-gifts.php?t=…` (texto tipo «Pepito te regaló 1 rosas»).
+5. Al elegir modo OBS, la app reserva RTMP y muestra **Servidor** + **Clave** antes de «Iniciar LIVE» (`POST /livekit/live/obs/prepare`).
+4. El host no publica cámara desde el móvil (`canPublish: false`); solo controla chat, regalos y cerrar.
 
 ## App móvil (Alpha 3.0.6+)
 

@@ -230,12 +230,13 @@ final class Post extends Model
         $sql = 'SELECT p.id FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN communities c ON c.id = p.community_id
                 WHERE ' . $visSql . ' AND p.user_id <> ?';
         $params = array_merge($visParams, [$viewerId]);
+        if ($afterId > 0) {
+            $sql .= ' AND p.id > ?';
+            $params[] = $afterId;
+        }
         if ($sinceUnix > 0) {
             $sql .= ' AND p.created_at > FROM_UNIXTIME(?)';
             $params[] = $sinceUnix;
-        } else {
-            $sql .= ' AND p.id > ?';
-            $params[] = $afterId;
         }
         if (!empty($q['where'])) {
             $sql .= ' AND (' . $q['where'] . ')';
@@ -249,13 +250,17 @@ final class Post extends Model
     {
         $q = self::excludeLoadedIds($q, $excludeIds);
         $limit = max(1, min(30, $limit));
-        if ($sinceUnix > 0) {
-            $tail = 'p.created_at > FROM_UNIXTIME(?) AND p.user_id <> ?';
-            $tailParams = [$sinceUnix, $viewerId];
-        } else {
-            $tail = 'p.id > ? AND p.user_id <> ?';
-            $tailParams = [$afterId, $viewerId];
+        $tailParts = ['p.user_id <> ?'];
+        $tailParams = [$viewerId];
+        if ($afterId > 0) {
+            $tailParts[] = 'p.id > ?';
+            $tailParams[] = $afterId;
         }
+        if ($sinceUnix > 0) {
+            $tailParts[] = 'p.created_at > FROM_UNIXTIME(?)';
+            $tailParams[] = $sinceUnix;
+        }
+        $tail = implode(' AND ', $tailParts);
         $where = !empty($q['where']) ? '(' . $q['where'] . ') AND ' . $tail : $tail;
         $params = array_merge($q['params'] ?? [], $tailParams);
         return self::feed($viewerId, $q + [
@@ -837,5 +842,29 @@ final class Post extends Model
              SET t.shares_count = GREATEST(CAST(t.shares_count AS SIGNED) - x.n, 0)',
             [$userId]
         );
+    }
+
+    /**
+     * Publicaciones públicas de una cuenta para el portal corporativo (sin sesión; excluye +18 y comunidades).
+     *
+     * @return array{posts: list<array>, hasMore: bool}
+     */
+    public static function publicMarketingByUser(int $authorId, int $page, int $limit, ?string $bodySearch = null): array
+    {
+        $limit = max(1, min(30, $limit));
+        $page = max(1, $page);
+        $viewerId = 0;
+        $sql = self::SELECT . " WHERE p.user_id = ? AND p.status = 'published' AND p.visibility = 'public'
+            AND p.community_id IS NULL AND p.is_adult = 0 AND u.status = 'active'";
+        $params = array_merge(array_fill(0, 4, $viewerId), [$authorId]);
+        if ($bodySearch !== null && $bodySearch !== '') {
+            $sql .= ' AND LOWER(p.body) LIKE LOWER(?)';
+            $params[] = '%' . $bodySearch . '%';
+        }
+        $sql .= ' ORDER BY p.created_at DESC, p.id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . (($page - 1) * $limit);
+        $rows = self::fetchAll($sql, $params);
+        $hasMore = count($rows) > $limit;
+        $rows = array_slice($rows, 0, $limit);
+        return ['posts' => self::hydrate($rows, $viewerId), 'hasMore' => $hasMore];
     }
 }

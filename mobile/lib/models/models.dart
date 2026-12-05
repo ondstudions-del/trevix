@@ -2088,6 +2088,10 @@ class Message {
     if (voice != null) return tr('Nota de voz');
     if (video != null) return tr('Video');
     if (imageUrl != null) return tr('Foto');
+    if (context == 'pet_emote') {
+      final t = gif?.title ?? '';
+      return t.isNotEmpty ? '🐾 $t' : tr('Emote de mascota');
+    }
     if (gif != null) return gif!.isSticker ? 'Sticker' : 'GIF';
     return tr('Canción');
   }

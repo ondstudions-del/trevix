@@ -73,7 +73,20 @@
                 group.hidden = !visible;
             });
         };
-        navFilter.addEventListener('input', filterNav);
+        let navFilterFrame = 0;
+        navFilter.addEventListener(
+            'input',
+            () => {
+                if (navFilterFrame) {
+                    cancelAnimationFrame(navFilterFrame);
+                }
+                navFilterFrame = requestAnimationFrame(() => {
+                    navFilterFrame = 0;
+                    filterNav();
+                });
+            },
+            { passive: true }
+        );
     }
 
     function confirmAction(message, label) {

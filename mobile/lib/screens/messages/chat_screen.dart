@@ -52,7 +52,10 @@ import 'private_chats_screens.dart';
 import 'quick_reactions_sheet.dart';
 import 'view_once_viewer.dart';
 import '../../core/pet_assets.dart';
+import '../../core/pet_emote_assets.dart';
+import '../../models/pet_emote.dart';
 import '../../models/pet_streak.dart';
+import '../../widgets/pet_emote_overlay.dart';
 import 'pet_streak_ui.dart';
 
 /// Conversación privada o de grupo. Sin [conversationId], el primer mensaje abre la conversación con [user].
@@ -581,6 +584,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           received: true,
         ));
       }
+      final emoteIn = fresh.where((m) => !m.isMine && m.context == 'pet_emote' && m.gif != null).toList();
+      if (emoteIn.isNotEmpty && mounted) {
+        final m = emoteIn.last;
+        final g = m.gif!;
+        unawaited(PetEmoteAssets.ensureKey(g.id));
+        unawaited(showPetEmoteOverlay(
+          context,
+          messageId: m.id,
+          emoteKey: g.id,
+          title: g.title.isNotEmpty ? g.title : tr('Emote'),
+          received: true,
+        ));
+      }
     } on ApiException catch (e) {
       if (e.code == 'private_locked' && mounted) _privateLocked();
     } catch (_) {}
@@ -725,6 +741,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await _invitePet();
       return;
     }
+    if (pick.isPetEmote) {
+      await _sendPetEmote(pick.petEmoteKey!);
+      return;
+    }
     if (pick.gif != null) {
       setState(() => _gif = pick.gif);
       return;
@@ -736,6 +756,69 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final start = sel.isValid ? sel.start : text.length;
     final end = sel.isValid ? sel.end : text.length;
     _input.value = TextEditingValue(text: text.replaceRange(start, end, emoji), selection: TextSelection.collapsed(offset: start + emoji.length));
+  }
+
+  Future<void> _sendPetEmote(String key) async {
+    final cid = _id;
+    if (cid == null || key.isEmpty) return;
+    PetEmoteItem? item = PetEmoteAssets.itemForKey(key);
+    try {
+      item ??= (await PetEmoteAssets.fetchCatalog()).emotes.where((e) => e.key == key).firstOrNull;
+    } catch (_) {}
+    if (item == null) {
+      if (mounted) toast(context, tr('Ese emote no está disponible.'), error: true);
+      return;
+    }
+    if (!item.canSend && !item.free) {
+      final price = item.price?.formatted ?? Money.local(50).formatted;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: Tx.surface1,
+          title: Text(tr('Desbloquear emote'), style: Tx.body(18, weight: FontWeight.w700)),
+          content: Text(
+            tr('Desbloquea «{name}» por {price} desde tu monedero (pago único).', {'name': item!.name, 'price': price}),
+            style: Tx.body(14, color: Tx.muted, height: 1.35),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancelar'))),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(tr('Desbloquear y enviar'), style: TextStyle(color: Tx.accent, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    try {
+      final res = await api.post('conversations/$cid/pet/emote', {'key': key});
+      if (!mounted) return;
+      if (res.map['unlocked'] == true) {
+        unawaited(PetEmoteAssets.fetchCatalog(force: true));
+      }
+      final msg = res.map['message'] is Map ? Message.fromJson(asMap(res.map['message'])) : null;
+      if (msg != null) {
+        setState(() {
+          _messages.removeWhere((m) => m.id == msg.id);
+          _messages.add(msg);
+          _messages.sort((a, b) => a.id.compareTo(b.id));
+        });
+        unawaited(PetEmoteAssets.ensureKey(key));
+        if (mounted) {
+          unawaited(showPetEmoteOverlay(
+            context,
+            messageId: msg.id,
+            emoteKey: key,
+            title: item.name,
+          ));
+        }
+      } else {
+        await _pollOnce();
+      }
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
   }
 
   Future<void> _invitePet() async {

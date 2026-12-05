@@ -691,6 +691,137 @@ fieldset:disabled .switch,
 .alert--warning { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.3); color: #FDE68A; }
 .alert strong { color: #fff; }
 
+/* ---------- Invitados: aviso + app Android ---------- */
+.guest-cta {
+    display: grid;
+    gap: var(--sp-3);
+    margin: 12px 0 16px;
+    padding: 1rem 1.05rem;
+    border: 1px solid var(--border-brand);
+    border-radius: var(--r-lg);
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.16), rgba(37, 99, 235, 0.08));
+}
+
+.guest-cta__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-md);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text);
+}
+
+.guest-cta__text {
+    margin: 0.35rem 0 0;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+}
+
+.guest-cta__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.85rem;
+}
+
+.guest-cta__app {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border);
+}
+
+.guest-cta__app-icon {
+    flex: none;
+    display: grid;
+}
+
+.guest-cta__app-copy {
+    flex: 1 1 10rem;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: var(--fs-sm);
+    line-height: 1.3;
+}
+
+.guest-cta__app-copy span {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.guest-cta__app .btn {
+    flex: none;
+}
+
+/* ---------- Video bloqueado para invitados ---------- */
+.media-login {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+.media-login video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.media-login__gate {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    padding: 1rem;
+    background: linear-gradient(180deg, rgba(9, 9, 11, 0.18), rgba(9, 9, 11, 0.72));
+    color: #fff;
+    text-align: center;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.media-login__gate:hover,
+.media-login__gate:focus-visible {
+    background: linear-gradient(180deg, rgba(9, 9, 11, 0.28), rgba(9, 9, 11, 0.82));
+}
+
+.media-login__play {
+    display: grid;
+    place-items: center;
+    width: 3.1rem;
+    height: 3.1rem;
+    border-radius: 999px;
+    background: var(--grad-brand);
+    box-shadow: 0 8px 22px -8px rgba(124, 58, 237, 0.55);
+}
+
+.media-login__play .icon {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-left: 2px;
+}
+
+.media-login--embed {
+    border-radius: var(--r-md);
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+}
+
+.song-chip--locked .song-chip__play {
+    opacity: 0.92;
+}
+
 /* ---------- Chips, píldoras y contadores ---------- */
 .chip {
     display: inline-flex;

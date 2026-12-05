@@ -203,6 +203,22 @@ final class Gift extends Model
         return self::fetchOne('SELECT * FROM gift_sends WHERE id = ?', [$id]);
     }
 
+    /** Regalos de un live desde un id (para overlay OBS). @return list<array> */
+    public static function recentForLiveSession(int $sessionId, int $afterId, int $limit = 30): array
+    {
+        $limit = max(1, min(50, $limit));
+        return self::fetchAll(
+            'SELECT s.id, s.gift_name, s.gift_kind, s.media, s.price_cents, s.created_at,
+                    u.username, u.display_name
+             FROM gift_sends s
+             LEFT JOIN users u ON u.id = s.sender_id
+             WHERE s.context = \'live\' AND s.live_session_id = ?' . ($afterId > 0 ? ' AND s.id > ?' : '') . '
+             ORDER BY s.id ASC
+             LIMIT ' . $limit,
+            $afterId > 0 ? [$sessionId, $afterId] : [$sessionId]
+        );
+    }
+
     /** Suma de price_cents enviados en un live. */
     public static function totalCentsForLiveSession(int $sessionId): int
     {

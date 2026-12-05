@@ -43,12 +43,7 @@
         dialog.dataset.format = format;
         title.textContent = format === 'thread' ? t('Nuevo hilo') : t('Crear publicación');
         textarea.placeholder = textarea.getAttribute('data-placeholder-' + format) || '';
-        const swatches = $('[data-composer-backgrounds]', dialog);
-        if (swatches) {
-            swatches.hidden = format !== 'thread';
-            swatches.disabled = format !== 'thread';
-        }
-        paintBackground();
+        updateBackgroundsVisibility();
         if (format === 'thread') {
             dropPostOnly();
         }
@@ -77,15 +72,40 @@
         });
     }
 
-    /** Vista previa del fondo de color del hilo en el propio cuadro de texto. */
+    function backgroundsAllowed() {
+        const withSong = songField && music() && music().hasSong(songField);
+        return attachments.length === 0 && !hasGif() && !panelOpen('event') && !panelOpen('poll')
+            && !withSong && !panelOpen('life');
+    }
+
+    function updateBackgroundsVisibility() {
+        const swatches = $('[data-composer-backgrounds]', dialog);
+        if (!swatches) {
+            paintBackground();
+            return;
+        }
+        const allow = backgroundsAllowed();
+        swatches.hidden = !allow;
+        swatches.disabled = !allow;
+        if (!allow) {
+            const none = $('input[name="background"][value=""]', swatches);
+            if (none) {
+                none.checked = true;
+            }
+        }
+        paintBackground();
+    }
+
+    /** Vista previa del fondo de color en el cuadro de texto (publicación o hilo). */
     function paintBackground() {
         const checked = $('[data-composer-backgrounds] input[name="background"]:checked', dialog);
-        const value = dialog.dataset.format === 'thread' && checked ? checked.value : '';
+        const value = backgroundsAllowed() && checked && checked.value ? checked.value : '';
         Array.from(textarea.classList).filter((c) => c.startsWith('story-bg--')).forEach((c) => textarea.classList.remove(c));
         if (value) {
             textarea.classList.add('story-bg--' + value);
         }
         dialog.classList.toggle('has-background', value !== '');
+        textarea.style.textAlign = value ? 'center' : '';
     }
 
     function updateCounter() {
@@ -144,6 +164,7 @@
         });
         mediaList.hidden = attachments.length === 0;
         syncHiddenInput();
+        updateBackgroundsVisibility();
     }
 
     function removeAttachment(index) {
@@ -165,7 +186,7 @@
             return;
         }
         if (dialog.classList.contains('has-background')) {
-            showError(t('Un hilo con fondo de color no lleva fotos ni videos.'));
+            showError(t('Una publicación con fondo de color no lleva fotos ni videos.'));
             return;
         }
         if (dialog.classList.contains('has-poll')) {
@@ -205,6 +226,7 @@
         });
         showError(Array.from(new Set(errors)).join(' '));
         renderAttachments();
+        updateBackgroundsVisibility();
     }
 
     /* ---------- Compartir otra publicación ---------- */
@@ -316,11 +338,12 @@
             }
         }
         dialog.classList.toggle('has-event', panelOpen('event'));
+        updateBackgroundsVisibility();
     }
 
     function hasBackground() {
         const checked = $('input[name="background"]:checked', dialog);
-        return Boolean(checked && checked.value && dialog.dataset.format === 'thread');
+        return Boolean(backgroundsAllowed() && checked && checked.value);
     }
 
     $$('[data-composer-tool]', dialog).forEach((button) => {
@@ -394,7 +417,7 @@
         backgrounds.addEventListener('change', () => {
             paintBackground();
             if (hasBackground() && attachments.length > 0) {
-                showError(t('Un hilo con fondo de color no lleva fotos ni videos: quita los archivos o el fondo.'));
+                showError(t('Una publicación con fondo de color no lleva fotos ni videos: quita los archivos o el fondo.'));
             }
         });
     }
@@ -404,6 +427,7 @@
             if (event.detail.gif && panelOpen('event')) {
                 setPanel('event', false);
             }
+            updateBackgroundsVisibility();
         });
     }
 
@@ -661,7 +685,7 @@
             }
         }
         if (hasBackground() && attachments.length > 0) {
-            showError(t('Un hilo con fondo de color no lleva fotos ni videos.'));
+            showError(t('Una publicación con fondo de color no lleva fotos ni videos.'));
             return;
         }
         if (textarea.value.length > maxBody) {

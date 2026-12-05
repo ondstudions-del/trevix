@@ -31,7 +31,7 @@ ErrorHandler::register((bool) Config::get('app.debug', false));
 Response::sendSecurityHeaders();
 
 // La API v1 se autentica con tokens Bearer: sin cookie de sesión y con su propio modo mantenimiento.
-if (!defined('TREVIX_API')) {
+if (!defined('TREVIX_API') && !defined('TREVIX_ONDS_XML')) {
     Session::start();
     Trevix\Middleware\MaintenanceMode::handle();
 }

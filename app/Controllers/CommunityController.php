@@ -74,7 +74,7 @@ final class CommunityController extends Controller
     /** community.php?c=slug&tab=posts|popular|members|requests|settings */
     public function show(): void
     {
-        Authenticate::handle();
+        Authenticate::allowGuest();
         if (Request::isPost()) {
             header('Allow: GET');
             Response::abort(405, 'Las acciones de la comunidad se envían a api/communities.php.');
@@ -87,13 +87,18 @@ final class CommunityController extends Controller
         }
 
         $viewer = $this->viewer();
-        $uid = (int) $viewer['id'];
+        $uid = (int) ($viewer['id'] ?? 0);
         $community = Community::findBySlug($slug, $uid);
         if ($community === null) {
             Response::abort(404, 'Esta comunidad no existe o ya no está disponible.');
         }
 
         $access = $this->access($community);
+        if (!$access['canView'] && $uid < 1) {
+            Session::set('_intended', (string) ($_SERVER['REQUEST_URI'] ?? ''));
+            Session::flash('info', t('Inicia sesión para ver esta comunidad.'));
+            Response::redirect(url('login.php'));
+        }
         $allowed = ['posts', 'popular', 'members'];
         if ($access['manager']) {
             $allowed[] = 'requests';
@@ -136,8 +141,15 @@ final class CommunityController extends Controller
                 : null;
         }
 
+        $seo = \Trevix\Services\Seo::community($community, $access['canView']);
         $this->render('pages/community', $data + [
-            'title'        => $community['name'] . ' · ' . t('Comunidades') . ' · TREVIX',
+            'title'        => $seo['title'],
+            'description'  => $seo['description'],
+            'ogImage'      => $seo['ogImage'],
+            'canonical'    => $seo['canonical'],
+            'robots'       => $seo['robots'],
+            'ogType'       => $seo['ogType'],
+            'jsonLd'       => $seo['jsonLd'],
             'activeNav'    => 'communities',
             'community'    => $community,
             'access'       => $access,
@@ -148,6 +160,7 @@ final class CommunityController extends Controller
             'errors'       => Session::pull('_errors', []),
             'old'          => Session::pull('_old', []),
             'aside'        => $this->asideData(),
+            'guestCta'     => $viewer === null,
         ]);
     }
 

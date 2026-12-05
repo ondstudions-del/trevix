@@ -27,7 +27,7 @@ $gif = $post['gif'] ?? null;
 $event = $post['event'] ?? null;
 $lifeEvent = $post['life_event'] ?? null;
 $location = $post['location'] ?? null;
-$background = $isThread ? ($post['background'] ?? null) : null;
+$background = ($post['background'] ?? null) ?: null;
 $isRepost = ($post['body'] ?? '') === '' && $mediaCount === 0 && $song === null && $gif === null && $event === null && $lifeEvent === null
     && (!empty($post['shared']) || !empty($post['shared_missing']));
 $canFeature = !empty($viewer) && Auth::check() && \Trevix\Services\Moderation::isAdmin($viewer)
@@ -48,12 +48,13 @@ $visibilityIcons = [
     'private'     => ['lock', t('Solo tú puedes verla')],
     'subscribers' => ['crown', t('Exclusiva para suscriptores')],
 ];
-$loginHint = 'data-tooltip="' . e(t('Inicia sesión para interactuar')) . '"';
+$loginHint = 'data-tooltip="' . e(t('Inicia sesión para dar me gusta, comentar o guardar')) . '"';
+$playHint = t('Inicia sesión para reproducir');
 ?>
 <article class="<?= cx('post', ['post--thread' => $isThread, 'post--featured' => !empty($post['featured']), 'post--sponsored' => $sponsoredId !== null]) ?>" aria-labelledby="<?= $authorId ?>" data-post-id="<?= $postId ?>">
     <?php if ($sponsoredId !== null): ?>
         <p class="post__context post__context--sponsored">
-            <?= icon('megaphone') ?> <?= e(t('Patrocinado')) ?>
+            <?= icon('megaphone') ?> <?= e(t('Patrocinador')) ?>
             <a href="<?= e(url('ads.php', ['go' => $sponsoredId])) ?>"><?= e(t('Ver publicación')) ?></a>
         </p>
     <?php elseif (!empty($post['featured'])): ?>
@@ -228,7 +229,17 @@ $loginHint = 'data-tooltip="' . e(t('Inicia sesión para interactuar')) . '"';
                 <figure class="post__media-item">
                     <?php $filterClass = !empty($item['filter']) ? ' class="story-filter--' . e($item['filter']) . '"' : ''; ?>
                     <?php if ($item['type'] === 'video'): ?>
-                        <video src="<?= e(url($item['src'])) ?>"<?= !empty($item['poster']) ? ' poster="' . e(url($item['poster'])) . '"' : '' ?> controls preload="metadata" playsinline<?= $filterClass ?><?= !empty($item['song_sync']) && $song !== null ? ' data-song-sync' : '' ?>></video>
+                        <?php if ($canInteract): ?>
+                            <video src="<?= e(url($item['src'])) ?>"<?= !empty($item['poster']) ? ' poster="' . e(url($item['poster'])) . '"' : '' ?> controls preload="metadata" playsinline<?= $filterClass ?><?= !empty($item['song_sync']) && $song !== null ? ' data-song-sync' : '' ?>></video>
+                        <?php else: ?>
+                            <div class="media-login">
+                                <video src="<?= e(url($item['src'])) ?>"<?= !empty($item['poster']) ? ' poster="' . e(url($item['poster'])) . '"' : '' ?> preload="metadata" playsinline muted<?= $filterClass ?> data-login-media></video>
+                                <a class="media-login__gate" href="<?= e(url('login.php')) ?>">
+                                    <span class="media-login__play" aria-hidden="true"><?= icon('play') ?></span>
+                                    <span><?= e($playHint) ?></span>
+                                </a>
+                            </div>
+                        <?php endif; ?>
                     <?php else: ?>
                         <button type="button" class="post__media-open" data-lightbox-index="<?= $i ?>" aria-label="<?= e(t('Ver imagen {i} de {n}', ['i' => $i + 1, 'n' => $mediaCount])) ?>">
                             <img src="<?= e(url($item['src'])) ?>" alt="<?= e($item['alt'] ?? '') ?>" loading="lazy" decoding="async"<?= $filterClass ?>>

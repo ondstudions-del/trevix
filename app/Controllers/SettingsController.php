@@ -37,6 +37,7 @@ final class SettingsController extends Controller
         'notify_likes'    => ['Me gusta y compartidos', 'Cuando a alguien le guste o comparta tu publicación.'],
         'notify_comments' => ['Comentarios y respuestas', 'Cuando comenten tus publicaciones o respondan a tus comentarios.'],
         'notify_mentions' => ['Menciones', 'Cuando alguien te mencione con @ en una publicación o un comentario.'],
+        'notify_suggestions' => ['Sugerencias', 'De vez en cuando, personas y comunidades que podrían interesarte (como máximo un aviso cada cierto tiempo).'],
     ];
 
     public function index(): void

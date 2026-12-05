@@ -82,7 +82,7 @@ $sources = array_unique(array_column($items, 'source'));
 <?php else: ?>
     <div class="song-list">
         <?php foreach ($items as $item): ?>
-            <?php if ($item['song'] !== null): ?>
+            <?php if ($item['song'] !== null && !empty($item['song']['library_eligible'])): ?>
                 <?php View::partial('song-row', ['song' => $item['song']]); ?>
             <?php else: ?>
                 <?php View::partial('catalog-track', ['track' => $item['track']]); ?>

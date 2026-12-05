@@ -18,9 +18,9 @@ final class CommunityService
     /** Permisos de quien mira sobre la comunidad (según la membresía cargada con Community::find). */
     public static function access(array $community): array
     {
-        $membership = $community['membership'];
+        $membership = is_array($community['membership'] ?? null) ? $community['membership'] : [];
         $active = ($membership['status'] ?? '') === 'active';
-        $role = $active ? $membership['role'] : null;
+        $role = $active ? ($membership['role'] ?? null) : null;
         return [
             'member'  => $active,
             'owner'   => $role === 'owner',
@@ -39,17 +39,35 @@ final class CommunityService
     }
 
     /** @return array{id:int, slug:string} */
-    public static function create(array $user, string $name, string $description, string $category, string $visibility): array
-    {
+    public static function create(
+        array $user,
+        string $name,
+        string $description,
+        string $category,
+        string $visibility,
+        string $kind = 'club',
+        ?string $location = null,
+        ?string $locationCity = null,
+        ?string $locationRegion = null,
+        ?float $locationLat = null,
+        ?float $locationLng = null,
+    ): array {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
 
         $name = self::singleLine($name);
         $description = Guard::cleanText($description);
         $visibility = $visibility !== '' ? $visibility : 'public';
+        $kind = isset(Community::KINDS[$kind]) ? $kind : 'club';
         $errors = self::validateInfo($name, $description, $category);
         if (!isset(Community::VISIBILITIES[$visibility])) {
             $errors['visibility'] = 'Elige si la comunidad será pública o privada.';
+        }
+        $location = $location !== null ? self::singleLine($location) : null;
+        $locationCity = $locationCity !== null ? self::singleLine($locationCity) : null;
+        $locationRegion = $locationRegion !== null ? self::singleLine($locationRegion) : null;
+        if ($location !== null && mb_strlen($location) > 120) {
+            $errors['location'] = 'La ubicación no puede superar 120 caracteres.';
         }
         if ($errors !== []) {
             throw ActionError::fields($errors);
@@ -63,7 +81,19 @@ final class CommunityService
         }
         RateLimit::hit('community_create', $rateKey);
 
-        $created = Community::create($uid, $name, $description !== '' ? $description : null, $category, $visibility);
+        $created = Community::create(
+            $uid,
+            $name,
+            $description !== '' ? $description : null,
+            $category,
+            $visibility,
+            $kind,
+            $location !== '' ? $location : null,
+            $locationCity !== '' ? $locationCity : null,
+            $locationRegion !== '' ? $locationRegion : null,
+            $locationLat,
+            $locationLng,
+        );
         return ['id' => (int) $created['id'], 'slug' => (string) $created['slug']];
     }
 

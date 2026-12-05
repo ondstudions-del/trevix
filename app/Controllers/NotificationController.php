@@ -83,10 +83,18 @@ final class NotificationController extends Controller
             $unread = (int) ($this->viewer()['unread_notifications'] ?? 0);
         }
 
-        $groups = [t('Hoy') => [], t('Esta semana') => [], t('Anteriores') => []];
+        $groups = [t('Hoy') => [], t('Ayer') => [], t('Últimos 7 días') => [], t('Anteriores') => []];
+        $todayStart = strtotime('today midnight');
         foreach ($items as $item) {
-            $age = time() - (int) strtotime($item['created_at']);
-            $key = $age < 86400 ? t('Hoy') : ($age < 604800 ? t('Esta semana') : t('Anteriores'));
+            $ts = (int) strtotime($item['created_at']);
+            $dayStart = strtotime('midnight', $ts);
+            $daysAgo = (int) (($todayStart - $dayStart) / 86400);
+            $key = match (true) {
+                $daysAgo <= 0  => t('Hoy'),
+                $daysAgo === 1 => t('Ayer'),
+                $daysAgo <= 7  => t('Últimos 7 días'),
+                default        => t('Anteriores'),
+            };
             $groups[$key][] = $item;
         }
 

@@ -7,6 +7,7 @@ use Trevix\Core\ActionError;
 use Trevix\Core\Config;
 use Trevix\Models\Block;
 use Trevix\Models\Follow;
+use Trevix\Models\Notification;
 use Trevix\Models\Note;
 use Trevix\Models\ProfileAlert;
 use Trevix\Models\RateLimit;
@@ -64,6 +65,12 @@ final class NoteService
         }
         self::hit('note_like', $uid, 'Hiciste muchos cambios seguidos. Espera {min} min.');
         Note::setLiked($note, $uid, $liked);
+        $ownerId = (int) $note['user_id'];
+        if ($liked) {
+            Notification::notifyRef($ownerId, $uid, 'note_like', (int) $note['id']);
+        } else {
+            Notification::removeRef($ownerId, $uid, 'note_like', (int) $note['id']);
+        }
         return Note::findVisible($noteId, $uid) ?? $note;
     }
 
