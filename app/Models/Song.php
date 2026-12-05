@@ -47,6 +47,57 @@ final class Song extends Model
     /** Nombre con el que se crea un sonido original (se muestra traducido mientras no se cambie). */
     public const ORIGINAL_TITLE = 'Sonido original';
 
+    /** Títulos que equivalen a «sin nombre» (no deben listarse en la biblioteca). */
+    private const DEFAULT_ORIGINAL_TITLES = ['sonido original', 'original sound'];
+
+    public static function isDefaultOriginalTitle(string $title): bool
+    {
+        $t = mb_strtolower(trim($title));
+        if ($t === '') {
+            return true;
+        }
+        return in_array($t, self::DEFAULT_ORIGINAL_TITLES, true);
+    }
+
+    public static function isLibraryEligibleRow(array $row): bool
+    {
+        if (!empty($row['library_hidden'])) {
+            return false;
+        }
+        return self::isLibraryEligibleFields(
+            (string) ($row['source'] ?? ''),
+            (string) ($row['title'] ?? ''),
+            !empty($row['cover_custom']),
+            (string) ($row['cover_path'] ?? '')
+        );
+    }
+
+    /** Sonidos originales: solo biblioteca si el equipo les puso título propio y portada. */
+    public static function isLibraryEligibleFields(string $source, string $title, bool $coverCustom, string $coverPath): bool
+    {
+        if ($source !== 'original') {
+            return true;
+        }
+        if (self::isDefaultOriginalTitle($title)) {
+            return false;
+        }
+        return $coverCustom && trim($coverPath) !== '';
+    }
+
+    /** Envío de artista a la biblioteca (no un sonido de reel sin publicar como canción). */
+    public static function isArtistLibrarySong(array $row): bool
+    {
+        return ($row['source'] ?? '') === 'trevix' && (int) ($row['artist_id'] ?? 0) > 0;
+    }
+
+    /** Condición SQL: excluye sonidos originales sin título propio de listados de biblioteca. */
+    private static function libraryEligibleSql(): string
+    {
+        $titles = implode("','", self::DEFAULT_ORIGINAL_TITLES);
+        return "(s.source <> 'original' OR (s.cover_custom = 1 AND TRIM(COALESCE(s.cover_path, '')) <> ''"
+            . " AND TRIM(COALESCE(s.title, '')) <> '' AND LOWER(TRIM(s.title)) NOT IN ('{$titles}')))";
+    }
+
     /**
      * Un sonido original se puede usar mientras su video siga publicado y público (si el autor lo oculta o lo
      * pasa a privado, deja de estar disponible). Al borrar el video el sonido conserva su propia copia del audio.
@@ -55,7 +106,7 @@ final class Song extends Model
             AND op.status = 'published' AND op.visibility = 'public' AND op.community_id IS NULL))";
 
     private const CARD_COLUMNS = 's.id, s.source, s.external_id, s.artist_id, s.external_artist, s.external_url, s.title, s.featuring,
-            s.genre, s.is_explicit, s.audio_path, s.audio_mime, s.duration_seconds, s.cover_path, s.cover_custom, s.status, s.uses_count, s.published_at,
+            s.genre, s.is_explicit, s.audio_path, s.audio_mime, s.duration_seconds, s.cover_path, s.cover_custom, s.status, s.uses_count, s.library_hidden, s.published_at,
             s.origin_post_id, ' . self::ORIGIN_OK . ' AS origin_ok,
             u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS artist_status';
 
@@ -120,7 +171,7 @@ final class Song extends Model
      */
     public static function library(int $viewerId, array $filters, int $page, int $limit): array
     {
-        $where = ["s.status = 'published'", self::ARTIST_ACTIVE, self::ORIGIN_OK, self::notBlocked()];
+        $where = ["s.status = 'published'", 's.library_hidden = 0', self::ARTIST_ACTIVE, self::ORIGIN_OK, self::notBlocked()];
         $params = [$viewerId, $viewerId];
 
         $source = (string) ($filters['source'] ?? 'trevix');
@@ -142,6 +193,7 @@ final class Song extends Model
             $where[] = 's.artist_id = ?';
             $params[] = (int) $filters['artist_id'];
         }
+        $where[] = self::libraryEligibleSql();
         $order = ($filters['sort'] ?? 'recent') === 'popular'
             ? 's.uses_count DESC, s.published_at DESC, s.id DESC'
             : 's.published_at DESC, s.id DESC';
@@ -445,16 +497,77 @@ final class Song extends Model
         return (int) self::fetchValue("SELECT COUNT(*) FROM songs WHERE status = 'pending'");
     }
 
+    /** Sonidos de reels/historias que siguen con el título por defecto (no salen en la biblioteca). */
+    public static function untitledOriginalsCount(): int
+    {
+        return (int) self::fetchValue(
+            "SELECT COUNT(*) FROM songs s WHERE s.source = 'original' AND s.status IN ('published', 'withdrawn')
+             AND s.library_hidden = 0
+             AND (TRIM(COALESCE(s.title, '')) = '' OR LOWER(TRIM(s.title)) IN ('sonido original', 'original sound'))"
+        );
+    }
+
+    public static function libraryHiddenCount(): int
+    {
+        return (int) self::fetchValue(
+            "SELECT COUNT(*) FROM songs WHERE library_hidden = 1 OR status = 'removed'"
+        );
+    }
+
+    /** Solo oculta en biblioteca; el estado sigue publicado para reels y usos existentes. */
+    public static function hideFromLibrary(int $id, int $reviewerId, ?string $note): bool
+    {
+        return self::execute(
+            "UPDATE songs SET library_hidden = 1, reviewed_by = ?, reviewed_at = NOW(), review_note = ?
+             WHERE id = ? AND status IN ('published', 'withdrawn') AND library_hidden = 0",
+            [$reviewerId, $note, $id]
+        ) > 0;
+    }
+
+    public static function restoreToLibrary(int $id, int $reviewerId, ?string $note): bool
+    {
+        self::execute(
+            "UPDATE songs SET status = 'published', published_at = COALESCE(published_at, NOW())
+             WHERE id = ? AND status = 'removed'",
+            [$id]
+        );
+
+        return self::execute(
+            "UPDATE songs SET library_hidden = 0, reviewed_by = ?, reviewed_at = NOW(), review_note = ?
+             WHERE id = ? AND library_hidden = 1",
+            [$reviewerId, $note, $id]
+        ) > 0;
+    }
+
+    public static function clearLibraryHidden(int $id): void
+    {
+        self::execute('UPDATE songs SET library_hidden = 0 WHERE id = ? AND library_hidden = 1', [$id]);
+    }
+
     /**
      * Canciones por estado y texto (título, invitados o @artista). Las pendientes, de la más antigua a la
      * más nueva (orden de llegada); el resto, de la más reciente a la más antigua.
+     * Con $status = untitled: sonidos originales publicados sin nombre (moderación).
      *
      * @return array{songs: list<array>, hasMore: bool}
      */
     public static function adminList(string $status, string $term, int $page, int $limit): array
     {
-        $where = ['s.status = ?'];
-        $params = [$status];
+        if ($status === 'untitled') {
+            $where = [
+                "s.source = 'original'",
+                "s.status IN ('published', 'withdrawn')",
+                's.library_hidden = 0',
+                "(TRIM(COALESCE(s.title, '')) = '' OR LOWER(TRIM(s.title)) IN ('sonido original', 'original sound'))",
+            ];
+            $params = [];
+        } elseif ($status === 'removed') {
+            $where = ['(s.library_hidden = 1 OR s.status = \'removed\')', "s.status IN ('published', 'withdrawn', 'removed')"];
+            $params = [];
+        } else {
+            $where = ['s.status = ?', 's.library_hidden = 0'];
+            $params = [$status];
+        }
         $term = trim($term);
         if (str_starts_with($term, '@')) {
             $where[] = 'u.username = ?';
@@ -466,10 +579,15 @@ final class Song extends Model
         }
         $limit = max(1, min(100, $limit));
         $page = max(1, $page);
+        $orderBy = match ($status) {
+            'pending' => 's.id ASC',
+            'untitled' => 's.uses_count DESC, s.id DESC',
+            default => 's.id DESC',
+        };
         $rows = self::fetchAll(
             'SELECT s.*, u.username, u.display_name, u.avatar_path, u.status AS artist_status, r.username AS reviewer_username
              FROM songs s LEFT JOIN users u ON u.id = s.artist_id LEFT JOIN users r ON r.id = s.reviewed_by
-             WHERE ' . implode(' AND ', $where) . ' ORDER BY s.id ' . ($status === 'pending' ? 'ASC' : 'DESC')
+             WHERE ' . implode(' AND ', $where) . ' ORDER BY ' . $orderBy
             . ' LIMIT ' . ($limit + 1) . ' OFFSET ' . (($page - 1) * $limit),
             $params
         );
@@ -483,7 +601,73 @@ final class Song extends Model
         foreach (self::fetchAll('SELECT status, COUNT(*) AS n FROM songs GROUP BY status') as $r) {
             $counts[$r['status']] = (int) $r['n'];
         }
+        $counts['untitled'] = self::untitledOriginalsCount();
+        $counts['removed'] = self::libraryHiddenCount();
         return $counts;
+    }
+
+    /** Sonido original (cualquier dueño) para metadatos por moderación. */
+    public static function findOriginal(int $id): ?array
+    {
+        return self::fetchOne(
+            'SELECT s.*, u.username, u.display_name, u.role AS artist_role FROM songs s
+             LEFT JOIN users u ON u.id = s.artist_id WHERE s.id = ? AND s.source = \'original\' LIMIT 1',
+            [$id]
+        );
+    }
+
+    /**
+     * Título, artista mostrado (external_artist) e invitados de un sonido original.
+     * $displayArtist vacío borra el nombre artístico personalizado.
+     */
+    public static function updatePublishedMetadata(int $id, ?string $title, ?string $featuring): void
+    {
+        $sets = [];
+        $params = [];
+        if ($title !== null) {
+            $sets[] = 'title = ?';
+            $params[] = $title;
+        }
+        if ($featuring !== null) {
+            $sets[] = 'featuring = ?';
+            $params[] = $featuring === '' ? null : $featuring;
+        }
+        if ($sets === []) {
+            return;
+        }
+        $params[] = $id;
+        self::execute('UPDATE songs SET ' . implode(', ', $sets) . " WHERE id = ? AND source = 'trevix'", $params);
+    }
+
+    /** Portada de canción subida por artista (TREVIX). */
+    public static function setArtistCover(array $song, ?string $path): ?string
+    {
+        $old = $song['cover_path'] ?? null;
+        self::execute('UPDATE songs SET cover_path = ? WHERE id = ?', [$path, (int) $song['id']]);
+        return $path !== null && $old !== null && $old !== $path ? $old : null;
+    }
+
+    public static function setOriginalPresentation(int $id, ?string $title, ?string $displayArtist, ?string $featuring): void
+    {
+        $sets = [];
+        $params = [];
+        if ($title !== null) {
+            $sets[] = 'title = ?';
+            $params[] = $title;
+        }
+        if ($displayArtist !== null) {
+            $sets[] = 'external_artist = ?';
+            $params[] = $displayArtist === '' ? null : $displayArtist;
+        }
+        if ($featuring !== null) {
+            $sets[] = 'featuring = ?';
+            $params[] = $featuring === '' ? null : $featuring;
+        }
+        if ($sets === []) {
+            return;
+        }
+        $params[] = $id;
+        self::execute('UPDATE songs SET ' . implode(', ', $sets) . ' WHERE id = ? AND source = \'original\'', $params);
     }
 
     // -------------------------------------------------------------------------
@@ -499,6 +683,7 @@ final class Song extends Model
         return [
             'id'          => (int) $r['id'],
             'available'   => true,
+            'library_eligible' => self::isLibraryEligibleRow($r),
             'source'      => $r['source'],
             'source_label' => t(self::SOURCES[$r['source']] ?? 'TREVIX'),
             'external_url' => $r['external_url'],
@@ -520,7 +705,9 @@ final class Song extends Model
                 : [
                     'id'           => (int) $r['artist_id'],
                     'username'     => $r['username'],
-                    'display_name' => $r['display_name'],
+                    'display_name' => $r['source'] === 'original' && (string) ($r['external_artist'] ?? '') !== ''
+                        ? (string) $r['external_artist']
+                        : $r['display_name'],
                     'avatar_path'  => $r['avatar_path'],
                     'is_verified'  => (bool) $r['is_verified'],
                 ],

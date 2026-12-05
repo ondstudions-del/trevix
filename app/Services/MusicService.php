@@ -176,6 +176,103 @@ final class MusicService
     }
 
     /**
+     * Moderadores y administradores: ponen título, artista y portada a sonidos originales sin nombre
+     * para que entren en la biblioteca.
+     */
+    public static function editSoundStaff(
+        array $staff,
+        int $songId,
+        ?string $title,
+        ?string $displayArtist,
+        ?string $featuring,
+        bool $removeCover,
+    ): string {
+        $role = (string) ($staff['role'] ?? '');
+        if ($role !== 'admin' && $role !== 'moderator') {
+            throw new ActionError('No tienes permiso para editar canciones.', 403);
+        }
+        $song = $songId > 0 ? Song::findRaw($songId) : null;
+        if ($song === null || $song['status'] !== 'published') {
+            throw new ActionError('Esta canción ya no está disponible.', 404);
+        }
+        $source = (string) ($song['source'] ?? '');
+        if (!in_array($source, ['trevix', 'original'], true)) {
+            throw new ActionError('Solo se pueden editar canciones de TREVIX y sonidos originales.', 409);
+        }
+
+        $maxTitle = (int) Config::get('app.limits.song_title', 100);
+        $maxFeat = (int) Config::get('app.limits.song_featuring', 120);
+        $maxArtist = (int) Config::get('app.limits.song_featuring', 120);
+
+        if ($title !== null) {
+            $title = Guard::singleLine($title, 1000) ?? '';
+            if ($title === '' || Song::isDefaultOriginalTitle($title)) {
+                throw ActionError::field('title', 'Escribe un título distinto de «Sonido original».');
+            }
+            if (mb_strlen($title) > $maxTitle) {
+                throw ActionError::field('title', t('El título no puede superar los {n} caracteres.', ['n' => $maxTitle]));
+            }
+        }
+        if ($displayArtist !== null) {
+            $displayArtist = Guard::singleLine($displayArtist, 1000) ?? '';
+            if (mb_strlen($displayArtist) > $maxArtist) {
+                throw ActionError::field('artist', t('El nombre del artista no puede superar los {n} caracteres.', ['n' => $maxArtist]));
+            }
+        }
+        if ($featuring !== null) {
+            $featuring = Guard::singleLine($featuring, 1000) ?? '';
+            if (mb_strlen($featuring) > $maxFeat) {
+                throw ActionError::field('featuring', t('Los artistas invitados no pueden superar los {n} caracteres.', ['n' => $maxFeat]));
+            }
+        }
+
+        try {
+            $cover = $removeCover ? null : ImageUpload::storeProfileImage('cover', 'song_cover');
+        } catch (RuntimeException $e) {
+            throw ActionError::field('cover', $e->getMessage());
+        }
+        if ($title === null && $displayArtist === null && $featuring === null && $cover === null && !$removeCover) {
+            throw new ActionError('Cambia el título, el artista o la portada.', 400);
+        }
+
+        if ($source === 'original') {
+            Song::setOriginalPresentation($songId, $title, $displayArtist, $featuring);
+            if ($cover !== null || $removeCover) {
+                ImageUpload::delete(Song::setOriginalCover($song, $cover));
+            }
+        } else {
+            if ($displayArtist !== null && $displayArtist !== '') {
+                throw ActionError::field('artist', 'El nombre de artista personalizado solo aplica a sonidos originales.');
+            }
+            Song::updatePublishedMetadata($songId, $title, $featuring);
+            if ($cover !== null) {
+                ImageUpload::delete(Song::setArtistCover($song, $cover));
+            } elseif ($removeCover) {
+                ImageUpload::delete(Song::setArtistCover($song, null));
+            }
+        }
+
+        \Trevix\Models\AuditLog::record((int) $staff['id'], 'song.edit_staff', 'song', $songId, array_filter([
+            'title' => $title,
+            'artist' => $displayArtist,
+            'featuring' => $featuring,
+            'cover' => $cover !== null || $removeCover,
+            'source' => $source,
+        ]));
+
+        $fresh = Song::findRaw($songId);
+        if ($fresh !== null && Song::isLibraryEligibleRow($fresh)) {
+            Song::clearLibraryHidden($songId);
+        }
+
+        return $source === 'original'
+            ? ($fresh !== null && Song::isLibraryEligibleRow($fresh)
+                ? 'Actualizamos el sonido: ya puede aparecer en la biblioteca de música.'
+                : 'Actualizamos el sonido. Para la biblioteca hace falta un título propio y una portada.')
+            : 'Actualizamos los datos de la canción.';
+    }
+
+    /**
      * Comprueba que la canción elegida para publicar se puede usar y ajusta el inicio del fragmento.
      *
      * @return array{id:int, start:int, duration:int}
@@ -258,6 +355,12 @@ final class MusicService
                 }
             }
         }
+        $items = array_values(array_filter($items, static function (array $item): bool {
+            if ($item['song'] === null) {
+                return true;
+            }
+            return ($item['song']['library_eligible'] ?? true) === true;
+        }));
         return ['items' => $items, 'hasMore' => $hasMore, 'unavailable' => $unavailable];
     }
 

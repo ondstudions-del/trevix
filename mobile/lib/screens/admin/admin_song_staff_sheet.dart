@@ -86,6 +86,10 @@ class _AdminSongStaffSheetState extends State<_AdminSongStaffSheet> {
       toast(context, tr('Escribe un título distinto de «Sonido original».'), error: true);
       return;
     }
+    if (_isOriginal && _coverPath == null && !_removeCover && !asBool(widget.song['cover_custom']) && (asStrOrNull(widget.song['cover_path'])?.isNotEmpty != true)) {
+      toast(context, tr('Sube una portada para que pueda publicarse en la biblioteca.'), error: true);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final fields = <String, String>{

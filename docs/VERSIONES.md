@@ -9,13 +9,15 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
-## Alpha 4.2.6 (compilación de Android 144)
+## Alpha 4.2.6 (compilación de Android 145)
 
 ### App
 - **Panel del equipo:** edición completa de canciones (título, artista, feat., portada, usos); apelaciones, soporte IX, OND-ADS, acceso anticipado, regalos y push nativos; comunidades con verificar, advertir a staff, mejor UI.
+- **Hotfix:** validación de motivo al retirar canciones TREVIX; portada obligatoria para publicar sonidos en biblioteca.
 
 ### Servidor
 - API admin: comunidades verify/warn, apelaciones, soporte, early-access, ads, gifts, push; `is_verified` en comunidades y notificaciones `community_staff_alert`.
+- **Biblioteca:** sonidos originales solo listables con título + portada del equipo; deploy TUS sin prefijo duplicado.
 
 ## Alpha 4.2.5 (compilación de Android 143)
 

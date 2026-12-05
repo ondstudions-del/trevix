@@ -5,7 +5,8 @@ if (-not (Test-Path $SecretsFile)) { throw "Falta $SecretsFile" }
 $cfg = Get-Content -LiteralPath $SecretsFile -Raw | ConvertFrom-Json
 $root = Split-Path $PSScriptRoot -Parent
 $base = [string]$cfg.tus_base
-$prefix = if ($cfg.prefix) { [string]$cfg.prefix } else { '' }
+# Raíz TUS = public_html/trevix (ond-s): sin prefijo trevix/ duplicado.
+$prefix = ''
 $auth = [string]$cfg.auth
 $rest = [string]$cfg.rest
 $h = @('-H', "X-Auth: $auth", '-H', "X-Auth-Rest: $rest", '-H', 'Tus-Resumable: 1.0.0')

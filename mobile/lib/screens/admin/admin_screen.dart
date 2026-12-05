@@ -495,18 +495,25 @@ class _MusicReviewState extends State<_MusicReview> {
       if (reason == null) return;
       body['reason'] = reason;
     } else if (action == 'remove') {
-      final isSong = asStr(s['source']) == 'trevix';
-      if (isSong) {
+      final source = asStr(s['source']);
+      final needsReason = source == 'trevix';
+      if (needsReason) {
         final reason = await prompt(
           context,
           tr('Retirar «{title}» de la biblioteca', {'title': title}),
           message: tr('Seguirá sonando en reels donde ya se usa. El artista verá el motivo.'),
-          hint: tr('Motivo (lo verá el artista)'),
+          hint: tr('Motivo (mín. 5 caracteres, lo verá el artista)'),
           action: tr('Retirar'),
           maxLength: 255,
+          multiline: true,
         );
-        if (reason == null) return;
-        body['reason'] = reason;
+        if (reason == null || reason.trim().length < 5) {
+          if (reason != null && mounted) {
+            toast(context, tr('Escribe el motivo (al menos 5 caracteres).'), error: true);
+          }
+          return;
+        }
+        body['reason'] = reason.trim();
       } else {
         final ok = await showCupertinoDialog<bool>(
           context: context,
