@@ -1,4 +1,5 @@
 import 'pet_assets.dart';
+import 'pet_emote_assets.dart';
 import 'pet_model_server.dart';
 
 /// URLs GLB ya resueltas (evita recargar el WebView al reabrir el chat).
@@ -30,4 +31,15 @@ class PetModelCache {
   }
 
   static String keyForStage(String stage) => stage == 'baby' ? 'baby_dragon' : 'dragon_egg';
+
+  static Future<String?> resolveEmoteUrl(String emoteKey) async {
+    if (emoteKey.isEmpty) return null;
+    final cacheKey = 'emote:$emoteKey';
+    final hit = srcByKey[cacheKey];
+    if (hit != null) return hit;
+    await PetEmoteAssets.ensureKey(emoteKey);
+    final url = await PetModelServer.urlForEmote(emoteKey);
+    if (url != null) srcByKey[cacheKey] = url;
+    return url;
+  }
 }

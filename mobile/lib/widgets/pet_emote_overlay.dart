@@ -6,7 +6,7 @@ import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../core/i18n.dart';
 import '../core/pet_emote_assets.dart';
-import '../core/pet_model_server.dart';
+import '../core/pet_model_cache.dart';
 import '../core/theme.dart';
 
 final Set<int> playedPetEmoteOverlays = {};
@@ -22,7 +22,7 @@ Future<void> showPetEmoteOverlay(
   if (playedPetEmoteOverlays.contains(messageId)) return;
   playedPetEmoteOverlays.add(messageId);
   await PetEmoteAssets.ensureKey(emoteKey);
-  final src = await PetModelServer.urlForEmote(emoteKey);
+  final src = await PetModelCache.resolveEmoteUrl(emoteKey);
   if (!context.mounted || src == null) return;
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
@@ -121,11 +121,14 @@ class _PetEmoteOverlayState extends State<_PetEmoteOverlay> with TickerProviderS
                         child: ModelViewer(
                           src: widget.src,
                           alt: widget.title,
-                          autoRotate: true,
+                          autoPlay: true,
+                          autoRotate: false,
                           cameraControls: false,
                           disableZoom: true,
                           backgroundColor: Colors.transparent,
                           interactionPrompt: InteractionPrompt.none,
+                          loading: Loading.lazy,
+                          debugLogging: false,
                         ),
                       ),
                     ),

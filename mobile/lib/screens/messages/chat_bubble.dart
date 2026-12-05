@@ -21,7 +21,7 @@ import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/pet_emote_overlay.dart';
-import '../../widgets/pet_emote_thumb.dart';
+import '../../widgets/pet_emote_model_view.dart';
 import '../../widgets/song_chip.dart';
 import '../../core/pet_emote_assets.dart';
 import '../reels/reels_screen.dart' show openReels;
@@ -211,9 +211,13 @@ class ChatBubble extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
-              width: 120,
-              height: 120,
-              child: PetEmoteThumb(emoteKey: emote.id, height: 120),
+              width: 140,
+              height: 140,
+              child: PetEmoteModelView(
+                emoteKey: emote.id,
+                height: 140,
+                borderRadius: BorderRadius.circular(16),
+              ),
             ),
           ),
           const SizedBox(height: 8),
