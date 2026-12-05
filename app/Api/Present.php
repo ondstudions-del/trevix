@@ -75,6 +75,7 @@ final class Present
                 'link_url'      => (string) $a['link_url'],
                 'domain'        => (string) preg_replace('/^www\./i', '', (string) parse_url((string) $a['link_url'], PHP_URL_HOST)),
                 'cta'           => (string) $a['cta'],
+                'cta_target'    => ($a['cta_target'] ?? null) !== null ? (string) $a['cta_target'] : null,
                 'cta_label'     => t(\Trevix\Models\Ad::CTAS[$a['cta']] ?? 'Más información'),
             ];
         }
@@ -179,6 +180,7 @@ final class Present
             'role'           => (string) ($u['role'] ?? 'user'),
             'is_staff'       => Auth::hasRole('moderator', $u),
             'collaborator_active' => \Trevix\Services\CollaboratorService::canPublishExclusive((int) $u['id']),
+            'wallet_infinite'  => \Trevix\Services\WalletService::infiniteWallet($u),
             'restriction'    => \Trevix\Services\Guard::restrictionInfo($u),
             'settings'       => [
                 'is_private'           => !empty($u['is_private']),
@@ -190,12 +192,7 @@ final class Present
                 'notify_likes'         => !empty($u['notify_likes']),
                 'notify_comments'      => !empty($u['notify_comments']),
                 'notify_mentions'      => !empty($u['notify_mentions']),
-                'ads_personalized'     => !isset($u['ads_personalized']) || !empty($u['ads_personalized']),
-                'ads_feed'             => !isset($u['ads_feed']) || !empty($u['ads_feed']),
-                'ads_profile'          => !isset($u['ads_profile']) || !empty($u['ads_profile']),
-                'ads_stories'          => !isset($u['ads_stories']) || !empty($u['ads_stories']),
-                'ads_reels'            => !isset($u['ads_reels']) || !empty($u['ads_reels']),
-                'ads_community'        => !isset($u['ads_community']) || !empty($u['ads_community']),
+                'notify_suggestions'   => !isset($u['notify_suggestions']) || !empty($u['notify_suggestions']),
             ],
             'counts'         => self::counts($u),
         ];
@@ -407,12 +404,24 @@ final class Present
     public static function comment(array $c, ?int $postOwnerId = null): array
     {
         $viewerId = (int) Auth::id();
+        $gift = null;
+        if (!empty($c['gift']['media'])) {
+            $gift = [
+                'name'      => (string) $c['gift']['name'],
+                'kind'      => ($c['gift']['kind'] ?? '') === 'gif' ? 'gif' : 'sticker',
+                'media_url' => \Trevix\Services\GiftService::mediaUrl((string) $c['gift']['media']),
+                'width'     => (int) ($c['gift']['width'] ?? 0),
+                'height'    => (int) ($c['gift']['height'] ?? 0),
+                'price'     => \Trevix\Services\WalletService::amount((int) ($c['gift']['price_cents'] ?? 0)),
+            ];
+        }
         return [
             'id'            => (int) $c['id'],
             'post_id'       => (int) $c['post_id'],
             'parent_id'     => $c['parent_id'] !== null ? (int) $c['parent_id'] : null,
             'body'          => (string) $c['body'],
             'gif'           => $c['gif'] ?? null,
+            'gift'          => $gift,
             'media'         => isset($c['media']['path']) ? [
                 'url'    => self::file($c['media']['path']),
                 'width'  => (int) ($c['media']['width'] ?? 0),
@@ -496,9 +505,14 @@ final class Present
                 'invite_code'   => $code !== null && ($manager || $g['visibility'] === 'public') ? $code : null,
             ];
         }
-        if (array_key_exists('partner_last_read', $c)) {
+        if (array_key_exists('partner_last_read_id', $c)) {
+            $out['partner_last_read_id'] = (int) $c['partner_last_read_id'];
+        } elseif (array_key_exists('partner_last_read', $c)) {
             $out['partner_last_read_id'] = (int) $c['partner_last_read'];
         }
+        $out['partner_last_delivered_id'] = (int) ($c['partner_last_delivered_id'] ?? 0);
+        $out['last_message_id'] = (int) ($c['last_message_id'] ?? 0);
+        $out['last_message_mine'] = (bool) ($c['last_message_mine'] ?? false);
         return $out;
     }
 
@@ -571,6 +585,7 @@ final class Present
             'kind'            => $system ? 'system' : 'message',
             'context'         => $m['context'] ?? null,
             'note_text'       => $deleted ? null : ($m['note_text'] ?? null),
+            'system_code'     => $system ? (string) $m['body'] : null,
             'system_text'     => $system ? Conversation::systemText(
                 (string) $m['body'], $mine, $actor, $m['target_name'] ?? null, (bool) ($m['target_me'] ?? false), $partnerName === ''
             ) : null,
@@ -585,6 +600,7 @@ final class Present
             'reactions'       => $m['reactions']['list'] ?? [],
             'my_reaction'     => $m['reactions']['mine'] ?? null,
             'expires_at'      => self::date($m['expires_at'] ?? null),
+            'edited_at'       => self::date($m['edited_at'] ?? null),
             'created_at'      => self::date($m['created_at']),
         ];
     }
@@ -700,6 +716,7 @@ final class Present
         $out = [
             'id'           => (int) $s['id'],
             'available'    => true,
+            'library_eligible' => (bool) ($s['library_eligible'] ?? true),
             'title'        => $s['title'],
             'featuring'    => $s['featuring'],
             'genre'        => $s['genre'],

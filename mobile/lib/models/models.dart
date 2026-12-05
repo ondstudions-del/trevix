@@ -1264,6 +1264,7 @@ class Comment {
     List<Comment>? replies,
     this.canDelete = false,
     this.gif,
+    this.gift,
     this.media,
     this.likes = 0,
     this.dislikes = 0,
@@ -1279,6 +1280,7 @@ class Comment {
         parentId: asIntOrNull(j['parent_id']),
         body: asStr(j['body']),
         gif: Gif.maybe(j['gif']),
+        gift: _commentGift(asMapOrNull(j['gift'])),
         media: CommentMedia.maybe(j['media']),
         createdAt: asDate(j['created_at']),
         user: User.fromJson(asMap(j['user'])),
@@ -1298,11 +1300,27 @@ class Comment {
   final CommentMedia? media;
   final bool canDelete;
   final Gif? gif;
+
+  /// Regalo adjunto al comentario (sticker/GIF + precio).
+  final GiftItem? gift;
   int likes;
   int dislikes;
 
   /// 'like', 'dislike' o null.
   String? reaction;
+
+  static GiftItem? _commentGift(Json? g) {
+    if (g == null || asStr(g['media_url']).isEmpty) return null;
+    return GiftItem(
+      id: asInt(g['id']),
+      name: asStr(g['name']),
+      kind: asStr(g['kind'], 'sticker'),
+      mediaUrl: asStr(g['media_url']),
+      width: asInt(g['width']),
+      height: asInt(g['height']),
+      price: Money.maybe(g['price']),
+    );
+  }
 }
 
 class NotificationItem {
@@ -1901,13 +1919,17 @@ class Message {
     this.viewOnce,
     this.mediaCleared = false,
     this.gift,
+    this.giftPrice,
     this.sharedPost,
     this.poll,
     this.editedAt,
   });
 
-  factory Message.fromJson(Json j) => Message(
-        gift: _giftOf(asMapOrNull(j['gift'])),
+  factory Message.fromJson(Json j) {
+    final giftMap = asMapOrNull(j['gift']);
+    return Message(
+        gift: _giftOf(giftMap),
+        giftPrice: Money.maybe(giftMap?['price']),
         sharedPost: j['shared_post'] is Map ? SharedPostRef.fromJson(asMap(j['shared_post'])) : null,
         poll: ChatPoll.maybe(j['poll']),
         sender: j['sender'] is Map ? User.fromJson(asMap(j['sender'])) : null,
@@ -1942,6 +1964,7 @@ class Message {
         noteText: asStrOrNull(j['note_text']),
         editedAt: asDate(j['edited_at']),
       );
+  }
 
   final int id;
   final int conversationId;
@@ -1991,8 +2014,9 @@ class Message {
   /// Quien lo envió borró el archivo para liberar espacio.
   bool mediaCleared;
 
-  /// Regalo enviado en el chat (context «gift»): imagen y nombre ([Gif.title]).
+  /// Regalo enviado en el chat (context «gift»): imagen, nombre y costo.
   Gif? gift;
+  Money? giftPrice;
 
   /// Publicación o reel compartido (en los cifrados se toma del payload).
   SharedPostRef? sharedPost;

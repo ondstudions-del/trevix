@@ -10,6 +10,7 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/gift_banner.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/paged_view.dart';
 import 'wallet_screen.dart';
@@ -24,25 +25,14 @@ Future<Json?> sendGift(BuildContext context, User to, {String where = 'profile',
       builder: (_) => _GiftSheet(to: to, where: where, refId: refId),
     );
 
-/// Saldo insuficiente (402): ofrece ir al monedero a recargar.
-Future<void> _celebrateGift(BuildContext context, GiftItem gift) async {
-  final overlay = Overlay.of(context);
-  final entry = OverlayEntry(
-    builder: (ctx) => IgnorePointer(
-      child: Center(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0.2, end: 1),
-          duration: const Duration(milliseconds: 900),
-          curve: Curves.elasticOut,
-          builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-          child: SizedBox(width: 160, height: 160, child: NetImage(gift.mediaUrl, fit: BoxFit.contain)),
-        ),
-      ),
-    ),
+Future<void> _celebrateGift(BuildContext context, GiftItem gift, {required String toName, String? price, String? thanks}) async {
+  await showGiftBanner(
+    context,
+    title: tr('Regalo enviado'),
+    subtitle: thanks ?? tr('Enviaste {gift} a {name}.', {'gift': gift.name, 'name': toName}),
+    gift: gift,
+    priceLabel: price,
   );
-  overlay.insert(entry);
-  await Future<void>.delayed(const Duration(milliseconds: 950));
-  entry.remove();
 }
 
 Future<void> _lowBalance(BuildContext context, ApiException e) async {
@@ -102,10 +92,15 @@ class _GiftSheetState extends State<_GiftSheet> {
         if (widget.refId != null) 'ref_id': widget.refId,
       });
       if (!mounted) return;
-      if (widget.where == 'live') {
-        final gift = GiftItem.fromJson(asMap(asMap(res.map['send'])['gift']));
-        await _celebrateGift(context, gift);
-      }
+      final sentGift = GiftItem.fromJson(asMap(asMap(res.map['send'])['gift']));
+      final price = Money.maybe(asMap(res.map['send'])['amount'])?.formatted ?? gift.price?.formatted;
+      await _celebrateGift(
+        context,
+        sentGift,
+        toName: widget.to.displayName,
+        price: price,
+        thanks: asStrOrNull(res.map['thanks']),
+      );
       if (!mounted) return;
       toast(context, asStr(res.map['message'], tr('Listo.')));
       Navigator.pop(context, res.map);

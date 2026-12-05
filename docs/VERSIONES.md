@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.7 (compilación de Android 147)
+- Regalos visibles en comentarios de posts/reels (imagen, nombre, costo) y agradecimiento automático.
+- Banner animado al enviar/recibir regalos; mensajes de chat con precio + burbuja de gracias.
+- Ads en Stories cada 8 historias (bandeja + visor).
+- Reels: ventana de controladores más corta (±1) y prefetch ajustado.
+
 ## Alpha 4.2.6 (compilación de Android 146)
 
 ### App

@@ -16,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/gift_banner.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/mention_field.dart';
 import '../../widgets/paged_view.dart';
@@ -526,6 +527,9 @@ class _CommentTileState extends State<CommentTile> {
                           style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent),
                         ),
                       ),
+                    ],
+                    if (comment.gift != null) ...[
+                      GiftMediaCard(gift: comment.gift!, price: comment.gift!.price),
                     ],
                     if (comment.gif != null) ...[
                       const SizedBox(height: 6),

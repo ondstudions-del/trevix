@@ -186,13 +186,14 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   int? get adAt => (!_listMode && _reelAd != null) ? _adAtIndex!.clamp(0, _items.length) : null;
 
   void _prefetchVideos(int center) {
-    for (var d = -2; d <= 3; d++) {
+    // Ventana corta: menos controladores vivos y prefetch del siguiente reel.
+    for (var d = -1; d <= 2; d++) {
       final j = center + d;
       if (j < 0 || j >= _items.length) continue;
       final media = _items[j].media.where((m) => m.isVideo).firstOrNull;
       if (media == null) continue;
       ReelVideoCache.prefetchPoster(media.posterUrl);
-      if (d >= -1 && d <= 3) ReelVideoCache.prefetchVideo(media.url);
+      if (d >= 0 && d <= 2) ReelVideoCache.prefetchVideo(media.url);
       if (d >= 1) songPlayer.prefetch(_items[j].song);
     }
   }
@@ -343,7 +344,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
               post: post,
               sponsorAd: sponsorAd,
               active: i == _index && _foreground,
-              near: (i - _index).abs() <= 3,
+              near: (i - _index).abs() <= 1,
               muted: _muted,
               onToggleMute: _toggleMute,
               onAway: _away,

@@ -38,9 +38,14 @@ final class StoryController extends ApiController
             $out['has_unseen'] = !$out['own'] && in_array(false, array_column($out['items'], 'seen'), true);
             return $out;
         }, $groups);
-        $sponsored = AdService::sponsoredMeta($uid, 'stories', count($tray) + 1, 3);
+        // Primer anuncio en la 3.ª burbuja; se repite cada 8 historias al pasar la bandeja / el visor.
+        $sponsored = AdService::sponsoredMeta($uid, 'stories', max(1, count($tray)), 3, 8);
         Reply::ok($tray, [
-            'sponsored' => $sponsored !== null ? ['position' => $sponsored['position'], 'ad' => Present::ad($sponsored['ad'])] : null,
+            'sponsored' => $sponsored !== null ? [
+                'position' => $sponsored['position'],
+                'interval' => $sponsored['interval'] ?? 8,
+                'ad'       => Present::ad($sponsored['ad']),
+            ] : null,
         ]);
     }
 

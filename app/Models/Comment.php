@@ -13,11 +13,13 @@ use Trevix\Services\Giphy;
 final class Comment extends Model
 {
     private const SELECT = 'SELECT c.id, c.post_id, c.user_id, c.parent_id, c.body, c.replies_count, c.is_edited, c.created_at,
-            c.gif_id, c.gif_kind, c.gif_url, c.gif_width, c.gif_height, c.gif_title,
+            c.gif_id, c.gif_kind, c.gif_url, c.gif_width, c.gif_height, c.gif_title, c.gift_send_id,
             c.media_path, c.media_width, c.media_height, c.likes_count, c.dislikes_count,
+            gs.gift_name, gs.gift_kind, gs.media AS gift_media, gs.width AS gift_width, gs.height AS gift_height, gs.price_cents AS gift_price_cents,
             (SELECT cr.value FROM comment_reactions cr WHERE cr.comment_id = c.id AND cr.user_id = ?) AS viewer_value,
             u.username, u.display_name, u.avatar_path, u.is_verified
-        FROM comments c JOIN users u ON u.id = c.user_id';
+        FROM comments c JOIN users u ON u.id = c.user_id
+        LEFT JOIN gift_sends gs ON gs.id = c.gift_send_id';
 
     public const REACTIONS = ['like' => 1, 'dislike' => -1];
 
@@ -72,16 +74,17 @@ final class Comment extends Model
 
     /** @param array|null $gif campos gif_* de Giphy::resolve */
     /** @param array|null $media path, width, height */
-    public static function create(int $postId, int $userId, ?int $parentId, string $body, ?array $gif = null, ?array $media = null): int
+    public static function create(int $postId, int $userId, ?int $parentId, string $body, ?array $gif = null, ?array $media = null, ?int $giftSendId = null): int
     {
-        return (int) Database::transaction(static function () use ($postId, $userId, $parentId, $body, $gif, $media): int {
+        return (int) Database::transaction(static function () use ($postId, $userId, $parentId, $body, $gif, $media, $giftSendId): int {
             self::execute(
-                'INSERT INTO comments (post_id, user_id, parent_id, body, gif_id, gif_kind, gif_url, gif_width, gif_height, gif_title, media_path, media_width, media_height)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO comments (post_id, user_id, parent_id, body, gif_id, gif_kind, gif_url, gif_width, gif_height, gif_title, gift_send_id, media_path, media_width, media_height)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $postId, $userId, $parentId, $body,
                     $gif['gif_id'] ?? null, $gif['gif_kind'] ?? null, $gif['gif_url'] ?? null,
                     $gif['gif_width'] ?? null, $gif['gif_height'] ?? null, $gif['gif_title'] ?? null,
+                    $giftSendId,
                     $media['path'] ?? null, $media['width'] ?? null, $media['height'] ?? null,
                 ]
             );
@@ -198,6 +201,18 @@ final class Comment extends Model
 
     private static function shape(array $r): array
     {
+        $gift = null;
+        if (!empty($r['gift_send_id']) && !empty($r['gift_media'])) {
+            $gift = [
+                'send_id'   => (int) $r['gift_send_id'],
+                'name'      => (string) $r['gift_name'],
+                'kind'      => ($r['gift_kind'] ?? '') === 'gif' ? 'gif' : 'sticker',
+                'media'     => (string) $r['gift_media'],
+                'width'     => (int) ($r['gift_width'] ?? 0),
+                'height'    => (int) ($r['gift_height'] ?? 0),
+                'price_cents' => (int) ($r['gift_price_cents'] ?? 0),
+            ];
+        }
         return [
             'id'            => (int) $r['id'],
             'post_id'       => (int) $r['post_id'],
@@ -205,6 +220,7 @@ final class Comment extends Model
             'parent_id'     => $r['parent_id'] !== null ? (int) $r['parent_id'] : null,
             'body'          => $r['body'],
             'gif'           => Giphy::fromRow($r),
+            'gift'          => $gift,
             'media'         => isset($r['media_path']) && $r['media_path'] !== null && $r['media_path'] !== ''
                 ? ['path' => (string) $r['media_path'], 'width' => (int) ($r['media_width'] ?? 0), 'height' => (int) ($r['media_height'] ?? 0)]
                 : null,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -25,13 +26,24 @@ import '../../widgets/story_layers.dart';
 import '../../widgets/user_tile.dart';
 import '../notes/note_sheets.dart';
 import '../wallet/gifts_screen.dart';
+import '../../widgets/ond_ad_chrome.dart';
 
 /// Visor de historias: deslizar entre personas, tocar para avanzar o retroceder, mantener para pausar.
 class StoryViewer extends StatefulWidget {
-  const StoryViewer({super.key, required this.groups, this.initialGroup = 0});
+  const StoryViewer({
+    super.key,
+    required this.groups,
+    this.initialGroup = 0,
+    this.storyAd,
+    this.storyAdInterval = 8,
+  });
 
   final List<StoryGroup> groups;
   final int initialGroup;
+
+  /// Anuncio OND-ADS que se muestra al pasar de grupo (cada [storyAdInterval] historias).
+  final Json? storyAd;
+  final int storyAdInterval;
 
   @override
   State<StoryViewer> createState() => _StoryViewerState();
@@ -42,6 +54,8 @@ class _StoryViewerState extends State<StoryViewer> {
   late int _current = widget.initialGroup;
   double _drag = 0;
   bool _closing = false;
+  bool _showingAd = false;
+  int _groupsSinceAd = 0;
 
   @override
   void dispose() {
@@ -61,10 +75,35 @@ class _StoryViewerState extends State<StoryViewer> {
     Navigator.of(context).pop();
   }
 
+  Future<void> _maybeShowAdThen(VoidCallback advance) async {
+    final ad = widget.storyAd;
+    final every = widget.storyAdInterval.clamp(2, 30);
+    if (ad == null || _showingAd) {
+      advance();
+      return;
+    }
+    _groupsSinceAd++;
+    if (_groupsSinceAd < every) {
+      advance();
+      return;
+    }
+    _groupsSinceAd = 0;
+    _showingAd = true;
+    try {
+      await openOndAdStorySheet(context, ad);
+    } finally {
+      _showingAd = false;
+      if (mounted && !_closing) advance();
+    }
+  }
+
   void _nextGroup() {
-    if (_closing) return;
+    if (_closing || _showingAd) return;
     if (_current < widget.groups.length - 1) {
-      _page.nextPage(duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+      unawaited(_maybeShowAdThen(() {
+        if (!mounted || _closing) return;
+        _page.nextPage(duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+      }));
     } else {
       _close();
     }

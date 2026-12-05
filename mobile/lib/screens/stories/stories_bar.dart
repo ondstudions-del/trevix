@@ -19,6 +19,13 @@ import 'story_viewer.dart';
 import '../ads/ads_screen.dart';
 import '../../widgets/ond_ad_meta.dart';
 
+/// true si en la posición [slot] (1-based entre historias ajenas) toca un anuncio OND-ADS.
+bool _storyAdSlot(int slot, int total, int firstAt, int every) {
+  if (total < 1 || every < 2) return slot == firstAt.clamp(1, total + 1);
+  if (slot == firstAt.clamp(1, total + 1)) return true;
+  return slot > firstAt && (slot - firstAt) % every == 0;
+}
+
 class StoriesController extends ChangeNotifier {
   List<StoryGroup> groups = [];
 
@@ -31,14 +38,17 @@ class StoriesController extends ChangeNotifier {
   bool _loading = false;
   Json? storyAd;
   int storyAdPosition = 3;
+  int storyAdInterval = 8;
 
   Future<void> load() async {
     if (_loading) return;
     _loading = true;
     final results = await Future.wait([
       api.get('stories').then<List<StoryGroup>?>((res) {
-            storyAd = OndAdBinding.slotFromMeta(res.meta)?.ad;
-            storyAdPosition = OndAdBinding.slotFromMeta(res.meta)?.position ?? 3;
+            final slot = OndAdBinding.slotFromMeta(res.meta);
+            storyAd = slot?.ad;
+            storyAdPosition = slot?.position ?? 3;
+            storyAdInterval = slot?.interval ?? 8;
             return res.list.map(StoryGroup.fromJson).where((g) => g.items.isNotEmpty).toList();
           }, onError: (_) => null),
       api.get('notes').then<List<Note>?>((res) => res.list.map(Note.fromJson).toList(), onError: (_) => null),
@@ -66,7 +76,15 @@ class StoriesBar extends StatelessWidget {
   final StoriesController controller;
 
   Future<void> _open(BuildContext context, List<StoryGroup> ordered, StoryGroup group) async {
-    await pushFade(context, StoryViewer(groups: ordered, initialGroup: ordered.indexOf(group).clamp(0, ordered.length - 1)));
+    await pushFade(
+      context,
+      StoryViewer(
+        groups: ordered,
+        initialGroup: ordered.indexOf(group).clamp(0, ordered.length - 1),
+        storyAd: controller.storyAd,
+        storyAdInterval: controller.storyAdInterval,
+      ),
+    );
     controller.changed();
   }
 
@@ -192,7 +210,7 @@ class StoriesBar extends StatelessWidget {
                 },
               ),
               for (var si = 0; si < others.length; si++) ...[
-                if (controller.storyAd != null && si + 1 == controller.storyAdPosition.clamp(1, others.length + 1))
+                if (controller.storyAd != null && _storyAdSlot(si + 1, others.length, controller.storyAdPosition, controller.storyAdInterval))
                   SponsoredStoryBubble(ad: controller.storyAd!),
                 Builder(builder: (context) {
                   final g = others[si];
@@ -215,7 +233,7 @@ class StoriesBar extends StatelessWidget {
                   );
                 }),
               ],
-              if (controller.storyAd != null && controller.storyAdPosition > others.length)
+              if (controller.storyAd != null && controller.storyAdPosition > others.length && others.isEmpty)
                 SponsoredStoryBubble(ad: controller.storyAd!),
               for (final s in liveOnly)
                 if (s.hostUser != null)

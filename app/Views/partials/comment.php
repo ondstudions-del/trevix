@@ -33,8 +33,23 @@ $gifs = Giphy::enabled();
                 <span class="post__dot" aria-hidden="true">·</span>
                 <?= time_tag($comment['created_at']) ?>
             </div>
-            <?php if ($comment['body'] !== ''): ?>
+            <?php if ($comment['body'] !== '' && empty($comment['gift'])): ?>
                 <p class="comment__body"><?= format_post_body($comment['body']) ?></p>
+            <?php endif; ?>
+            <?php if (!empty($comment['gift'])): ?>
+                <?php
+                $gift = $comment['gift'];
+                $giftSrc = \Trevix\Services\GiftService::mediaUrl((string) $gift['media']);
+                $giftPrice = \Trevix\Services\WalletService::money((int) ($gift['price_cents'] ?? 0));
+                ?>
+                <div class="comment__gift">
+                    <span class="comment__gift-label"><?= icon('gift') ?> <?= e(t('Regalo')) ?> · <?= e(($gift['kind'] ?? '') === 'gif' ? t('GIF') : t('Sticker')) ?></span>
+                    <img src="<?= e($giftSrc) ?>" alt="<?= e((string) $gift['name']) ?>" loading="lazy" decoding="async"<?= !empty($gift['width']) && !empty($gift['height']) ? ' width="' . (int) $gift['width'] . '" height="' . (int) $gift['height'] . '"' : '' ?>>
+                    <strong><?= e((string) $gift['name']) ?></strong>
+                    <?php if ((int) ($gift['price_cents'] ?? 0) > 0): ?>
+                        <span class="comment__gift-price"><?= e($giftPrice) ?></span>
+                    <?php endif; ?>
+                </div>
             <?php endif; ?>
             <?php if (!empty($comment['gif'])): ?>
                 <?php View::partial('gif', ['gif' => $comment['gif']]); ?>

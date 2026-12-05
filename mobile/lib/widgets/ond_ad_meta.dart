@@ -48,12 +48,19 @@ class OndAdBinding {
     final sponsored = asMapOrNull(meta['sponsored']);
     final ad = asMapOrNull(sponsored?['ad']);
     if (ad == null) return null;
-    return SponsoredSlot(asInt(sponsored!['position'], 3), ad);
+    return SponsoredSlot(
+      asInt(sponsored!['position'], 3),
+      ad,
+      interval: asInt(sponsored['interval'], 8).clamp(2, 30),
+    );
   }
 }
 
 class SponsoredSlot {
-  const SponsoredSlot(this.position, this.ad);
+  const SponsoredSlot(this.position, this.ad, {this.interval = 8});
   final int position;
   final Json ad;
+
+  /// Cada cuántas historias (grupos) se vuelve a mostrar el anuncio en bandeja/visor.
+  final int interval;
 }

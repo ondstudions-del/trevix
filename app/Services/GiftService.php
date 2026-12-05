@@ -5,6 +5,7 @@ namespace Trevix\Services;
 
 use DomainException;
 use RuntimeException;
+use Trevix\Api\Present;
 use Trevix\Core\ActionError;
 use Trevix\Core\Auth;
 use Trevix\Core\Config;
@@ -12,6 +13,7 @@ use Trevix\Core\Database;
 use Trevix\Models\AppSetting;
 use Trevix\Models\AuditLog;
 use Trevix\Models\Block;
+use Trevix\Models\Comment;
 use Trevix\Models\Conversation;
 use Trevix\Models\Gift;
 use Trevix\Models\LiveSession;
@@ -84,10 +86,12 @@ final class GiftService
     }
 
     /** Resumen para la pantalla de regalos: saldo, comisión, catálogo e inventario. */
-    public static function summary(int $userId): array
+    public static function summary(int $userId, ?array $user = null): array
     {
+        $user ??= User::findActiveById($userId);
         return [
-            'balance'    => WalletService::amount(Wallet::balance($userId)),
+            'infinite'   => WalletService::infiniteWallet($user),
+            'balance'    => WalletService::amount(WalletService::balanceCents($user, $userId)),
             'commission' => self::commissionPct(),
             'max_quantity' => self::maxQuantity(),
             'categories' => self::catalog(),
@@ -110,8 +114,7 @@ final class GiftService
         Guard::rateLimit('gift_buy', (string) $uid, 'Hiciste muchas compras seguidas. Inténtalo en {min} min.');
         RateLimit::hit('gift_buy', (string) $uid);
 
-        $staffPurchase = WalletService::infiniteWallet($user);
-        $result = Database::transaction(static function () use ($uid, $giftId, $quantity, $staffPurchase): array {
+        $result = Database::transaction(static function () use ($uid, $user, $giftId, $quantity): array {
             $gift = Gift::find($giftId);
             if ($gift === null || !(bool) $gift['is_active']) {
                 throw new ActionError('Este regalo ya no está a la venta.', 404);
@@ -120,22 +123,18 @@ final class GiftService
             $total = $price * $quantity;
             Wallet::lock($uid);
             $note = $quantity > 1 ? $gift['name'] . ' ×' . $quantity : (string) $gift['name'];
-            if ($staffPurchase) {
-                $balance = Wallet::balance($uid);
-            } else {
-                $balance = Wallet::apply($uid, -$total, 'gift_purchase', [], mb_substr($note, 0, 255));
-                if ($balance === null) {
-                    throw new ActionError(t('Tu saldo no alcanza: cuesta {price}. Recarga tu monedero.', ['price' => WalletService::money($total)]), 402);
-                }
+            $charged = WalletService::charge($user, $uid, $total, 'gift_purchase', [], mb_substr($note, 0, 255));
+            if ($charged['balance'] === null) {
+                throw new ActionError(t('Tu saldo no alcanza: cuesta {price}. Recarga tu monedero.', ['price' => WalletService::money($total)]), 402);
             }
             Gift::addToInventory($uid, $giftId, $price, $quantity);
-            return ['gift' => $gift, 'balance' => $balance];
+            return ['gift' => $gift, 'balance' => $charged['balance'], 'demo' => $charged['demo']];
         });
         return [
             'message'   => $quantity > 1
                 ? t('Guardaste {n} × {gift} en Mis regalos.', ['n' => $quantity, 'gift' => $result['gift']['name']])
                 : t('Guardaste {gift} en Mis regalos.', ['gift' => $result['gift']['name']]),
-            'balance'   => WalletService::amount($result['balance']),
+            'balance'   => WalletService::amount(WalletService::balanceCents($user, $uid)),
             'inventory' => self::inventory($uid),
         ];
     }
@@ -170,8 +169,7 @@ final class GiftService
         RateLimit::hit('gift_send', (string) $uid);
         $pct = self::commissionPct();
 
-        $staffPurchase = Auth::hasRole('moderator', $user);
-        $result = Database::transaction(static function () use ($uid, $rid, $giftId, $fromInventory, $context, $postId, $storyId, $liveSessionId, $pct, $conversationId, $staffPurchase): array {
+        $result = Database::transaction(static function () use ($uid, $user, $rid, $giftId, $fromInventory, $context, $postId, $storyId, $liveSessionId, $pct, $conversationId): array {
             $gift = Gift::find($giftId);
             if ($gift === null) {
                 throw new ActionError('Este regalo ya no está disponible.', 404);
@@ -189,53 +187,90 @@ final class GiftService
                 }
                 $price = (int) $gift['price_cents'];
             }
-            // Staff: el regalo se registra, pero no se cobra ni se acredita al destinatario.
-            $commission = ($staffPurchase && !$fromInventory) ? 0 : intdiv($price * $pct + 50, 100);
-            $recordedPrice = ($staffPurchase && !$fromInventory) ? 0 : $price;
+            $demo = WalletService::infiniteWallet($user) && !$fromInventory;
+            // Demostración (admin): el regalo se registra, pero no se cobra ni se acredita al destinatario.
+            $commission = $demo ? 0 : intdiv($price * $pct + 50, 100);
+            $recordedPrice = $demo ? 0 : $price;
             $sendId = Gift::createSend([
                 'sender_id' => $uid, 'recipient_id' => $rid, 'gift' => $gift, 'price_cents' => $recordedPrice, 'commission_cents' => $commission,
                 'context' => $context, 'post_id' => $postId, 'story_id' => $storyId, 'live_session_id' => $liveSessionId, 'from_inventory' => $fromInventory,
             ]);
             if ($fromInventory) {
                 $balance = Wallet::balance($uid);
-            } elseif ($staffPurchase) {
-                $balance = Wallet::balance($uid);
+                $demo = false;
             } else {
-                $balance = Wallet::apply($uid, -$price, 'gift_purchase', ['counterpart_id' => $rid], mb_substr((string) $gift['name'], 0, 255));
-                if ($balance === null) {
+                $charged = WalletService::charge($user, $uid, $price, 'gift_purchase', ['counterpart_id' => $rid], mb_substr((string) $gift['name'], 0, 255));
+                if ($charged['balance'] === null) {
                     throw new ActionError(t('Tu saldo no alcanza: el regalo cuesta {price}. Recarga tu monedero.', ['price' => WalletService::money($price)]), 402);
                 }
-                if ($price - $commission > 0) {
-                    Wallet::apply($rid, $price - $commission, 'gift_received', ['counterpart_id' => $uid], mb_substr((string) $gift['name'], 0, 255));
-                }
+                $balance = $charged['balance'];
+                $demo = $charged['demo'];
+                WalletService::creditCounterpart(
+                    $rid,
+                    $price - $commission,
+                    'gift_received',
+                    ['counterpart_id' => $uid],
+                    mb_substr((string) $gift['name'], 0, 255),
+                    $demo
+                );
             }
             $sent = null;
+            $thanksMessage = null;
             if ($context === 'message') {
                 $sent = Conversation::send($uid, $rid, $conversationId, '🎁 ' . $gift['name'], null, null, null, null, [
                     'context'      => 'gift',
                     'gift_send_id' => $sendId,
                 ]);
                 Gift::setSendMessage($sendId, $sent[1]);
+                // Agradecimiento automático del destinatario (banner + burbuja en el chat).
+                $thanks = Conversation::send($rid, $uid, $sent[0], '💜 ' . t('¡Gracias por el regalo!'), null, null, null, null, [
+                    'context'      => 'gift_thanks',
+                    'gift_send_id' => $sendId,
+                ]);
+                $thanksMessage = $thanks[1];
             }
             return [
                 'send_id'         => $sendId,
                 'balance'         => $balance,
                 'conversation_id' => $sent[0] ?? null,
-                'staff'           => $staffPurchase && !$fromInventory,
+                'thanks_message'  => $thanksMessage,
+                'demo'            => $demo ?? false,
+                'gift_name'       => (string) $gift['name'],
+                'post_id'         => $postId,
             ];
         });
-        // Staff no notifica al destinatario (ni paga); inventario propio sí puede notificar.
-        if ($context !== 'message' && empty($result['staff'])) {
+        // Comentario del regalo + agradecimiento en la publicación (fuera de la tx del monedero).
+        if ($context === 'post' && !empty($result['post_id'])) {
+            try {
+                $giftCommentId = Comment::create(
+                    (int) $result['post_id'],
+                    $uid,
+                    null,
+                    '🎁 ' . (string) $result['gift_name'],
+                    null,
+                    null,
+                    (int) $result['send_id']
+                );
+                Comment::create((int) $result['post_id'], $rid, $giftCommentId, '💜 ' . t('¡Gracias por el regalo!'));
+            } catch (\Throwable $e) {
+                error_log('[gifts] comment: ' . $e->getMessage());
+            }
+        }
+        // Demostración (admin): no notifica ingresos al destinatario; inventario propio sí puede notificar.
+        if ($context !== 'message' && empty($result['demo'])) {
             Notification::notifyGift($rid, $uid, $result['send_id']);
         }
         $send = Gift::send($result['send_id']);
+        $presented = self::presentSend($send + [
+            'user_id' => $rid, 'username' => $recipient['username'], 'display_name' => $recipient['display_name'],
+            'avatar_path' => $recipient['avatar_path'], 'is_verified' => $recipient['is_verified'], 'user_status' => 'active',
+        ], 'sent');
+        $presented['sender'] = Present::user($user);
         return [
             'message'         => t('Enviaste {gift} a {name}.', ['gift' => $send['gift_name'], 'name' => $recipient['display_name']]),
-            'send'            => self::presentSend($send + [
-                'user_id' => $rid, 'username' => $recipient['username'], 'display_name' => $recipient['display_name'],
-                'avatar_path' => $recipient['avatar_path'], 'is_verified' => $recipient['is_verified'], 'user_status' => 'active',
-            ], 'sent'),
-            'balance'         => WalletService::amount((int) $result['balance']),
+            'thanks'          => t('¡{name} agradece tu regalo!', ['name' => $recipient['display_name']]),
+            'send'            => $presented,
+            'balance'         => WalletService::amount(WalletService::balanceCents($user, $uid)),
             'conversation_id' => $result['conversation_id'],
         ];
     }
@@ -331,6 +366,7 @@ final class GiftService
             'media_url' => self::mediaUrl((string) $s['media']),
             'width'     => (int) $s['width'],
             'height'    => (int) $s['height'],
+            'price'     => WalletService::amount((int) ($s['price_cents'] ?? 0)),
         ];
     }
 

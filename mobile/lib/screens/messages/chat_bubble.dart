@@ -166,8 +166,28 @@ class ChatBubble extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(child: Text(tr('Archivo eliminado para liberar espacio'), style: Tx.body(14, color: soft).copyWith(fontStyle: FontStyle.italic))),
       ]));
+    } else if (m.context == 'gift_thanks') {
+      content.add(Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(colors: [Tx.alpha(Tx.purple, .22), Tx.alpha(Tx.blue, .12)]),
+          border: Border.all(color: Tx.alpha(Tx.purple500, .3)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(CupertinoIcons.heart_fill, size: 16, color: Tx.like),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              (m.body != null && m.body!.trim().isNotEmpty) ? m.body! : tr('¡Gracias por el regalo!'),
+              style: Tx.body(14.5, weight: FontWeight.w700, color: fg),
+            ),
+          ),
+        ]),
+      ));
     } else if (m.gift != null) {
       final gift = m.gift!;
+      final price = m.giftPrice?.formatted;
       content.add(Column(crossAxisAlignment: CrossAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
         Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(CupertinoIcons.gift_fill, size: 14, color: soft),
@@ -178,6 +198,11 @@ class ChatBubble extends StatelessWidget {
         GifView(gif: gift, maxWidth: 150, maxHeight: 150),
         const SizedBox(height: 6),
         Text(gift.title, textAlign: TextAlign.center, style: Tx.body(15, weight: FontWeight.w700, color: fg)),
+        if (price != null && price.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(price, style: Tx.body(12.5, weight: FontWeight.w700, color: soft)),
+        ],
+        Text(gift.isSticker ? tr('Sticker') : tr('GIF'), style: Tx.body(11, color: soft)),
       ]));
     } else {
       final story = m.story;

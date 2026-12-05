@@ -8,7 +8,6 @@ use RuntimeException;
 use Throwable;
 use Trevix\Core\ActionError;
 use Trevix\Core\Database;
-use Trevix\Core\Database;
 use Trevix\Models\Ad;
 use Trevix\Models\AppSetting;
 use Trevix\Models\AuditLog;
@@ -45,8 +44,9 @@ final class AdService
     }
 
     /** Pantalla de OND-ADS: precio, saldo, lo que se puede promocionar y las campañas propias. */
-    public static function summary(int $userId): array
+    public static function summary(int $userId, ?array $user = null): array
     {
+        $user ??= User::findActiveById($userId);
         $s = self::settings();
         return [
             'enabled'     => $s['enabled'],
@@ -54,7 +54,8 @@ final class AdService
             'reach_min'   => $s['reach_min'],
             'reach_max'   => $s['reach_max'],
             'max_days'    => $s['max_days'],
-            'balance'     => WalletService::amount(Wallet::balance($userId)),
+            'infinite'    => WalletService::infiniteWallet($user),
+            'balance'     => WalletService::amount(WalletService::balanceCents($user, $userId)),
             'ctas'            => array_map(static fn (string $id, string $label): array => ['id' => $id, 'label' => t($label)], array_keys(Ad::CTAS), Ad::CTAS),
             'creative_types'  => array_map(static fn (string $id, string $label): array => ['id' => $id, 'label' => t($label)], array_keys(Ad::CREATIVE_TYPES), Ad::CREATIVE_TYPES),
             'placements'      => array_map(static fn (string $id): array => ['id' => $id, 'label' => t(match ($id) {
@@ -172,24 +173,28 @@ final class AdService
             'reach_max'   => $s['reach_max'],
         ];
         try {
-            $result = Database::transaction(static function () use ($uid, $data, $total): array {
+            $result = Database::transaction(static function () use ($uid, $user, $data, $total): array {
                 Wallet::lock($uid);
                 $id = Ad::create($data);
-                $balance = Wallet::apply($uid, -$total, 'ad_payment', [], 'OND-ADS #' . $id);
-                if ($balance === null) {
+                $charged = WalletService::charge($user, $uid, $total, 'ad_payment', [], 'OND-ADS #' . $id);
+                if ($charged['balance'] === null) {
                     throw new ActionError(t('Tu saldo no alcanza: la campaña cuesta {price}. Recarga tu monedero.', ['price' => WalletService::money($total)]), 402);
                 }
-                return ['id' => $id, 'balance' => $balance];
+                return ['id' => $id, 'balance' => $charged['balance'], 'demo' => $charged['demo']];
             });
         } catch (Throwable $e) {
             MediaUpload::delete($imagePath);
             MediaUpload::delete($videoPath);
             throw $e;
         }
+        $demo = !empty($result['demo']);
         return [
-            'message'  => t('Pagaste {price}. El equipo revisará tu anuncio y empezará a mostrarse cuando lo apruebe.', ['price' => WalletService::money($total)]),
+            'message'  => $demo
+                ? t('Modo demostración: no se descontó saldo. El equipo revisará tu anuncio y empezará a mostrarse cuando lo apruebe.')
+                : t('Pagaste {price}. El equipo revisará tu anuncio y empezará a mostrarse cuando lo apruebe.', ['price' => WalletService::money($total)]),
             'campaign' => self::presentOwn((array) Ad::find($result['id'])),
-            'balance'  => WalletService::amount($result['balance']),
+            'balance'  => WalletService::amount(WalletService::balanceCents($user, $uid)),
+            'demo'     => $demo,
         ];
     }
 
@@ -233,6 +238,7 @@ final class AdService
         $body = trim(Guard::cleanText((string) ($input['body'] ?? '')));
         $link = trim((string) ($input['link_url'] ?? ''));
         $cta = (string) ($input['cta'] ?? 'learn_more');
+        $ctaTarget = mb_strtolower(trim((string) ($input['cta_target'] ?? '')));
         $errors = [];
         if ($title === '' || mb_strlen($title) > 80) {
             $errors['title'] = t('Escribe un título de hasta {n} caracteres.', ['n' => 80]);
@@ -240,17 +246,44 @@ final class AdService
         if (mb_strlen($body) > 300) {
             $errors['body'] = t('El texto puede tener hasta {n} caracteres.', ['n' => 300]);
         }
-        $parts = parse_url($link);
-        if ($link === '' || strlen($link) > 500 || !filter_var($link, FILTER_VALIDATE_URL)
-            || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || empty($parts['host']) || isset($parts['user'])) {
-            $errors['link_url'] = 'Escribe un enlace válido que empiece por https://';
-        }
         if (!isset(Ad::CTAS[$cta])) {
             $errors['cta'] = 'Elige el texto del botón.';
         }
         $productLabel = trim(Guard::cleanText((string) ($input['product_label'] ?? '')));
         if (mb_strlen($productLabel) > 60) {
             $errors['product_label'] = t('La etiqueta de precio puede tener hasta {n} caracteres.', ['n' => 60]);
+        }
+        if ($cta === 'subscribe') {
+            $ctaTarget = ltrim($ctaTarget, '@');
+            if ($ctaTarget === '' || !preg_match('/^[A-Za-z0-9_.]{1,30}$/', $ctaTarget)) {
+                $errors['cta_target'] = t('Escribe el usuario de la cuenta a la que quieres que se suscriban.');
+            } elseif (User::findByUsername($ctaTarget) === null) {
+                $errors['cta_target'] = t('No encontramos esa cuenta.');
+            } else {
+                $link = 'https://trevix.ond-s.com/u/' . rawurlencode($ctaTarget);
+            }
+        } elseif ($cta === 'contact') {
+            if ($link === '') {
+                $errors['link_url'] = t('Escribe un enlace de contacto (https://, mailto: o tel:).');
+            } else {
+                $scheme = strtolower((string) parse_url($link, PHP_URL_SCHEME));
+                if (!in_array($scheme, ['http', 'https', 'mailto', 'tel'], true)) {
+                    $errors['link_url'] = t('Usa https://, mailto: o tel: para contactar.');
+                } elseif (in_array($scheme, ['http', 'https'], true) && !self::validHttpUrl($link)) {
+                    $errors['link_url'] = t('Escribe un enlace válido que empiece por https://');
+                }
+            }
+        } elseif ($cta === 'shop') {
+            if ($productLabel === '') {
+                $errors['product_label'] = t('Indica precio o detalle del producto.');
+            }
+            if (!self::validHttpUrl($link)) {
+                $errors['link_url'] = t('Escribe la URL de compra (https://…).');
+            }
+        } else {
+            if (!self::validHttpUrl($link)) {
+                $errors['link_url'] = t('Escribe un enlace válido que empiece por https://');
+            }
         }
         if ($errors !== []) {
             throw ActionError::fields($errors);
@@ -260,8 +293,22 @@ final class AdService
             'body'          => $body !== '' ? $body : null,
             'link_url'      => $link,
             'cta'           => $cta,
+            'cta_target'    => $cta === 'subscribe' ? $ctaTarget : null,
             'product_label' => $productLabel !== '' ? $productLabel : null,
         ];
+    }
+
+    private static function validHttpUrl(string $link): bool
+    {
+        if ($link === '' || strlen($link) > 500) {
+            return false;
+        }
+        $parts = parse_url($link);
+        if (!filter_var($link, FILTER_VALIDATE_URL)) {
+            return false;
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        return in_array($scheme, ['http', 'https'], true) && !empty($parts['host']) && !isset($parts['user']);
     }
 
     private static function creativeType(string $kind, array $input): string
@@ -391,7 +438,7 @@ final class AdService
         }
         $refund = max(0, min($refund, $total - (int) $ad['refunded_cents']));
         Ad::close($id, $status, $refund, $staffId, $note);
-        if ($refund > 0) {
+        if ($refund > 0 && Wallet::hasMovement((int) $ad['user_id'], 'ad_payment', 'OND-ADS #' . $id)) {
             Wallet::lock((int) $ad['user_id']);
             Wallet::apply((int) $ad['user_id'], $refund, 'ad_refund', [], 'OND-ADS #' . $id);
         }
@@ -456,7 +503,7 @@ final class AdService
     }
 
     /** Meta para inyectar un anuncio nativo en listas paginadas. */
-    public static function sponsoredMeta(int $viewerId, string $placement, int $items, int $position = 3): ?array
+    public static function sponsoredMeta(int $viewerId, string $placement, int $items, int $position = 3, ?int $interval = null): ?array
     {
         if ($items < 1) {
             return null;
@@ -465,20 +512,22 @@ final class AdService
         if ($ad === null) {
             return null;
         }
-        return ['position' => min(max(1, $position), $items), 'ad' => $ad];
+        $out = ['position' => min(max(1, $position), $items), 'ad' => $ad];
+        if ($interval !== null && $interval > 0) {
+            $out['interval'] = max(2, $interval);
+        }
+        return $out;
     }
 
     private static function viewerAllows(int $viewerId, string $placement): bool
     {
-        if (!in_array($placement, Ad::PLACEMENTS, true)) {
-            return true;
+        if ($viewerId < 1 || !in_array($placement, Ad::PLACEMENTS, true)) {
+            return $viewerId > 0;
         }
         static $cache = [];
         if (!isset($cache[$viewerId])) {
             try {
-                $stmt = Database::connection()->prepare(
-                    'SELECT ads_personalized, ads_feed, ads_profile, ads_stories, ads_reels, ads_community FROM users WHERE id = ? LIMIT 1'
-                );
+                $stmt = Database::connection()->prepare('SELECT ads_personalized FROM users WHERE id = ? LIMIT 1');
                 $stmt->execute([$viewerId]);
                 $row = $stmt->fetch();
                 $cache[$viewerId] = is_array($row) ? $row : [];
@@ -490,17 +539,8 @@ final class AdService
         if ($row === [] || !array_key_exists('ads_personalized', $row)) {
             return true;
         }
-        if ((int) ($row['ads_personalized'] ?? 1) !== 1) {
-            return false;
-        }
-        return match ($placement) {
-            'feed'      => (int) ($row['ads_feed'] ?? 1) === 1,
-            'profile'   => (int) ($row['ads_profile'] ?? 1) === 1,
-            'stories'   => (int) ($row['ads_stories'] ?? 1) === 1,
-            'reels'     => (int) ($row['ads_reels'] ?? 1) === 1,
-            'community' => (int) ($row['ads_community'] ?? 1) === 1,
-            default     => true,
-        };
+        // Las zonas (feed, perfiles, historias…) están siempre activas; solo aplica opt-out global si existiera en BD.
+        return (int) ($row['ads_personalized'] ?? 1) === 1;
     }
 
     /** Contenido anunciado tal como lo vería $viewerId; null si ya no está disponible para esa persona. */
@@ -553,12 +593,25 @@ final class AdService
             Ad::recordClick($id, $viewerId);
         }
         $url = self::destination($item);
+        $cta = (string) ($ad['cta'] ?? '');
+        $target = ($ad['cta_target'] ?? null) !== null ? (string) $ad['cta_target'] : null;
+        if ($ad['kind'] === 'custom' && $cta === 'subscribe' && $target !== null && $target !== '') {
+            return [
+                'kind'     => 'profile',
+                'url'      => absolute_url('u.php?u=' . rawurlencode($target)),
+                'username' => $target,
+                'post_id'  => null,
+                'community_slug' => null,
+                'invite_code'    => null,
+            ];
+        }
         return [
             'kind'           => (string) $ad['kind'],
             'url'            => $ad['kind'] === 'custom' ? $url : absolute_url($url),
             'post_id'        => $ad['kind'] === 'post' ? (int) $ad['post_id'] : null,
             'community_slug' => $ad['kind'] === 'community' ? (string) ($item['community']['slug'] ?? '') : null,
             'invite_code'    => $ad['kind'] === 'group' ? (string) ($item['group']['invite_code'] ?? '') : null,
+            'username'       => null,
         ];
     }
 
@@ -596,6 +649,7 @@ final class AdService
             'product_label' => $a['product_label'] ?? null,
             'link_url'      => $a['link_url'],
             'cta'         => $a['cta'],
+            'cta_target'  => $a['cta_target'] ?? null,
             'cta_label'   => $a['cta'] !== null ? t(Ad::CTAS[$a['cta']] ?? 'Más información') : null,
             'days'        => $days,
             'days_left'   => $a['status'] === 'active' && $ends !== null ? max(0, (int) ceil(($ends - $now) / 86400)) : null,

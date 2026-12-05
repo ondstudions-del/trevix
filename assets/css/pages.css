@@ -3446,6 +3446,15 @@ html:has(> .immersive-body) {
 .story-bg--sunset { background: linear-gradient(160deg, #DB2777, #7C3AED 70%); }
 .story-bg--ocean { background: linear-gradient(160deg, #0EA5E9, #0F766E); }
 .story-bg--graphite { background: linear-gradient(160deg, #3F3F46, #09090B); }
+.story-bg--rose { background: linear-gradient(150deg, #F472B6, #DB2777 55%, #7C3AED); }
+.story-bg--peach { background: linear-gradient(150deg, #FDBA74, #F97316 60%, #EA580C); }
+.story-bg--mint { background: linear-gradient(150deg, #6EE7B7, #14B8A6 55%, #0D9488); }
+.story-bg--lime { background: linear-gradient(150deg, #FDE047, #84CC16 50%, #22C55E); }
+.story-bg--candy { background: linear-gradient(150deg, #22D3EE, #A855F7 50%, #EC4899); }
+.story-bg--aurora { background: linear-gradient(150deg, #34D399, #6366F1 45%, #C026D3); }
+.story-bg--ember { background: linear-gradient(150deg, #FB923C, #DC2626 55%, #7F1D1D); }
+.story-bg--lavender { background: linear-gradient(150deg, #E9D5FF, #A78BFA 45%, #7C3AED); }
+.story-bg--sky { background: linear-gradient(150deg, #BAE6FD, #38BDF8 50%, #2563EB); }
 
 .story-slide img,
 .story-slide video {
@@ -4311,6 +4320,14 @@ html:has(.story-viewer--create) {
     font-size: var(--fs-xs);
 }
 
+.app-open__actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    flex: none;
+}
+
 /* ---------- Compartir fuera de TREVIX ---------- */
 .share-dialog {
     width: min(460px, calc(100vw - 2rem));
@@ -4547,6 +4564,7 @@ a.post__location:hover {
     font-weight: 700;
     line-height: 1.35;
     text-align: center;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
 
 .post__body--bg a {
@@ -5521,6 +5539,48 @@ a.post__location:hover {
     font-size: var(--fs-xs);
     font-weight: 700;
     color: var(--purple-400);
+}
+
+.message__gift-price,
+.comment__gift-price {
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    color: var(--purple-400);
+}
+
+.message__gift-thanks {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 16px;
+    border: 1px solid rgba(124, 58, 237, 0.35);
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.2), rgba(37, 99, 235, 0.1));
+    font-weight: 700;
+    font-size: var(--fs-sm);
+}
+
+.comment__gift {
+    display: grid;
+    justify-items: start;
+    gap: 0.35rem;
+    margin-top: 0.45rem;
+    padding: 0.7rem 0.8rem;
+    border-radius: 16px;
+    border: 1px solid rgba(124, 58, 237, 0.28);
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.14), rgba(37, 99, 235, 0.08));
+}
+
+.comment__gift-label {
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    color: var(--purple-400);
+}
+
+.comment__gift img {
+    width: 112px;
+    height: 112px;
+    object-fit: contain;
 }
 
 /* ---------- Publicaciones nuevas en el inicio ---------- */
