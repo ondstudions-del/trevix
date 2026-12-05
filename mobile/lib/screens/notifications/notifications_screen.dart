@@ -108,6 +108,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       await api.delete('notifications/${n.id}');
       if (mounted) context.read<AppState>().refreshCounts();
     } catch (e) {
+      // Si ya no existe en el servidor, dejamos la lista local sin ella.
+      if (e is ApiException && (e.status == 404 || e.code == 'not_found')) {
+        if (mounted) context.read<AppState>().refreshCounts();
+        return;
+      }
       if (mounted) toastError(context, e);
       _list.refresh();
     }
@@ -126,12 +131,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _mute(NotificationItem n) async {
     final actorId = n.actor?.id;
     try {
-      final res = await api.post('notifications/${n.id}/mute');
-      final removed = asInt(res.map['removed']);
+      await api.post('notifications/${n.id}/mute');
       if (actorId != null) {
         _list.remove((x) => x.actor?.id == actorId);
-      } else if (removed > 0) {
-        _list.remove((x) => x.id == n.id);
       } else {
         _list.remove((x) => x.id == n.id);
       }
@@ -145,14 +147,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   void _moreMenu(NotificationItem n) {
-    final actions = <SheetAction>[
-      if (n.postId != null && n.postId! > 0)
-        SheetAction(tr('No me interesa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
-      if (n.actor != null)
-        SheetAction(tr('Desactivar notificaciones'), CupertinoIcons.bell_slash, () => _mute(n)),
-      SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => _delete(n), destructive: true),
-    ];
-    actionSheet(context, actions, title: tr('Más opciones'));
+    // Tras cerrar el swipe, abrir el sheet en el siguiente frame para que el gesto no lo cancele.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      actionSheet(context, [
+        if (n.postId != null && n.postId! > 0)
+          SheetAction(tr('No me interesa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
+        if (n.actor != null)
+          SheetAction(tr('Desactivar notificaciones'), CupertinoIcons.bell_slash, () => _mute(n)),
+        SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => _delete(n), destructive: true),
+      ], title: tr('Más opciones'));
+    });
   }
 
   Future<void> _open(NotificationItem n) async {
@@ -515,6 +520,7 @@ class _NotificationTile extends StatelessWidget {
     final bg = item.read ? Tx.bg : Color.alphaBlend(Tx.alpha(Tx.purple, .10), Tx.bg);
     return Material(
       color: bg,
+      // El swipe envuelve con otro Material; aquí el tinte de no leído.
       child: InkWell(
         onTap: onTap,
         child: Padding(

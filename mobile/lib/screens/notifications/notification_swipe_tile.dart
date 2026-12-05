@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 
-/// Deslizar a la **izquierda** revela «Más» y «Eliminar». El fondo opaco evita que se vean a medias.
+/// Deslizar a la **izquierda** revela «Más» y «Eliminar».
+///
+/// Importante: el panel deslizante usa [HitTestBehavior.deferToChild] para no
+/// comerse los toques de los botones revelados (con `opaque` nunca llegaban).
 class NotificationSwipeTile extends StatefulWidget {
   const NotificationSwipeTile({
     super.key,
@@ -22,34 +25,42 @@ class NotificationSwipeTile extends StatefulWidget {
 }
 
 class _NotificationSwipeTileState extends State<NotificationSwipeTile> {
-  static const _actionWidth = 76.0;
+  static const _actionWidth = 80.0;
   static double get _revealWidth => _actionWidth * 2;
 
   double _offset = 0;
+  bool get _open => _offset <= -_actionWidth * 0.55;
 
   void _snap(double target) {
     if (!mounted) return;
     setState(() => _offset = target);
   }
 
-  void _onDragEnd() {
-    if (_offset < -_actionWidth * 0.45) {
+  void _onDragEnd(DragEndDetails d) {
+    final vx = d.primaryVelocity ?? 0;
+    if (vx < -400 || _offset < -_actionWidth * 0.45) {
       _snap(-_revealWidth);
     } else {
       _snap(0);
     }
   }
 
+  void _run(VoidCallback action) {
+    // Primero la acción (sheet / delete); luego cerrar el swipe.
+    action();
+    if (mounted) _snap(0);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final open = _offset < -1;
     return ClipRect(
-      child: Stack(
-        children: [
-          if (open)
+      child: SizedBox(
+        width: double.infinity,
+        child: Stack(
+          children: [
             Positioned.fill(
-              child: ColoredBox(
-                color: Tx.bg,
+              child: IgnorePointer(
+                ignoring: !_open,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
@@ -58,38 +69,41 @@ class _NotificationSwipeTileState extends State<NotificationSwipeTile> {
                       color: Tx.surface3,
                       icon: CupertinoIcons.ellipsis,
                       label: tr('Más'),
-                      onTap: () {
-                        _snap(0);
-                        widget.onMore();
-                      },
+                      onTap: () => _run(widget.onMore),
                     ),
                     _SwipeAction(
                       width: _actionWidth,
                       color: Tx.danger,
                       icon: CupertinoIcons.trash_fill,
                       label: tr('Eliminar'),
-                      onTap: () {
-                        _snap(0);
-                        widget.onDelete();
-                      },
+                      onTap: () => _run(widget.onDelete),
                     ),
                   ],
                 ),
               ),
             ),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragUpdate: (d) {
-              setState(() => _offset = (_offset + d.delta.dx).clamp(-_revealWidth, 0.0));
-            },
-            onHorizontalDragEnd: (_) => _onDragEnd(),
-            onHorizontalDragCancel: () => _snap(0),
-            child: Transform.translate(
-              offset: Offset(_offset, 0),
-              child: SizedBox(width: double.infinity, child: widget.child),
+            GestureDetector(
+              // deferToChild: si el toque cae en la zona revelada (sin hijo),
+              // el hit-test sigue a los botones de detrás.
+              behavior: HitTestBehavior.deferToChild,
+              onHorizontalDragUpdate: (d) {
+                setState(() => _offset = (_offset + d.delta.dx).clamp(-_revealWidth, 0.0));
+              },
+              onHorizontalDragEnd: _onDragEnd,
+              onHorizontalDragCancel: () {
+                if (!_open) _snap(0);
+              },
+              child: Transform.translate(
+                offset: Offset(_offset, 0),
+                // Material transparente: zona tocable a todo el ancho sin tapar el tinte de no leído.
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: widget.child,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -118,13 +132,15 @@ class _SwipeAction extends StatelessWidget {
         color: color,
         child: InkWell(
           onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: Colors.white, size: 22),
-              const SizedBox(height: 4),
-              Text(label, style: Tx.body(11, weight: FontWeight.w600, color: Colors.white), textAlign: TextAlign.center),
-            ],
+          child: SizedBox.expand(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, color: Colors.white, size: 22),
+                const SizedBox(height: 4),
+                Text(label, style: Tx.body(11, weight: FontWeight.w700, color: Colors.white), textAlign: TextAlign.center),
+              ],
+            ),
           ),
         ),
       ),
