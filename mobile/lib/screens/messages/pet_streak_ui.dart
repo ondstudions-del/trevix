@@ -21,28 +21,44 @@ import '../../widgets/logo.dart';
 
 /// Chip de racha: 🔥×N en morado.
 class PetStreakChip extends StatelessWidget {
-  const PetStreakChip({super.key, required this.days, this.compact = false, this.onTap});
+  const PetStreakChip({
+    super.key,
+    required this.days,
+    this.compact = false,
+    this.lit = true,
+    this.onTap,
+  });
 
   final int days;
   final bool compact;
+
+  /// false = racha apagada tras medianoche (aún no escribieron hoy).
+  final bool lit;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    if (days < 1) return const SizedBox.shrink();
+    final n = days < 1 ? 1 : days;
+    final accent = lit ? Tx.purple500 : Tx.subtle;
     final child = Container(
       padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 2 : 3),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [Tx.alpha(Tx.purple, .28), Tx.alpha(Tx.purple500, .18)]),
+        gradient: lit
+            ? LinearGradient(colors: [Tx.alpha(Tx.purple, .28), Tx.alpha(Tx.purple500, .18)])
+            : null,
+        color: lit ? null : Tx.alpha(Tx.surface4, .9),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Tx.alpha(Tx.purple500, .45)),
+        border: Border.all(color: lit ? Tx.alpha(Tx.purple500, .45) : Tx.border),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text('🔥', style: TextStyle(fontSize: compact ? 11 : 12, height: 1)),
+        Opacity(
+          opacity: lit ? 1 : 0.45,
+          child: Text('🔥', style: TextStyle(fontSize: compact ? 11 : 12, height: 1)),
+        ),
         const SizedBox(width: 2),
         Text(
-          '×$days',
-          style: Tx.body(compact ? 11 : 12, weight: FontWeight.w800, color: Tx.purple500),
+          '×$n',
+          style: Tx.body(compact ? 11 : 12, weight: FontWeight.w800, color: accent),
         ),
       ]),
     );

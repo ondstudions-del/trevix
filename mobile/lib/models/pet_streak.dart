@@ -41,6 +41,7 @@ class PetStreak {
     required this.status,
     required this.stage,
     required this.streakDays,
+    this.streakOn = false,
     this.petName,
     required this.growthPoints,
     required this.growthLevel,
@@ -50,6 +51,7 @@ class PetStreak {
     required this.petHidden,
     this.petAttentionPush = true,
     this.myActiveOn,
+    this.streakToday,
     required this.missions,
     this.attentionTips = const [],
     this.assetsVersion = 1,
@@ -70,10 +72,12 @@ class PetStreak {
         missions: const [],
       );
     }
+    final days = asInt(j['streak_days']);
     return PetStreak(
       status: asStr(j['status'], 'none'),
       stage: asStr(j['stage'], 'egg'),
-      streakDays: asInt(j['streak_days']),
+      streakDays: days,
+      streakOn: j.containsKey('streak_on') ? asBool(j['streak_on']) : days > 0,
       petName: asStrOrNull(j['pet_name']),
       growthPoints: asInt(j['growth_points']),
       growthLevel: asInt(j['growth_level'], 1),
@@ -83,6 +87,7 @@ class PetStreak {
       petHidden: asBool(j['pet_hidden']),
       petAttentionPush: asBool(j['pet_attention_push'] ?? 1),
       myActiveOn: asStrOrNull(j['my_active_on']),
+      streakToday: asStrOrNull(j['streak_today']),
       missions: asList(j['missions'], PetStreakMission.fromJson),
       attentionTips: asList(j['attention_tips'], PetAttentionTip.fromJson),
       assetsVersion: asInt(j['assets_version'], 1),
@@ -92,6 +97,7 @@ class PetStreak {
   final String status;
   final String stage;
   final int streakDays;
+  final bool streakOn;
   final String? petName;
   final int growthPoints;
   final int growthLevel;
@@ -101,6 +107,9 @@ class PetStreak {
   final bool petHidden;
   final bool petAttentionPush;
   final String? myActiveOn;
+
+  /// Día local del iniciador (YYYY-MM-DD) según el servidor.
+  final String? streakToday;
   final List<PetStreakMission> missions;
   final List<PetAttentionTip> attentionTips;
   final int assetsVersion;
@@ -112,13 +121,15 @@ class PetStreak {
   bool get bothAccepted => myAccepted && partnerAccepted;
   String get displayName => (petName != null && petName!.trim().isNotEmpty) ? petName!.trim() : 'Tu mascota';
 
-  /// Hoy (UTC) aún no aportó mensaje → conviene mostrar tips.
+  /// Hoy (día local del iniciador) aún no aportó mensaje → conviene mostrar tips.
   bool get needsAttentionToday {
     if (!isActive) return false;
     final on = myActiveOn;
     if (on == null || on.isEmpty) return true;
-    final today = DateTime.now().toUtc();
-    final stamp = '${today.year.toString().padLeft(4, '0')}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+    final today = streakToday;
+    if (today != null && today.isNotEmpty) return on != today;
+    final now = DateTime.now().toUtc();
+    final stamp = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return on != stamp;
   }
 }

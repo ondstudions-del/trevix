@@ -548,7 +548,11 @@ class _InboxScreenState extends State<InboxScreen> {
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
                                     Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700)),
                                     const SizedBox(height: 4),
-                                    PetStreakChip(days: c.petStreakDays <= 0 ? 1 : c.petStreakDays, compact: true),
+                                    PetStreakChip(
+                                      days: c.petStreakDays <= 0 ? 1 : c.petStreakDays,
+                                      compact: true,
+                                      lit: c.petStreakOn || c.petStreakDays > 0,
+                                    ),
                                   ]),
                                 ),
                               ]),
@@ -786,10 +790,6 @@ class ConversationTile extends StatelessWidget {
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
                     if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
-                    if (c.hasPetStreak) ...[
-                      const SizedBox(width: 6),
-                      PetStreakChip(days: c.petStreakDays <= 0 ? 1 : c.petStreakDays, compact: true),
-                    ],
                     if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
                     if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
                   ]),
@@ -830,6 +830,14 @@ class ConversationTile extends StatelessWidget {
               Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
                 if (timeLabel.isNotEmpty)
                   Text(timeLabel, style: Tx.body(11.5, weight: unread ? FontWeight.w700 : FontWeight.w500, color: unread ? accent : Tx.subtle)),
+                if (c.showPetStreakChip) ...[
+                  const SizedBox(height: 6),
+                  PetStreakChip(
+                    days: c.petStreakDays <= 0 ? 1 : c.petStreakDays,
+                    compact: true,
+                    lit: c.petStreakOn,
+                  ),
+                ],
                 if (c.pinnedChat) ...[
                   const SizedBox(height: 6),
                   Icon(CupertinoIcons.pin_fill, size: 14, color: Tx.subtle),

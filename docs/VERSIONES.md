@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.17 (compilación de Android 167)
+- Bandeja: fueguito + días de racha junto a la hora en cada chat con mascota.
+- Racha: se apaga a las 00:00 del país de quien inició la mascota; se enciende de nuevo cuando ambos escriben ese día. Si se salta un día, vuelve a 0.
+
 ## Alpha 4.3.16 (compilación de Android 166)
 - Fuego: ya no se dispara al abrir el chat (solo al subir racha o eclosionar).
 - Mascota y emotes 3D restaurados en burbuja/mensajes (con CSS transparente del WebView).

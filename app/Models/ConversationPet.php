@@ -203,6 +203,25 @@ final class ConversationPet extends Model
         }
     }
 
+    public static function inviterCountry(int $conversationId): ?string
+    {
+        $country = self::fetchValue(
+            'SELECT u.country FROM conversation_pets p
+             LEFT JOIN users u ON u.id = p.invited_by
+             WHERE p.conversation_id = ? LIMIT 1',
+            [$conversationId]
+        );
+        return is_string($country) && $country !== '' ? $country : null;
+    }
+
+    public static function clearStreakDays(int $conversationId): void
+    {
+        self::execute(
+            'UPDATE conversation_pets SET streak_days = 0 WHERE conversation_id = ? AND status = ?',
+            [$conversationId, 'active']
+        );
+    }
+
     public static function updateStreak(int $conversationId, string $today): void
     {
         $pet = self::row($conversationId);
@@ -216,7 +235,7 @@ final class ConversationPet extends Model
         if ($last === $today) {
             return;
         }
-        $yesterday = date('Y-m-d', strtotime($today . ' -1 day'));
+        $yesterday = (new \DateTimeImmutable($today . ' 12:00:00'))->modify('-1 day')->format('Y-m-d');
         $days = (int) $pet['streak_days'];
         if ($last === null) {
             $days = 1;

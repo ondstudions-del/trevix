@@ -5,6 +5,7 @@ namespace Trevix\Models;
 
 use Trevix\Core\Config;
 use Trevix\Core\Database;
+use Trevix\Services\PetStreakService;
 
 /**
  * Conversaciones: directas entre dos personas y grupos. En las directas, direct_key ("menorId:mayorId") garantiza
@@ -113,7 +114,8 @@ final class Conversation extends Model
                     m.media_mime AS last_mime, m.gif_kind AS last_gif, m.location_lat AS last_location, m.deleted_at AS last_deleted,
                     m.song_id AS last_song, m.shared_post_id AS last_shared_post, m.context AS last_context, m.e2ee_epoch AS last_e2ee, m.view_once AS last_view_once,
                     m.media_cleared_at AS last_cleared, ms.display_name AS last_sender_name, (' . self::TYPING_SQL . ') AS typing,
-                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage
+                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage,
+                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
@@ -121,6 +123,7 @@ final class Conversation extends Model
              LEFT JOIN messages m ON m.id = (' . self::LAST_VISIBLE_SQL . ')
              LEFT JOIN users ms ON ms.id = m.sender_id
              LEFT JOIN conversation_pets pet ON pet.conversation_id = c.id AND pet.status = \'active\'
+             LEFT JOIN users pet_inv ON pet_inv.id = pet.invited_by
              WHERE cp.user_id = ? AND cp.left_at IS NULL AND (m.id IS NOT NULL OR c.type = \'group\' OR cp.cleared_until_id IS NOT NULL)
                AND (cp.hidden_at IS NULL OR COALESCE(c.last_message_id, 0) > COALESCE(cp.cleared_until_id, 0))
                AND cp.private_at IS ' . ($private ? 'NOT NULL' : 'NULL') . $where . '
@@ -142,12 +145,14 @@ final class Conversation extends Model
                       JOIN users ru ON ru.id = rp.user_id AND ru.read_receipts = 1
                       WHERE rp.conversation_id = c.id AND rp.user_id <> cp.user_id AND rp.left_at IS NULL) AS partner_last_read,
                     NULL AS last_id, NULL AS search_match, 0 AS typing,
-                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage
+                    pet.streak_days AS pet_streak_days, pet.stage AS pet_stage,
+                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
              LEFT JOIN users u ON u.id = op.user_id
              LEFT JOIN conversation_pets pet ON pet.conversation_id = c.id AND pet.status = \'active\'
+             LEFT JOIN users pet_inv ON pet_inv.id = pet.invited_by
              WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL
              LIMIT 1',
             [$conversationId, $userId]
@@ -613,9 +618,19 @@ final class Conversation extends Model
             'key_epoch'         => (int) ($r['key_epoch'] ?? 0),
             'disappear_seconds' => (int) ($r['disappear_seconds'] ?? 0),
             'last_message_at'   => $r['last_message_at'],
-            'pet_streak_days'   => (!$isGroup && ($r['pet_streak_days'] ?? null) !== null) ? (int) $r['pet_streak_days'] : 0,
+            'pet_streak_days'   => 0,
+            'pet_streak_on'     => false,
             'pet_stage'         => (!$isGroup && !empty($r['pet_stage'])) ? (string) $r['pet_stage'] : null,
         ];
+        if (!$isGroup && !empty($r['pet_stage'])) {
+            $streak = PetStreakService::streakDisplay(
+                isset($r['pet_inviter_country']) ? (string) $r['pet_inviter_country'] : null,
+                (int) ($r['pet_streak_days'] ?? 0),
+                isset($r['pet_last_streak_on']) ? (string) $r['pet_last_streak_on'] : null
+            );
+            $out['pet_streak_days'] = $streak['days'];
+            $out['pet_streak_on'] = $streak['on'];
+        }
         $lastId = $r['last_id'] !== null ? (int) $r['last_id'] : 0;
         if (!$isGroup && User::readReceipts($viewerId)) {
             $out['last_message_id'] = $lastId;

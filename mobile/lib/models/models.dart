@@ -1422,6 +1422,7 @@ class Conversation {
     this.group,
     this.readStates = const [],
     this.petStreakDays = 0,
+    this.petStreakOn = false,
     this.petStage,
   });
 
@@ -1471,6 +1472,7 @@ class Conversation {
         options: j['options'] is Map ? ChatOptions.fromJson(asMap(j['options'])) : null,
         blockedByMe: asBool(j['blocked_by_me']),
         petStreakDays: asInt(j['pet_streak_days']),
+        petStreakOn: j.containsKey('pet_streak_on') ? asBool(j['pet_streak_on']) : asInt(j['pet_streak_days']) > 0,
         petStage: asStrOrNull(j['pet_stage']),
       );
   }
@@ -1531,13 +1533,19 @@ class Conversation {
   /// En los grupos: hasta dónde leyó cada participante (solo en el detalle).
   List<ReadState> readStates;
 
-  /// Racha compartida activa (chats directos). 0 = sin racha o día 0.
+  /// Racha compartida (chats directos). 0 = apagada / rota / aún sin días.
   final int petStreakDays;
+
+  /// Encendida hoy (ambos escribieron en el día local del iniciador).
+  final bool petStreakOn;
   final String? petStage;
 
   bool get isGroup => type == 'group';
   /// Mascota activa aunque la racha aún sea 0 días.
   bool get hasPetStreak => !isGroup && petStage != null;
+
+  /// Mostrar fueguito en bandeja: mascota activa (al menos ×1 si hay stage).
+  bool get showPetStreakChip => hasPetStreak;
 
   String get title => isGroup
       ? (group?.title ?? user.displayName)

@@ -13,6 +13,9 @@ final class PetStreakService
 {
     public const ASSET_VERSION = 2;
 
+    /** Zona por defecto (producto CO): medianoche del iniciador de la mascota. */
+    public const DEFAULT_TIMEZONE = 'America/Bogota';
+
     private const MISSIONS = [
         'messages_5'   => ['goal' => 5, 'points' => 4, 'label' => 'Envíen 5 mensajes en el chat'],
         'daily_pair'   => ['goal' => 1, 'points' => 1, 'label' => 'Envíense al menos un mensaje entre ustedes'],
@@ -20,9 +23,154 @@ final class PetStreakService
         'shared_posts' => ['goal' => 2, 'points' => 2, 'label' => 'Compartan 2 publicaciones en el chat'],
     ];
 
+    /**
+     * ISO 3166-1 alfa-2 → IANA. Si el país no está, se usa DEFAULT_TIMEZONE.
+     * @var array<string, string>
+     */
+    private const COUNTRY_TZ = [
+        'CO' => 'America/Bogota',
+        'MX' => 'America/Mexico_City',
+        'AR' => 'America/Argentina/Buenos_Aires',
+        'CL' => 'America/Santiago',
+        'PE' => 'America/Lima',
+        'EC' => 'America/Guayaquil',
+        'VE' => 'America/Caracas',
+        'BO' => 'America/La_Paz',
+        'PY' => 'America/Asuncion',
+        'UY' => 'America/Montevideo',
+        'PA' => 'America/Panama',
+        'CR' => 'America/Costa_Rica',
+        'GT' => 'America/Guatemala',
+        'HN' => 'America/Tegucigalpa',
+        'SV' => 'America/El_Salvador',
+        'NI' => 'America/Managua',
+        'DO' => 'America/Santo_Domingo',
+        'CU' => 'America/Havana',
+        'PR' => 'America/Puerto_Rico',
+        'US' => 'America/New_York',
+        'CA' => 'America/Toronto',
+        'BR' => 'America/Sao_Paulo',
+        'ES' => 'Europe/Madrid',
+        'PT' => 'Europe/Lisbon',
+        'FR' => 'Europe/Paris',
+        'IT' => 'Europe/Rome',
+        'DE' => 'Europe/Berlin',
+        'GB' => 'Europe/London',
+        'IE' => 'Europe/Dublin',
+        'NL' => 'Europe/Amsterdam',
+        'BE' => 'Europe/Brussels',
+        'CH' => 'Europe/Zurich',
+        'AT' => 'Europe/Vienna',
+        'PL' => 'Europe/Warsaw',
+        'SE' => 'Europe/Stockholm',
+        'NO' => 'Europe/Oslo',
+        'DK' => 'Europe/Copenhagen',
+        'FI' => 'Europe/Helsinki',
+        'RU' => 'Europe/Moscow',
+        'TR' => 'Europe/Istanbul',
+        'IL' => 'Asia/Jerusalem',
+        'AE' => 'Asia/Dubai',
+        'SA' => 'Asia/Riyadh',
+        'IN' => 'Asia/Kolkata',
+        'PK' => 'Asia/Karachi',
+        'BD' => 'Asia/Dhaka',
+        'TH' => 'Asia/Bangkok',
+        'VN' => 'Asia/Ho_Chi_Minh',
+        'PH' => 'Asia/Manila',
+        'ID' => 'Asia/Jakarta',
+        'MY' => 'Asia/Kuala_Lumpur',
+        'SG' => 'Asia/Singapore',
+        'JP' => 'Asia/Tokyo',
+        'KR' => 'Asia/Seoul',
+        'CN' => 'Asia/Shanghai',
+        'TW' => 'Asia/Taipei',
+        'HK' => 'Asia/Hong_Kong',
+        'AU' => 'Australia/Sydney',
+        'NZ' => 'Pacific/Auckland',
+        'ZA' => 'Africa/Johannesburg',
+        'EG' => 'Africa/Cairo',
+        'NG' => 'Africa/Lagos',
+        'KE' => 'Africa/Nairobi',
+        'MA' => 'Africa/Casablanca',
+    ];
+
+    /** @deprecated Usar todayForConversation / todayForCountry. UTC solo como fallback. */
     public static function today(): string
     {
-        return gmdate('Y-m-d');
+        return self::todayForCountry(null);
+    }
+
+    public static function timezoneForCountry(?string $country): string
+    {
+        $code = strtoupper(trim((string) $country));
+        if ($code !== '' && isset(self::COUNTRY_TZ[$code])) {
+            return self::COUNTRY_TZ[$code];
+        }
+        return self::DEFAULT_TIMEZONE;
+    }
+
+    public static function todayForCountry(?string $country): string
+    {
+        try {
+            $tz = new \DateTimeZone(self::timezoneForCountry($country));
+            return (new \DateTimeImmutable('now', $tz))->format('Y-m-d');
+        } catch (\Throwable) {
+            return (new \DateTimeImmutable('now', new \DateTimeZone(self::DEFAULT_TIMEZONE)))->format('Y-m-d');
+        }
+    }
+
+    public static function dayBefore(string $ymd): string
+    {
+        return (new \DateTimeImmutable($ymd . ' 12:00:00'))->modify('-1 day')->format('Y-m-d');
+    }
+
+    public static function todayForConversation(int $conversationId): string
+    {
+        return self::todayForCountry(ConversationPet::inviterCountry($conversationId));
+    }
+
+    /**
+     * Días visibles + si la racha está encendida hoy (ambos escribieron en el día local del iniciador).
+     * Tras la medianoche local se apaga hasta que vuelvan a escribirse; si se saltan un día, days=0.
+     *
+     * @return array{days:int, on:bool, today:string}
+     */
+    public static function streakDisplay(?string $country, int $streakDays, ?string $lastStreakOn): array
+    {
+        $today = self::todayForCountry($country);
+        $yesterday = self::dayBefore($today);
+        $last = $lastStreakOn !== null && $lastStreakOn !== '' ? substr($lastStreakOn, 0, 10) : null;
+        if ($last === null) {
+            return ['days' => 0, 'on' => false, 'today' => $today];
+        }
+        // Se saltaron un día completo → racha rota.
+        if ($last < $yesterday) {
+            return ['days' => 0, 'on' => false, 'today' => $today];
+        }
+        $days = max(0, $streakDays);
+        // Encendida solo si ambos ya escribieron hoy (last_streak_on = hoy local).
+        // Tras la medianoche del país del iniciador queda apagada (on=false) hasta que se escriban de nuevo;
+        // los días se siguen exponiendo si aún están a tiempo (ayer) para no perder el conteo visual.
+        $on = $last === $today;
+        if ($last === $yesterday && !$on) {
+            return ['days' => $days, 'on' => false, 'today' => $today];
+        }
+        return ['days' => $days, 'on' => $on, 'today' => $today];
+    }
+
+    /** Pone streak_days=0 si last_streak_on es anterior a ayer (día local del iniciador). */
+    public static function expireIfBroken(int $conversationId): void
+    {
+        $pet = ConversationPet::row($conversationId);
+        if ($pet === null || ($pet['status'] ?? '') !== 'active') {
+            return;
+        }
+        $today = self::todayForConversation($conversationId);
+        $yesterday = self::dayBefore($today);
+        $last = $pet['last_streak_on'] ?? null;
+        if ($last !== null && $last !== '' && substr((string) $last, 0, 10) < $yesterday && (int) $pet['streak_days'] > 0) {
+            ConversationPet::clearStreakDays($conversationId);
+        }
     }
 
     public static function assets(): array
@@ -66,6 +214,7 @@ final class PetStreakService
 
     public static function present(int $conversationId, int $viewerId): ?array
     {
+        self::expireIfBroken($conversationId);
         $pet = ConversationPet::row($conversationId);
         if ($pet === null) {
             return null;
@@ -84,7 +233,9 @@ final class PetStreakService
         }
         $level = max(1, (int) $pet['growth_level']);
         $growthNext = $level * 100;
-        $today = self::today();
+        $country = ConversationPet::inviterCountry($conversationId);
+        $today = self::todayForCountry($country);
+        $display = self::streakDisplay($country, (int) $pet['streak_days'], $pet['last_streak_on'] ?? null);
         $missions = [];
         foreach (self::MISSIONS as $key => $def) {
             $row = ConversationPet::missionRow($conversationId, $today, $key);
@@ -102,7 +253,10 @@ final class PetStreakService
         return [
             'status'            => (string) $pet['status'],
             'stage'             => (string) $pet['stage'],
-            'streak_days'       => (int) $pet['streak_days'],
+            'streak_days'       => $display['days'],
+            'streak_on'         => $display['on'],
+            'last_streak_on'    => $pet['last_streak_on'] ?? null,
+            'streak_today'      => $today,
             'pet_name'          => $pet['pet_name'],
             'growth_points'     => (int) $pet['growth_points'],
             'growth_level'      => $level,
@@ -167,7 +321,8 @@ final class PetStreakService
         if ($pet['status'] !== 'active') {
             return;
         }
-        $today = self::today();
+        self::expireIfBroken($conversationId);
+        $today = self::todayForConversation($conversationId);
         ConversationPet::markActiveDay($conversationId, $senderId, $today);
         self::bumpMissionAndReward($conversationId, $today, 'messages_5');
         if (!empty($flags['has_media'])) {

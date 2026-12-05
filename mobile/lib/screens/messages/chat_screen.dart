@@ -1770,9 +1770,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           child: Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w700)),
                         ),
                         if (!(c?.isGroup ?? true) && (_user?.isVerified ?? false)) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
-                        if ((_pet?.streakDays ?? 0) > 0) ...[
+                        if (_pet?.showPet == true) ...[
                           const SizedBox(width: 6),
-                          PetStreakChip(days: _pet!.streakDays, compact: true, onTap: _openPetPanel),
+                          PetStreakChip(
+                            days: _pet!.streakDays <= 0 ? 1 : _pet!.streakDays,
+                            compact: true,
+                            lit: _pet!.streakOn,
+                            onTap: _openPetPanel,
+                          ),
                         ],
                       ]),
                       Row(children: [
