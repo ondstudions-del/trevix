@@ -9,6 +9,29 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.5 (compilación de Android 143)
+
+### App
+- **Música / moderación:** quitar de biblioteca sin cortar reels; sin aviso al retirar sonidos de reel; motivo obligatorio en canciones TREVIX.
+
+### Servidor
+- Columna `library_hidden`: ocultar en biblioteca manteniendo reproducción en usos existentes.
+
+## Alpha 4.2.4 (compilación de Android 142)
+
+### App
+- **Panel del equipo**: hero con marca, accesos rápidos a reportes/música, OAuth nativo, monedero con solicitudes de colaborador.
+- **Moderación música**: pestaña inicial configurable, contador de sonidos sin título en el resumen.
+
+### Servidor / web admin
+- **Música**: editar título, artista, feat. y portada desde `admin/music.php`; badge de música incluye pendientes + sin título.
+
+## Alpha 4.2.3 (compilación de Android 141)
+
+### App
+- **Tamaño Android**: APK principal **arm64** (split por ABI, sin x86_64); AAB solo ARM. Menor peso que el APK universal 4.2.2 sin quitar llamadas, live ni OBS.
+- **Fluidez**: caché de imágenes en red con `memCacheWidth`/`memCacheHeight` y tope de memoria del `ImageCache` global.
+
 ## Alpha 4.2.2 (compilación de Android 140)
 
 ### App

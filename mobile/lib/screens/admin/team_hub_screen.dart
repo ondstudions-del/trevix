@@ -17,7 +17,9 @@ import 'admin_content_screen.dart';
 import 'admin_screen.dart';
 import 'admin_settings_screen.dart';
 import 'admin_users_screen.dart';
+import 'admin_wallet_screen.dart';
 import 'team_sections.dart';
+import '../../widgets/logo.dart';
 
 /// Panel del equipo: mismo mapa de secciones que el administrador web, con badges y búsqueda.
 class TeamHubScreen extends StatefulWidget {
@@ -63,8 +65,12 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
       case TeamNative.dashboard:
       case TeamNative.reports:
       case TeamNative.music:
+        push(context, AdminScreen(initialTab: 'music', initialMusicStatus: 'untitled'));
+      case TeamNative.oauth:
       case TeamNative.verification:
         push(context, AdminScreen(initialTab: s.moderationTab ?? 'summary'));
+      case TeamNative.wallet:
+        push(context, const AdminWalletScreen());
       case TeamNative.content:
         push(context, const AdminContentScreen());
       case TeamNative.users:
@@ -115,23 +121,54 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
           children: [
-            if (me != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Row(children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Tx.alpha(Tx.accentSoft, .18),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: Tx.alpha(Tx.accentSoft, .35)),
-                    ),
-                    child: Text(isAdmin ? tr('Administrador') : tr('Moderador'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accentSoft)),
-                  ),
-                  const Spacer(),
-                  Text(tr('TREVIX Admin'), style: Tx.body(12.5, color: Tx.subtle)),
-                ]),
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: Tx.brandSoft,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Tx.alpha(Tx.purple, .22)),
               ),
+              child: Row(
+                children: [
+                  const TrevixLogo(size: 48, glow: true),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GradientText(tr('Panel del equipo'), style: Tx.display(20)),
+                        const SizedBox(height: 4),
+                        Text(
+                          me != null ? (isAdmin ? tr('Administrador') : tr('Moderador')) : tr('Cargando…'),
+                          style: Tx.body(13, color: Tx.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if ((badges['reports'] ?? 0) > 0 || (badges['music'] ?? 0) > 0)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if ((badges['reports'] ?? 0) > 0)
+                          _HeroBadge(
+                            count: badges['reports']!,
+                            label: tr('Reportes'),
+                            onTap: () => push(context, const AdminScreen(initialTab: 'reports')),
+                          ),
+                        if ((badges['music'] ?? 0) > 0) ...[
+                          const SizedBox(height: 6),
+                          _HeroBadge(
+                            count: badges['music']!,
+                            label: tr('Música'),
+                            onTap: () => push(context, const AdminScreen(initialTab: 'music', initialMusicStatus: 'untitled')),
+                          ),
+                        ],
+                      ],
+                    ),
+                ],
+              ),
+            ),
             TextField(
               controller: _search,
               style: Tx.body(15),
@@ -227,6 +264,37 @@ class _StatChip extends StatelessWidget {
   }
 }
 
+class _HeroBadge extends StatelessWidget {
+  const _HeroBadge({required this.count, required this.label, required this.onTap});
+
+  final int count;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: Tx.alpha(Tx.bg, .55),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: Tx.alpha(Tx.danger, .45)),
+          ),
+          child: Text(
+            '$label ${count > 99 ? '99+' : count}',
+            style: Tx.body(11.5, weight: FontWeight.w700, color: Tx.text),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionRow extends StatelessWidget {
   const _SectionRow({required this.section, required this.badge, required this.onTap});
   final TeamSection section;
@@ -236,6 +304,7 @@ class _SectionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final web = section.kind == TeamNative.web;
+    final webHint = section.kind == TeamNative.wallet;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -253,7 +322,10 @@ class _SectionRow extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(tr(section.label), style: Tx.body(15, weight: FontWeight.w600)),
-                if (web) Text(tr('Completo en el panel web'), style: Tx.body(12, color: Tx.subtle)),
+                if (web)
+                  Text(tr('Completo en el panel web'), style: Tx.body(12, color: Tx.subtle))
+                else if (webHint)
+                  Text(tr('Retiros y saldo en la web'), style: Tx.body(12, color: Tx.subtle)),
               ]),
             ),
             if (badge > 0)

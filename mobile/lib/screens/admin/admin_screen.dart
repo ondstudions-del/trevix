@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
@@ -40,9 +41,11 @@ IconData reportTypeIcon(String type) => switch (type) {
 
 /// Panel de moderación para el equipo (resumen, reportes y revisión de música).
 class AdminScreen extends StatefulWidget {
-  const AdminScreen({super.key, this.initialTab = 'summary'});
+  const AdminScreen({super.key, this.initialTab = 'summary', this.initialMusicStatus = 'untitled'});
 
   final String initialTab;
+  /// Pestaña «Música»: `untitled`, `pending`, `published`, etc.
+  final String initialMusicStatus;
 
   @override
   State<AdminScreen> createState() => _AdminScreenState();
@@ -50,12 +53,15 @@ class AdminScreen extends StatefulWidget {
 
 class _AdminScreenState extends State<AdminScreen> {
   late String _tab;
+  late String _musicStatus;
 
   @override
   void initState() {
     super.initState();
     const allowed = {'summary', 'reports', 'music', 'oauth', 'verification'};
     _tab = allowed.contains(widget.initialTab) ? widget.initialTab : 'summary';
+    const musicTabs = {'untitled', 'pending', 'published', 'rejected', 'withdrawn', 'removed'};
+    _musicStatus = musicTabs.contains(widget.initialMusicStatus) ? widget.initialMusicStatus : 'untitled';
   }
 
   @override
@@ -110,9 +116,12 @@ class _AdminScreenState extends State<AdminScreen> {
       body: IndexedStack(
         index: tabs.indexOf(_tab).clamp(0, tabs.length - 1),
         children: [
-          _Summary(onOpen: (tab) => setState(() => _tab = tab)),
+          _Summary(onOpen: (tab, {String? musicStatus}) => setState(() {
+                _tab = tab;
+                if (musicStatus != null) _musicStatus = musicStatus;
+              })),
           const _Reports(),
-          const _MusicReview(),
+          _MusicReview(key: ValueKey('music-$_musicStatus'), initialStatus: _musicStatus),
           const _OauthAppsReview(),
           if (admin) const _VerificationReview(),
         ],
@@ -124,7 +133,7 @@ class _AdminScreenState extends State<AdminScreen> {
 class _Summary extends StatefulWidget {
   const _Summary({required this.onOpen});
 
-  final ValueChanged<String> onOpen;
+  final void Function(String tab, {String? musicStatus}) onOpen;
 
   @override
   State<_Summary> createState() => _SummaryState();
@@ -169,6 +178,7 @@ class _SummaryState extends State<_Summary> {
       ('Reportes abiertos', 'open_reports', CupertinoIcons.flag_fill, Tx.danger),
       ('Reportes hoy', 'reports_today', CupertinoIcons.clock_fill, Tx.warning),
       ('Canciones en revisión', 'pending_songs', CupertinoIcons.music_note_2, Tx.pink),
+      ('Sin título en biblioteca', 'untitled_songs', CupertinoIcons.waveform_circle, Tx.warning),
       ('Canciones publicadas', 'published_songs', CupertinoIcons.music_albums_fill, Tx.accent),
       ('Cuentas suspendidas', 'suspended_users', CupertinoIcons.person_crop_circle_badge_xmark, Tx.muted),
       ('Publicaciones ocultas', 'hidden_posts', CupertinoIcons.eye_slash_fill, Tx.muted),
@@ -192,8 +202,10 @@ class _SummaryState extends State<_Summary> {
                 onTap: c.$2 == 'open_reports' || c.$2 == 'reports_today'
                     ? () => widget.onOpen('reports')
                     : c.$2 == 'pending_songs'
-                        ? () => widget.onOpen('music')
-                        : c.$2 == 'pending_verifications'
+                        ? () => widget.onOpen('music', musicStatus: 'pending')
+                        : c.$2 == 'untitled_songs'
+                            ? () => widget.onOpen('music', musicStatus: 'untitled')
+                            : c.$2 == 'pending_verifications'
                             ? () => widget.onOpen('verification')
                             : null,
                 child: Container(
@@ -414,25 +426,36 @@ class _ReportsState extends State<_Reports> {
 }
 
 class _MusicReview extends StatefulWidget {
-  const _MusicReview();
+  const _MusicReview({super.key, this.initialStatus = 'untitled'});
+
+  final String initialStatus;
 
   @override
   State<_MusicReview> createState() => _MusicReviewState();
 }
 
 class _MusicReviewState extends State<_MusicReview> {
-  String _status = 'pending';
+  late String _status;
   Map<String, int> _counts = {};
   final Set<int> _busy = {};
-  late Paged<Json> _list = _make();
+  late Paged<Json> _list;
 
   static const _statuses = {
+    'untitled': 'Sonidos sin título',
     'pending': 'En revisión',
     'published': 'Publicadas',
     'rejected': 'Rechazadas',
     'withdrawn': 'Retiradas',
     'removed': 'Por moderación',
   };
+
+  @override
+  void initState() {
+    super.initState();
+    const allowed = {'untitled', 'pending', 'published', 'rejected', 'withdrawn', 'removed'};
+    _status = allowed.contains(widget.initialStatus) ? widget.initialStatus : 'untitled';
+    _list = _make();
+  }
 
   Paged<Json> _make() => Paged<Json>('admin/music', (j) => j, query: {'status': _status}, onMeta: (meta) {
         final counts = asMap(meta['counts']).map((k, v) => MapEntry(k, asInt(v)));
@@ -461,16 +484,46 @@ class _MusicReviewState extends State<_MusicReview> {
     final id = asInt(s['id']);
     final title = asStr(s['title']);
     final body = <String, dynamic>{};
-    if (action == 'reject' || action == 'remove') {
+    if (action == 'reject') {
       final reason = await prompt(
         context,
-        action == 'reject' ? tr('Rechazar «{title}»', {'title': title}) : tr('Retirar «{title}»', {'title': title}),
+        tr('Rechazar «{title}»', {'title': title}),
         hint: tr('Motivo (lo verá el artista)'),
-        action: action == 'reject' ? tr('Rechazar') : tr('Retirar'),
+        action: tr('Rechazar'),
         maxLength: 255,
       );
       if (reason == null) return;
       body['reason'] = reason;
+    } else if (action == 'remove') {
+      final isSong = asStr(s['source']) == 'trevix';
+      if (isSong) {
+        final reason = await prompt(
+          context,
+          tr('Retirar «{title}» de la biblioteca', {'title': title}),
+          message: tr('Seguirá sonando en reels donde ya se usa. El artista verá el motivo.'),
+          hint: tr('Motivo (lo verá el artista)'),
+          action: tr('Retirar'),
+          maxLength: 255,
+        );
+        if (reason == null) return;
+        body['reason'] = reason;
+      } else {
+        final ok = await showCupertinoDialog<bool>(
+          context: context,
+          builder: (ctx) => CupertinoAlertDialog(
+            title: Text(tr('Quitar de la biblioteca')),
+            content: Text(
+              tr('Es un sonido de reel: no avisamos al autor. Seguirá disponible en los videos donde ya se use.'),
+              style: Tx.body(14),
+            ),
+            actions: [
+              CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancelar'))),
+              CupertinoDialogAction(isDestructiveAction: true, isDefaultAction: true, onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Retirar'))),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+      }
     } else {
       final note = await prompt(
         context,
@@ -493,6 +546,79 @@ class _MusicReviewState extends State<_MusicReview> {
       _list.remove((x) => asInt(x['id']) == id);
       setState(() {
         _counts[_status] = ((_counts[_status] ?? 1) - 1).clamp(0, 1 << 30);
+      });
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _busy.remove(id));
+  }
+
+  Future<void> _editSongStaff(Json s, {required bool untitledOnly}) async {
+    final id = asInt(s['id']);
+    final title = await prompt(
+      context,
+      tr('Título del sonido'),
+      hint: tr('Nombre para la biblioteca'),
+      action: tr('Guardar'),
+      maxLength: 100,
+      message: untitledOnly
+          ? tr('Aparecerá en la biblioteca de música cuando tenga un título propio.')
+          : tr('Los cambios se verán en la biblioteca y donde se use la canción.'),
+    );
+    if (title == null || title.trim().isEmpty || !mounted) return;
+    final isOriginal = asStr(s['source']) == 'original';
+    String? artist;
+    if (isOriginal) {
+      artist = await prompt(
+        context,
+        tr('Artista (opcional)'),
+        hint: tr('Nombre artístico mostrado'),
+        action: tr('Continuar'),
+        maxLength: 120,
+        initial: asStr(s['external_artist']),
+        required: false,
+      );
+      if (artist == null || !mounted) return;
+    }
+    String? coverPath;
+    final pickCover = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(tr('Portada')),
+        content: Text(tr('¿Quieres subir una imagen de portada?'), style: Tx.body(14)),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Omitir'))),
+          CupertinoDialogAction(isDefaultAction: true, onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Elegir foto'))),
+        ],
+      ),
+    );
+    if (pickCover == true) {
+      try {
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 90);
+        coverPath = file?.path;
+      } catch (_) {
+        if (mounted) toast(context, tr('No se pudo abrir la galería.'), error: true);
+      }
+    }
+    if (!mounted) return;
+    setState(() => _busy.add(id));
+    try {
+      final fields = <String, String>{
+        'title': title.trim(),
+        if (isOriginal && artist != null && artist.trim().isNotEmpty) 'artist': artist.trim(),
+      };
+      final endpoint = 'admin/songs/$id';
+      final res = coverPath != null
+          ? await api.upload(endpoint, fields: fields, files: [Upload('cover', coverPath)])
+          : await api.post(endpoint, Map<String, dynamic>.from(fields));
+      if (!mounted) return;
+      toast(context, '${res.map['message'] ?? tr('Listo.')}');
+      songPlayer.stop('review:$id');
+      _list.remove((x) => asInt(x['id']) == id);
+      setState(() {
+        if (untitledOnly) {
+          _counts['untitled'] = ((_counts['untitled'] ?? 1) - 1).clamp(0, 1 << 30);
+        }
       });
     } catch (e) {
       if (mounted) toastError(context, e);
@@ -529,7 +655,11 @@ class _MusicReviewState extends State<_MusicReview> {
       ],
       empty: EmptyState(
         icon: CupertinoIcons.music_note_list,
-        title: _status == 'pending' ? tr('No hay canciones por revisar') : tr('Sin canciones'),
+        title: _status == 'pending'
+            ? tr('No hay canciones por revisar')
+            : _status == 'untitled'
+                ? tr('No hay sonidos sin título')
+                : tr('Sin canciones'),
       ),
       itemBuilder: (context, s, _) {
         final id = asInt(s['id']);
@@ -542,8 +672,9 @@ class _MusicReviewState extends State<_MusicReview> {
           duration: asInt(s['duration_seconds']),
           audioUrl: asStr(s['audio_path']),
           coverUrl: asStrOrNull(s['cover_path']),
+          source: asStr(s['source'], 'trevix'),
         );
-        final status = asStr(s['status']);
+        final status = _status == 'untitled' ? 'untitled' : asStr(s['status']);
         final note = asStrOrNull(s['review_note']);
         return Container(
           margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
@@ -585,13 +716,40 @@ class _MusicReviewState extends State<_MusicReview> {
               const Center(child: CupertinoActivityIndicator())
             else
               Row(children: [
+                if (status == 'untitled') ...[
+                  Expanded(
+                    child: GradientButton(
+                      label: tr('Poner título y portada'),
+                      icon: CupertinoIcons.pencil_circle,
+                      height: 40,
+                      onPressed: () => _editSongStaff(s, untitledOnly: true),
+                    ),
+                  ),
+                ],
+                if (status == 'published' && asStr(s['source']) != 'audius' && asStr(s['source']) != 'freetouse') ...[
+                  Expanded(
+                    child: SoftButton(
+                      label: tr('Editar datos'),
+                      icon: CupertinoIcons.pencil,
+                      onPressed: () => _editSongStaff(s, untitledOnly: false),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
                 if (status == 'pending') ...[
                   Expanded(child: SoftButton(label: tr('Rechazar'), icon: CupertinoIcons.xmark, color: Tx.danger, onPressed: () => _act(s, 'reject'))),
                   const SizedBox(width: 10),
                   Expanded(child: GradientButton(label: tr('Aprobar'), icon: CupertinoIcons.checkmark_alt, height: 40, onPressed: () => _act(s, 'approve'))),
                 ],
                 if (status == 'published' || status == 'withdrawn')
-                  Expanded(child: SoftButton(label: tr('Retirar de la biblioteca'), icon: CupertinoIcons.eye_slash, color: Tx.danger, onPressed: () => _act(s, 'remove'))),
+                  Expanded(
+                    child: SoftButton(
+                      label: tr('Quitar de la biblioteca'),
+                      icon: CupertinoIcons.eye_slash,
+                      color: Tx.danger,
+                      onPressed: () => _act(s, 'remove'),
+                    ),
+                  ),
                 if (status == 'removed')
                   Expanded(child: SoftButton(label: tr('Restaurar'), icon: CupertinoIcons.arrow_uturn_left, onPressed: () => _act(s, 'restore'))),
               ]),

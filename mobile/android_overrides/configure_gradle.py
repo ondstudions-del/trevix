@@ -30,6 +30,13 @@ if re.search(r"minSdk\s*=\s*flutter\.minSdkVersion", src):
     src = sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)", src, "minSdk")
 elif "maxOf(flutter.minSdkVersion, 23)" not in src:
     sys.exit("build.gradle.kts: no se pudo ajustar minSdk.")
+# Los APK por ABI los genera build-android.ps1 (--split-per-abi); ndk.abiFilters aquí choque con esos splits.
+src = re.sub(
+    r"\n        ndk \{\n            abiFilters \+= listOf\(\"armeabi-v7a\", \"arm64-v8a\"\)\n        \}",
+    "",
+    src,
+    count=1,
+)
 # NDK r28+: bibliotecas nativas alineadas a 16 KB (requisito de Google Play en dispositivos Android 15+).
 if re.search(r"ndkVersion\s*=", src):
     src = re.sub(r'ndkVersion\s*=\s*[^\n]+', 'ndkVersion = "28.2.13676358"', src, count=1)
@@ -52,9 +59,15 @@ if "useLegacyPackaging" not in src and "signingConfigs" in src:
     signingConfigs {""",
         1,
     )
-src = sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", src, "compileOptions")
+if "isCoreLibraryDesugaringEnabled = true" not in src:
+    src = sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", src, "compileOptions")
 
-signing = '''packaging {
+already_signed = 'signingConfigs.getByName("release")' in src and "TREVIX_KEYSTORE" in src
+if already_signed:
+    kts.write_text(src.rstrip() + ("\n" if not src.endswith("\n") else ""), encoding="utf-8")
+    print(src)
+else:
+    signing = '''packaging {
         jniLibs {
             useLegacyPackaging = false
         }
@@ -74,11 +87,15 @@ signing = '''packaging {
     }
 
     buildTypes {'''
-src = sub(r"buildTypes\s*\{", signing, src, "la firma y packaging 16KB")
-src = sub(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("release")', src,
-          "la firma de release")
+    src = sub(r"buildTypes\s*\{", signing, src, "la firma y packaging 16KB")
+    src = sub(
+        r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+        'signingConfig = signingConfigs.getByName("release")',
+        src,
+        "la firma de release",
+    )
 
-src = src.rstrip() + '''
+    src = src.rstrip() + '''
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
@@ -86,8 +103,8 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.0")
 }
 '''
-kts.write_text(src, encoding="utf-8")
-print(src)
+    kts.write_text(src, encoding="utf-8")
+    print(src)
 
 # Plugins que aún compilan contra un SDK antiguo: Flutter exige compilar contra el SDK 36 o posterior.
 root = pathlib.Path("android/build.gradle.kts")
