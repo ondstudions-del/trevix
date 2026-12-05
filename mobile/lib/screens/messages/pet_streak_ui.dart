@@ -151,11 +151,7 @@ class _PetModelViewState extends State<PetModelView> {
             PetStagePoster(stage: widget.stage),
             if (viewerReady)
               Positioned.fill(
-                child: ColoredBox(
-                  // Capa de marca para evitar «flash» blanco del WebView al cargar.
-                  color: Tx.alpha(Tx.surface2, .35),
-                  child: widget.interactive ? viewer : IgnorePointer(child: viewer),
-                ),
+                child: widget.interactive ? viewer : IgnorePointer(child: viewer),
               ),
           ],
         ),
@@ -320,8 +316,12 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
                               ],
                             ),
                             clipBehavior: Clip.hardEdge,
-                            // Sin WebView en la burbuja: evita el rectángulo blanco fantasma sobre el chat.
-                            child: PetStagePoster(stage: pet.stage),
+                            child: PetModelView(
+                              stage: pet.stage,
+                              height: _bubble,
+                              interactive: false,
+                              autoRotate: true,
+                            ),
                           ),
                           Positioned(
                             right: -4,

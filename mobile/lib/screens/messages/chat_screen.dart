@@ -126,7 +126,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int _petStreakAnimAt = 0;
   bool _petStreakAnim = false;
   bool _petTipsDismissed = false;
-  bool _enterFirePlayed = false;
 
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
@@ -403,19 +402,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _pet = null;
       return;
     }
+    final firstLoad = _pet == null;
     final prev = _pet?.streakDays ?? 0;
     final prevStage = _pet?.stage;
     _pet = next;
     if (next.isInvite || next.showPet) {
       unawaited(PetAssets.ensureLatest());
     }
+    if (firstLoad) {
+      // Primera carga del chat: anclar la racha actual sin celebrar.
+      _petStreakAnimAt = next.streakDays;
+      return;
+    }
     final streakUp = next.streakDays > prev && next.streakDays > _petStreakAnimAt;
     final hatched = prevStage == 'egg' && next.stage == 'baby';
-    // Fuego al subir racha / eclosionar, y también al entrar al chat si ya hay racha activa.
-    final enterFire = !_enterFirePlayed && next.showPet && next.streakDays > 0;
-    if (streakUp || hatched || enterFire) {
+    if (streakUp || hatched) {
       _petStreakAnim = true;
-      if (enterFire) _enterFirePlayed = true;
       if (streakUp) _petStreakAnimAt = next.streakDays;
     }
   }

@@ -66,11 +66,13 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _src = null;
-      _loading = true;
-    });
-    unawaited(PetEmoteAssets.ensureKey(widget.emoteKey));
+    if (mounted) {
+      setState(() {
+        _src = null;
+        _loading = true;
+      });
+    }
+    await PetEmoteAssets.ensureKey(widget.emoteKey);
     final url = await PetModelCache.resolveEmoteUrl(widget.emoteKey);
     if (!mounted) return;
     setState(() {

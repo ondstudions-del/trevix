@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.16 (compilación de Android 166)
+- Fuego: ya no se dispara al abrir el chat (solo al subir racha o eclosionar).
+- Mascota y emotes 3D restaurados en burbuja/mensajes (con CSS transparente del WebView).
+
 ## Alpha 4.3.15 (compilación de Android 165)
 - Mascota/emotes: sin mancha blanca del WebView (CSS transparente, sin blur sobre 3D, burbuja solo con poster).
 - Fuego Lottie al reentrar a un chat con racha activa; overlay de emote más legible.
