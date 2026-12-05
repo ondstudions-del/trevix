@@ -51,6 +51,9 @@ import 'photo_editor.dart';
 import 'private_chats_screens.dart';
 import 'quick_reactions_sheet.dart';
 import 'view_once_viewer.dart';
+import '../../core/pet_assets.dart';
+import '../../models/pet_streak.dart';
+import 'pet_streak_ui.dart';
 
 /// Conversación privada o de grupo. Sin [conversationId], el primer mensaje abre la conversación con [user].
 class ChatScreen extends StatefulWidget {
@@ -115,6 +118,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int _voiceSeconds = 0;
   bool _voiceOnce = false;
 
+  PetStreak? _pet;
+  int _petStreakAnimAt = 0;
+  bool _petStreakAnim = false;
+
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
   String get _partnerName => _conversation?.title ?? _user?.displayName ?? '';
@@ -160,6 +167,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_scroll.hasClients && _scroll.position.extentAfter < 300) _loadOlder();
     });
     _expiry = Timer.periodic(const Duration(seconds: 10), (_) => _dropExpired());
+    unawaited(PetAssets.ensureLatest());
     if (_id != null) {
       AndroidPush.activeChat(_id!);
       final seed = widget.conversation;
@@ -307,6 +315,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final history = results[1];
       final list = history.list.map(Message.fromJson).where((m) => !m.expired).toList();
       setState(() {
+        _mergePetState(results[0].map['pet']);
         _conversation = conv;
         _applyPartnerPresence(conv);
         if (!revalidate) {
@@ -370,9 +379,69 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final res = await api.get('conversations/$_id');
       if (!mounted) return;
       final conv = Conversation.fromJson(res.map);
-      setState(() => _conversation = conv);
+      setState(() {
+        _mergePetState(res.map['pet']);
+        _conversation = conv;
+      });
       _decrypt(conv.pinned);
     } catch (_) {}
+  }
+
+  void _mergePetState(dynamic raw) {
+    if (raw is! Map || (_conversation?.isGroup ?? true)) {
+      _pet = null;
+      return;
+    }
+    final next = PetStreak.fromJson(asMap(raw));
+    if (next.status == 'none' || next.isDeclined) {
+      _pet = null;
+      return;
+    }
+    final prev = _pet?.streakDays ?? 0;
+    _pet = next;
+    if (next.streakDays > prev && next.streakDays > _petStreakAnimAt) {
+      _petStreakAnim = true;
+      _petStreakAnimAt = next.streakDays;
+    }
+  }
+
+  void _applyPet(dynamic raw) {
+    if (!mounted) return;
+    setState(() => _mergePetState(raw));
+  }
+
+  Future<void> _acceptPet() async {
+    if (_id == null) return;
+    try {
+      final res = await api.post('conversations/$_id/pet/accept');
+      _applyPet(res.map['pet']);
+      if (mounted) toast(context, tr('¡Genial! Cuiden el huevo juntos.'));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
+  Future<void> _declinePet() async {
+    if (_id == null) return;
+    try {
+      final res = await api.post('conversations/$_id/pet/decline');
+      _applyPet(res.map['pet']);
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
+  void _openPetPanel() {
+    final id = _id;
+    final pet = _pet;
+    if (id == null || pet == null) return;
+    openPetStreakSheet(
+      context,
+      conversationId: id,
+      pet: pet,
+      partnerName: _partnerName,
+      onUpdated: _reloadConversation,
+    );
   }
 
   /// Descifra los mensajes (y las respuestas citadas) que aún no lo están.
@@ -481,6 +550,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (c != null) {
           _applyPartnerPresence(c, serverOnline: asBool(res.meta['online']), lastSeenAt: asDate(res.meta['last_seen_at']));
         }
+        _mergePetState(res.meta['pet']);
         final now = asStr(res.meta['now']);
         if (now.isNotEmpty) _since = now;
       });
@@ -1579,6 +1649,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ]),
               ),
         actions: [
+          if (c != null && !c.isGroup && (_pet?.streakDays ?? 0) > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: PetStreakFireBadge(days: _pet!.streakDays, onTap: _openPetPanel),
+            ),
           if (c != null && !c.isGroup) ...[
             if (LiveKitConfig.of(context)?.audioCalls ?? false)
               IconButton(
@@ -1595,10 +1670,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
         ],
       ),
-      body: Column(children: [
+      body: Stack(children: [
+        Column(children: [
         if ((c?.pinned ?? const []).isNotEmpty) _pinnedBanner(c!.pinned),
         if (_locked) _lockedBanner(),
         if (_unreadSent > 0) _unreadSentBanner(),
+        if (_pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
+        if (_pet != null && _pet!.showPet) PetChatStrip(pet: _pet!, onTap: _openPetPanel),
         Expanded(child: ChatWallpaper(name: ChatWallpaper.resolve(c?.wallpaper), child: _body())),
         if (blocked != null)
           Container(
@@ -1615,6 +1693,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           )
         else
           _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
+      ]),
+        if (_petStreakAnim)
+          PetStreakCelebration(onDone: () {
+            if (mounted) setState(() => _petStreakAnim = false);
+          }),
       ]),
     );
   }

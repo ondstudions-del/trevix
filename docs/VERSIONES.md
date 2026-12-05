@@ -9,6 +9,17 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.1 (compilación de Android 151)
+- Notificaciones: menú **⋯** solo al deslizar la fila hacia la izquierda (sin ⋮ fijo en la fila).
+
+## Alpha 4.3.0 (compilación de Android 150)
+- **Rachas con mascota** en chats directos (estilo TikTok): invitación «¿Quieres criar una mascota conmigo?», huevo 3D, racha con fuego, eclosión a dragón bebé a los 3 días, misiones de crecimiento, nombre y ocultar en ajustes del chat.
+- Modelos **GLB** y animación **Lottie** se descargan del servidor (no van en el APK).
+
+## Alpha 4.2.9 (compilación de Android 149)
+- Notificaciones: deslizar para **Eliminar** o **Más opciones**; menú **No me importa** y **Desactivar** (campana del perfil).
+- Bandeja agrupada **Hoy**, **Ayer**, **Últimos 7 días** y **Anteriores** (app y web).
+
 ## Alpha 4.2.8 (compilación de Android 148)
 - Corrección: al enviar un regalo por chat ya no se crea un mensaje falso del destinatario.
 - Banner de agradecimiento centrado, con animación y copy más claro.

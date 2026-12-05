@@ -11,6 +11,7 @@ import '../../core/nav.dart';
 import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../models/pet_streak.dart';
 import '../../widgets/chat_wallpaper.dart';
 import '../../widgets/common.dart';
 import '../../widgets/report_sheet.dart';
@@ -43,6 +44,7 @@ class ChatInfoScreen extends StatefulWidget {
 class _ChatInfoScreenState extends State<ChatInfoScreen> {
   late Conversation _c = widget.conversation;
   int _requests = 0;
+  PetStreak? _pet;
 
   ChatOptions get _options => _c.options ?? ChatOptions();
   GroupInfo? get _g => _c.group;
@@ -58,7 +60,12 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     try {
       final res = await api.get('conversations/${_c.id}');
       if (!mounted) return;
-      setState(() => _c = Conversation.fromJson(res.map));
+      final petRaw = res.map['pet'];
+      setState(() {
+        _c = Conversation.fromJson(res.map);
+        _pet = petRaw is Map ? PetStreak.fromJson(asMap(petRaw)) : null;
+        if (_pet != null && !_pet!.isActive) _pet = null;
+      });
       if (_c.isGroup && _admin) {
         final members = await api.get('groups/${_c.id}/members');
         if (mounted) setState(() => _requests = asInt(members.meta['requests']));
@@ -407,6 +414,24 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                   onTap: _chooseWallpaper,
                 ),
                 if (!c.isGroup) SettingsRow(icon: CupertinoIcons.textformat, color: Tx.pink, label: tr('Apodo'), value: c.nickname ?? '', onTap: _editNickname),
+                if (!c.isGroup && _pet != null)
+                  SettingsRow(
+                    icon: CupertinoIcons.cube_box_fill,
+                    color: Tx.cyan,
+                    label: tr('Mostrar mascota en el chat'),
+                    trailing: CupertinoSwitch(
+                      value: !_pet!.petHidden,
+                      activeColor: Tx.purple500,
+                      onChanged: (on) async {
+                        try {
+                          final res = await api.patch('conversations/${c.id}/pet', {'pet_hidden': !on});
+                          if (mounted) setState(() => _pet = PetStreak.fromJson(asMap(res.map['pet'])));
+                        } catch (e) {
+                          if (mounted) toastError(context, e);
+                        }
+                      },
+                    ),
+                  ),
               ]),
               SettingsGroup(title: tr('Privacidad y ayuda'), children: [
                 SettingsRow(
