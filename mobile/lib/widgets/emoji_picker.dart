@@ -1,36 +1,79 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/api.dart';
 import '../core/i18n.dart';
+import '../core/nav.dart';
+import '../core/paged.dart';
 import '../core/theme.dart';
+import '../models/models.dart';
+import '../models/pet_streak.dart';
+import 'common.dart';
+import 'emoji_text.dart';
 
-/// Emojis por categoría (los del teclado de iOS más usados). Se dibujan con la fuente del sistema.
+/// Emojis por categoría (los más usados y bien soportados en iOS/Android).
 const emojiCategories = <(String, IconData, String)>[
   ('Caras', CupertinoIcons.smiley,
-      '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 🫠 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🫢 🫣 🤫 🤔 🫡 🤐 🤨 😐 😑 😶 🫥 😏 😒 🙄 😬 😮‍💨 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 😵‍💫 🤯 🤠 🥳 🥸 😎 🤓 🧐 😕 🫤 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾'),
+      '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 🥲 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾'),
   ('Gestos', CupertinoIcons.hand_raised,
-      '👋 🤚 🖐️ ✋ 🖖 🫱 🫲 🫳 🫴 👌 🤌 🤏 ✌️ 🤞 🫰 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 🫵 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 🫶 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦵 🦶 👂 👃 🧠 👀 👁️ 👅 👄 🫦 🙋 🙆 🙅 🤷 🤦 💁 🙇 🧏 💃 🕺 👯 🏃 🚶 🧍'),
+      '👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦵 🦶 👂 👃 🧠 👀 👁️ 👅 👄 🙋 🙆 🙅 🤷 🤦 💁 🙇 💃 🕺 👯 🏃 🚶 🧍'),
   ('Corazones', CupertinoIcons.heart,
-      '❤️ 🩷 🧡 💛 💚 💙 🩵 💜 🖤 🩶 🤍 🤎 💔 ❤️‍🔥 ❤️‍🩹 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 💌 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 💭 💤 ✨ 🔥 ⭐ 🌟 ⚡ 🌈 ☀️ 🌙'),
-  ('Animales', CupertinoIcons.paw,
-      '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🦖 🐙 🦑 🦀 🐠 🐬 🐳 🦈 🐊 🐘 🦒 🦓 🐪 🐎 🐕 🐈 🐓 🦚 🦜 🌵 🌲 🌴 🌱 🌿 🍀 🍁 🍂 🌷 🌹 🌺 🌸 🌼 🌻 💐'),
+      '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 💌 💋 💯 💢 💥 💫 💦 💨 💬 💭 💤 ✨ 🔥 ⭐ 🌟 ⚡ 🌈 ☀️ 🌙'),
+  ('Animales', CupertinoIcons.circle_grid_3x3_fill,
+      '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🐤 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🦖 🐙 🦑 🦀 🐠 🐬 🐳 🦈 🐊 🐘 🦒 🦓 🐪 🐎 🐕 🐈 🐓 🦚 🦜 🌵 🌲 🌳 🌱 🌿 🍀 🍁 🍂 🌷 🌹 🌺 🌸 🌼 🌻 💐'),
   ('Comida', CupertinoIcons.cart,
-      '🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🍆 🥔 🥕 🌽 🌶️ 🥒 🥦 🍄 🥜 🍞 🥐 🥖 🧀 🥚 🍳 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍣 🍱 🍤 🍙 🍚 🍦 🍩 🍪 🎂 🍰 🧁 🍫 🍬 🍭 🍿 ☕ 🍵 🧋 🥤 🍺 🍻 🥂 🍷 🍸 🍹 🍾'),
+      '🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🍆 🥔 🥕 🌽 🌶️ 🥒 🥦 🍄 🥜 🍞 🥐 🥖 🧀 🥚 🍳 🥓 🥩 🍗 🍖 🌭 🍔 🍟 🍕 🥪 🌮 🌯 🥗 🍝 🍜 🍲 🍣 🍱 🍤 🍙 🍚 🍦 🍩 🍪 🎂 🍰 🧁 🍫 🍬 🍭 🍿 ☕ 🍵 🧃 🍺 🍻 🥂 🍷 🍸 🍹 🍾'),
   ('Actividades', CupertinoIcons.sportscourt,
-      '⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥊 🥋 ⛳ 🛹 🛼 ⛸️ 🎿 🏂 🏋️ 🤸 ⛹️ 🤾 🏌️ 🏄 🏊 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🎗️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 🎯 🎳 🎮 🎰 🧩 🎉 🎊 🎈 🎁 🪅'),
+      '⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥊 🥋 ⛳ 🛹 ⛸️ 🎿 🏂 🏋️ 🤸 ⛹️ 🤾 🏌️ 🏄 🏊 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🎫 🎟️ 🎪 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🎷 🎺 🎸 🎻 🎲 🎯 🎳 🎮 🎰 🎉 🎊 🎈 🎁'),
   ('Viajes', CupertinoIcons.airplane,
       '🚗 🚕 🚙 🚌 🏎️ 🚓 🚑 🚒 🚚 🚜 🏍️ 🛵 🚲 🛴 🚨 🚆 🚇 ✈️ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚤 🛳️ ⚓ 🗺️ 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🏕️ 🏠 🏡 🏢 🏥 🏦 🏨 ⛪ 🕌 🌅 🌄 🌇 🌆 🌃 🌉 🌌 🎆 🎇'),
   ('Objetos', CupertinoIcons.lightbulb,
-      '⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ 💡 🔦 🕯️ 💸 💵 💰 💳 💎 🔧 🔨 🛠️ 🔑 🗝️ 🔒 🔓 🧸 🪄 🎀 🛍️ 🎓 👑 💍 👓 🕶️ 👗 👠 👟 🧢 🎒 📚 📖 ✏️ 🖊️ 📝 📌 📎 ✂️ 📅 📈 📉 🧪 💊 🩹'),
+      '⌚ 📱 💻 ⌨️ 🖥️ 🖨️ 🖱️ 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 🎙️ ⏰ ⌛ 💡 🔦 🕯️ 💸 💵 💰 💳 💎 🔧 🔨 🛠️ 🔑 🗝️ 🔒 🔓 🧸 🎀 🛍️ 🎓 👑 💍 👓 🕶️ 👗 👠 👟 🧢 🎒 📚 📖 ✏️ 🖊️ 📝 📌 📎 ✂️ 📅 📈 📉 🧪 💊 🩹'),
   ('Símbolos', CupertinoIcons.number,
-      '✅ ☑️ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ ❓ ❔ ❗ ❕ ‼️ ⁉️ 💲 ♻️ ⚠️ 🚫 ⛔ 🔞 📵 🆗 🆒 🆕 🆓 🆙 🆘 🔝 🔜 ⏩ ⏪ ▶️ ⏸️ ⏹️ 🔀 🔁 🔂 🎵 🎶 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ 🔄 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔷 🔶 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓'),
+      '✅ ☑️ ✔️ ❌ ❎ ➕ ➖ ➗ ✖️ ❓ ❔ ❗ ❕ ‼️ ⁉️ 💲 ♻️ ⚠️ 🚫 ⛔ 🔞 📵 🆗 🆒 🆕 🆓 🆙 🆘 🔝 🔜 ⏩ ⏪ ▶️ ⏸️ ⏹️ 🔀 🔁 🔂 🎵 🎶 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ 🔄 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔷 🔶'),
   ('Banderas', CupertinoIcons.flag,
       '🏳️ 🏴 🏁 🚩 🏳️‍🌈 🇨🇴 🇲🇽 🇦🇷 🇨🇱 🇵🇪 🇪🇨 🇻🇪 🇧🇴 🇺🇾 🇵🇾 🇨🇷 🇵🇦 🇬🇹 🇭🇳 🇸🇻 🇳🇮 🇨🇺 🇩🇴 🇵🇷 🇪🇸 🇺🇸 🇨🇦 🇧🇷 🇬🇧 🇫🇷 🇮🇹 🇩🇪 🇵🇹 🇯🇵 🇰🇷 🇨🇳 🇮🇳'),
 ];
 
+/// Emotes de mascota / racha (se envían como texto emoji).
+const petEmotes = <(String, String)>[
+  ('🔥', 'Racha'),
+  ('🥚', 'Huevo'),
+  ('🐉', 'Dragón'),
+  ('✨', 'Brillo'),
+  ('💕', 'Cariño'),
+  ('⭐', 'Estrella'),
+  ('🐣', 'Pollito'),
+  ('🦄', 'Unicornio'),
+  ('🐱', 'Gato'),
+  ('🐶', 'Perro'),
+  ('🦊', 'Zorro'),
+  ('🐼', 'Panda'),
+  ('🦁', 'León'),
+  ('🐻', 'Oso'),
+  ('🐸', 'Rana'),
+  ('💫', 'Magia'),
+];
+
 /// Emojis rápidos para comentar y reaccionar.
 const quickEmojis = ['❤️', '😂', '😍', '🔥', '👏', '😮', '😢', '🙌'];
+
+/// Resultado del teclado del chat: emoji, sticker/GIF o acción de mascota.
+class ChatKeyboardPick {
+  const ChatKeyboardPick.emoji(this.emoji) : gif = null, petInvite = false;
+  const ChatKeyboardPick.gif(this.gif) : emoji = null, petInvite = false;
+  const ChatKeyboardPick.petInvite()
+      : emoji = null,
+        gif = null,
+        petInvite = true;
+
+  final String? emoji;
+  final Gif? gif;
+  final bool petInvite;
+}
 
 /// Recientes del teléfono (los últimos 24 elegidos).
 class RecentEmojis {
@@ -53,7 +96,9 @@ class RecentEmojis {
   }
 }
 
-/// Cuadrícula de emojis con pestañas por categoría y «Recientes». [dark] para pantallas sobre fotos o video.
+Widget _emojiGlyph(String e, {double size = 28}) => Text(e, style: emojiGlyphStyle(fontSize: size), textAlign: TextAlign.center);
+
+/// Cuadrícula de emojis con pestañas por categoría y «Recientes».
 class EmojiGrid extends StatefulWidget {
   const EmojiGrid({super.key, required this.onPick, this.dark = false, this.height = 300});
 
@@ -128,7 +173,7 @@ class _EmojiGridState extends State<EmojiGrid> {
               return InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => _pick(e),
-                child: Center(child: Text(e, style: const TextStyle(fontSize: 28))),
+                child: Center(child: _emojiGlyph(e)),
               );
             },
           ),
@@ -138,7 +183,7 @@ class _EmojiGridState extends State<EmojiGrid> {
   }
 }
 
-/// Hoja con la cuadrícula de emojis. Devuelve el emoji elegido.
+/// Hoja solo de emojis (comentarios, etc.).
 Future<String?> pickEmoji(BuildContext context, {bool dark = false}) {
   return showModalBottomSheet<String>(
     context: context,
@@ -158,4 +203,325 @@ Future<String?> pickEmoji(BuildContext context, {bool dark = false}) {
       ]),
     ),
   );
+}
+
+/// Teclado del chat: Emoji · Stickers · Favoritos · Mascota.
+Future<ChatKeyboardPick?> pickChatKeyboard(
+  BuildContext context, {
+  PetStreak? pet,
+  bool allowPet = true,
+  bool allowStickers = true,
+}) {
+  return showModalBottomSheet<ChatKeyboardPick>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    isScrollControlled: true,
+    builder: (ctx) => _ChatKeyboardSheet(pet: pet, allowPet: allowPet, allowStickers: allowStickers),
+  );
+}
+
+class _ChatKeyboardSheet extends StatefulWidget {
+  const _ChatKeyboardSheet({this.pet, required this.allowPet, required this.allowStickers});
+
+  final PetStreak? pet;
+  final bool allowPet;
+  final bool allowStickers;
+
+  @override
+  State<_ChatKeyboardSheet> createState() => _ChatKeyboardSheetState();
+}
+
+class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
+  late int _section; // 0 emoji, 1 stickers, 2 favorites, 3 pet
+  final _search = TextEditingController();
+  Timer? _debounce;
+  late Paged<Gif> _list;
+  final Set<String> _favorites = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _section = 0;
+    _list = Paged<Gif>('gifs/sticker', Gif.fromJson);
+    if (widget.allowStickers) {
+      _loadFavorites();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _search.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFavorites() async {
+    try {
+      final res = await api.get('me/stickers/favorites');
+      if (!mounted) return;
+      setState(() => _favorites
+        ..clear()
+        ..addAll(res.list.map((j) => asStr(j['id'])).where((id) => id.isNotEmpty)));
+    } catch (_) {}
+  }
+
+  void _setSection(int i) {
+    if (i == _section) return;
+    setState(() => _section = i);
+    if (i == 1 || i == 2) _reloadGifs();
+  }
+
+  void _reloadGifs() {
+    final old = _list;
+    final onFav = _section == 2;
+    final next = onFav
+        ? Paged<Gif>('me/stickers/favorites', Gif.fromJson)
+        : Paged<Gif>('gifs/sticker', Gif.fromJson, query: {if (_search.text.trim().isNotEmpty) 'q': _search.text.trim()});
+    setState(() => _list = next);
+    next.refresh();
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  Future<void> _toggleFavorite(Gif gif) async {
+    if (gif.id.isEmpty) return;
+    final saved = _favorites.contains(gif.id);
+    setState(() => saved ? _favorites.remove(gif.id) : _favorites.add(gif.id));
+    try {
+      if (saved) {
+        await api.delete('me/stickers/favorites/${Uri.encodeComponent(gif.id)}');
+        if (_section == 2 && mounted) setState(() => _list.items.removeWhere((g) => g.id == gif.id));
+      } else {
+        await api.post('me/stickers/favorites', {'id': gif.id, 'kind': gif.kind});
+      }
+      if (mounted) toast(context, saved ? tr('Quitado de favoritos.') : tr('Guardado en favoritos.'));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => saved ? _favorites.add(gif.id) : _favorites.remove(gif.id));
+      toastError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final height = (mq.size.height * .55).clamp(360.0, 520.0);
+    final sections = <(String, IconData)>[
+      (tr('Emoji'), CupertinoIcons.smiley),
+      if (widget.allowStickers) (tr('Stickers'), CupertinoIcons.square_grid_2x2),
+      if (widget.allowStickers) (tr('Favoritos'), CupertinoIcons.star_fill),
+      if (widget.allowPet) (tr('Mascota'), CupertinoIcons.paw),
+    ];
+    // Map visible index → logical section id
+    final logical = <int>[
+      0,
+      if (widget.allowStickers) 1,
+      if (widget.allowStickers) 2,
+      if (widget.allowPet) 3,
+    ];
+    final visibleIndex = logical.indexOf(_section).clamp(0, sections.length - 1);
+
+    return Container(
+      height: height + mq.padding.bottom,
+      padding: EdgeInsets.only(bottom: mq.padding.bottom),
+      decoration: BoxDecoration(
+        color: Tx.surface1,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: Column(children: [
+        const SizedBox(height: 8),
+        Container(width: 38, height: 4, decoration: BoxDecoration(color: Tx.border, borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 44,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            children: [
+              for (var i = 0; i < sections.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: ChoiceChip(
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(sections[i].$2, size: 16, color: i == visibleIndex ? Colors.white : Tx.muted),
+                      const SizedBox(width: 6),
+                      Text(sections[i].$1, style: Tx.body(13, weight: FontWeight.w700, color: i == visibleIndex ? Colors.white : Tx.text)),
+                    ]),
+                    selected: i == visibleIndex,
+                    onSelected: (_) => _setSection(logical[i]),
+                    selectedColor: Tx.purple500,
+                    backgroundColor: Tx.surface3,
+                    side: BorderSide.none,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(child: _body()),
+      ]),
+    );
+  }
+
+  Widget _body() {
+    if (_section == 0) {
+      return EmojiGrid(height: 400, onPick: (e) => Navigator.pop(context, ChatKeyboardPick.emoji(e)));
+    }
+    if (_section == 3) return _petBody();
+    return _stickersBody();
+  }
+
+  Widget _stickersBody() {
+    final onFav = _section == 2;
+    return Column(children: [
+      if (!onFav)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+          child: TextField(
+            controller: _search,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) {
+              _debounce?.cancel();
+              _debounce = Timer(const Duration(milliseconds: 400), () {
+                if (mounted) setState(_reloadGifs);
+              });
+            },
+            style: Tx.body(15),
+            decoration: fieldDecoration(tr('Buscar stickers'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
+          ),
+        )
+      else
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+          child: Text(tr('Mantén presionado para quitar de favoritos.'), style: Tx.body(12.5, color: Tx.muted)),
+        ),
+      Expanded(
+        child: ListenableBuilder(
+          listenable: _list,
+          builder: (context, _) {
+            if (_list.items.isEmpty) {
+              if (_list.error != null) return ErrorState(error: _list.error!, onRetry: _list.retry);
+              if (_list.loading || !_list.loaded) {
+                if (!_list.loading && !_list.loaded) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && (_section == 1 || _section == 2)) _list.refresh();
+                  });
+                }
+                return const Loading();
+              }
+              return EmptyState(
+                icon: onFav ? CupertinoIcons.star : CupertinoIcons.square_grid_2x2,
+                title: onFav ? tr('Sin favoritos') : tr('Sin resultados'),
+                message: onFav ? tr('Mantén presionado un sticker para guardarlo aquí.') : tr('Prueba con otra palabra.'),
+              );
+            }
+            return NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.metrics.extentAfter < 400) _list.loadMore();
+                return false;
+              },
+              child: GridView.builder(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                itemCount: _list.items.length,
+                itemBuilder: (_, i) {
+                  final gif = _list.items[i];
+                  return GestureDetector(
+                    onTap: () => Navigator.pop(context, ChatKeyboardPick.gif(gif)),
+                    onLongPress: () => _toggleFavorite(gif),
+                    child: Stack(fit: StackFit.expand, children: [
+                      Container(
+                        decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(12)),
+                        clipBehavior: Clip.antiAlias,
+                        child: NetImage(gif.url, fit: BoxFit.contain),
+                      ),
+                      if (_favorites.contains(gif.id))
+                        const Positioned(
+                          top: 4,
+                          right: 4,
+                          child: Icon(CupertinoIcons.star_fill, size: 14, color: Color(0xFFFFC53D)),
+                        ),
+                    ]),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text('Powered by GIPHY', style: Tx.body(11, weight: FontWeight.w600, color: Tx.subtle)),
+      ),
+    ]);
+  }
+
+  Widget _petBody() {
+    final pet = widget.pet;
+    final active = pet != null && pet.isActive;
+    final invite = pet != null && pet.isInvite;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      children: [
+        if (active) ...[
+          Row(children: [
+            Icon(CupertinoIcons.flame_fill, color: Tx.warning, size: 22),
+            const SizedBox(width: 8),
+            Text(
+              tr('Racha: {n} días', {'n': '${pet.streakDays}'}),
+              style: Tx.display(16, weight: FontWeight.w700),
+            ),
+          ]),
+          const SizedBox(height: 4),
+          Text(pet.displayName, style: Tx.body(13.5, color: Tx.muted)),
+          const SizedBox(height: 14),
+          Text(tr('Emotes de mascota'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.subtle)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final e in petEmotes)
+                InkWell(
+                  onTap: () => Navigator.pop(context, ChatKeyboardPick.emoji(e.$1)),
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: 64,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(14), border: Border.all(color: Tx.border)),
+                    child: Column(children: [
+                      _emojiGlyph(e.$1, size: 26),
+                      const SizedBox(height: 4),
+                      Text(tr(e.$2), style: Tx.body(10, color: Tx.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        ] else if (invite) ...[
+          Text(tr('Invitación pendiente'), style: Tx.display(16, weight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text(
+            pet.myAccepted
+                ? tr('Esperando a que la otra persona acepte…')
+                : tr('Hay una invitación para criar una mascota en este chat. Acéptala en la tarjeta de arriba.'),
+            style: Tx.body(13.5, color: Tx.muted, height: 1.35),
+          ),
+        ] else ...[
+          Text(tr('Criar una mascota'), style: Tx.display(16, weight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text(
+            tr('Invita a esta persona a criar una mascota juntos: huevo 3D, racha diaria y emotes especiales.'),
+            style: Tx.body(13.5, color: Tx.muted, height: 1.35),
+          ),
+          const SizedBox(height: 16),
+          GradientButton(
+            label: tr('Invitar a criar mascota'),
+            onPressed: () => Navigator.pop(context, const ChatKeyboardPick.petInvite()),
+            height: 46,
+          ),
+        ],
+      ],
+    );
+  }
 }

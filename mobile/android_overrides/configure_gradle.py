@@ -150,6 +150,8 @@ lines += [
     # Compatibilidad Google Play: páginas de memoria de 16 KB en dispositivos de 64 bits.
     "android.bundle.enableUncompressedNativeLibs=true",
     "android.lint.checkReleaseBuilds=false",
+    # Evita lintVitalAnalyzeRelease (en Windows a menudo falla por JAR bloqueado).
+    "android.experimental.disableLintVital=true",
 ]
 props.write_text("\n".join(lines) + "\n", encoding="utf-8")
 print(props.read_text(encoding="utf-8"))

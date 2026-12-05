@@ -388,7 +388,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   void _mergePetState(dynamic raw) {
-    if (raw is! Map || (_conversation?.isGroup ?? true)) {
+    // Solo limpia en grupos. Si la conversación aún no cargó, no borres el pet.
+    if (raw is! Map || _conversation?.isGroup == true) {
       _pet = null;
       return;
     }
@@ -706,13 +707,40 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickEmoji() async {
-    final emoji = await pickEmoji(context);
-    if (emoji == null || !mounted) return;
+    final allowStickers = context.read<AppState>().feature('gifs');
+    final pick = await pickChatKeyboard(
+      context,
+      pet: _pet,
+      allowPet: !_isGroup && _id != null,
+      allowStickers: allowStickers,
+    );
+    if (pick == null || !mounted) return;
+    if (pick.petInvite) {
+      await _invitePet();
+      return;
+    }
+    if (pick.gif != null) {
+      setState(() => _gif = pick.gif);
+      return;
+    }
+    final emoji = pick.emoji;
+    if (emoji == null) return;
     final sel = _input.selection;
     final text = _input.text;
     final start = sel.isValid ? sel.start : text.length;
     final end = sel.isValid ? sel.end : text.length;
     _input.value = TextEditingValue(text: text.replaceRange(start, end, emoji), selection: TextSelection.collapsed(offset: start + emoji.length));
+  }
+
+  Future<void> _invitePet() async {
+    if (_id == null) return;
+    try {
+      final res = await api.post('conversations/$_id/pet/invite');
+      _applyPet(res.map['pet']);
+      if (mounted) toast(context, tr('Enviaste la invitación para criar una mascota.'));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
   }
 
   void _attachMenu() {

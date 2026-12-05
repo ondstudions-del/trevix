@@ -15,6 +15,12 @@ final class PetStreakController extends ApiController
         Reply::ok(PetStreakService::assets());
     }
 
+    /** POST /conversations/{id}/pet/invite — crea o reabre la invitación a criar mascota. */
+    public function invite(string $id): never
+    {
+        Reply::ok(['pet' => PetStreakService::invite((int) $id, $this->uid())]);
+    }
+
     /** POST /conversations/{id}/pet/accept */
     public function accept(string $id): never
     {

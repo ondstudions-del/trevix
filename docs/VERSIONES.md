@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.3 (compilación de Android 153)
+- Mascota: invitación al escribirse / abrir el chat; teclado con pestaña **Mascota** (invitar, racha, emotes).
+- Teclado: emojis sin rayas (fuente del sistema); pestañas **Stickers**, **Favoritos** y búsqueda.
+
 ## Alpha 4.3.2 (compilación de Android 152)
 - Chat: corregido error interno al abrir conversaciones (MessageService roto por mascotas).
 - Notificaciones: swipe opaco con **Más** / **Eliminar**; menú **No me interesa** y **Desactivar notificaciones**; API delete/mute/not-interested; listado más rápido.

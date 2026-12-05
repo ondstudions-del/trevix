@@ -21,6 +21,7 @@ use Trevix\Api\Controllers\ModerationController as Moderation;
 use Trevix\Api\Controllers\MusicController as Music;
 use Trevix\Api\Controllers\NoteController as Notes;
 use Trevix\Api\Controllers\NotificationController as Notifications;
+use Trevix\Api\Controllers\PetStreakController as PetStreak;
 use Trevix\Api\Controllers\OAuthController as OAuth;
 use Trevix\Api\Controllers\PlaylistController as Playlists;
 use Trevix\Api\Controllers\PostController as Posts;
@@ -305,6 +306,9 @@ return [
     ['GET',    'notifications',                      [Notifications::class, 'index'],              'user'],
     ['POST',   'notifications/read-all',             [Notifications::class, 'readAll'],            'user'],
     ['POST',   'notifications/{id}/read',            [Notifications::class, 'read'],               'user'],
+    ['DELETE', 'notifications/{id}',                 [Notifications::class, 'destroy'],            'user'],
+    ['POST',   'notifications/{id}/not-interested',  [Notifications::class, 'notInterested'],      'user'],
+    ['POST',   'notifications/{id}/mute',            [Notifications::class, 'mute'],               'user'],
 
     // Mensajes
     ['GET',    'conversations',                      [Messages::class, 'index'],                   'user'],
@@ -312,6 +316,12 @@ return [
     ['GET',    'conversations/{id}',                 [Messages::class, 'show'],                    'user'],
     ['POST',   'conversations/{id}/typing',          [Messages::class, 'typing'],                  'user'],
     ['PATCH',  'conversations/{id}',                 [Messages::class, 'update'],                  'user'],
+    ['GET',    'pet-streak/assets',                  [PetStreak::class, 'assets'],                 'user'],
+    ['POST',   'conversations/{id}/pet/invite',      [PetStreak::class, 'invite'],                 'user'],
+    ['POST',   'conversations/{id}/pet/accept',      [PetStreak::class, 'accept'],                 'user'],
+    ['POST',   'conversations/{id}/pet/decline',     [PetStreak::class, 'decline'],                'user'],
+    ['PATCH',  'conversations/{id}/pet',             [PetStreak::class, 'update'],                 'user'],
+    ['DELETE', 'conversations/{id}/pet',             [PetStreak::class, 'destroy'],                'user'],
     ['GET',    'conversations/{id}/messages',        [Messages::class, 'messages'],                'user'],
     ['GET',    'conversations/{id}/search',          [Messages::class, 'search'],                  'user'],
     ['POST',   'conversations/{id}/messages',        [Messages::class, 'reply'],                   'user'],

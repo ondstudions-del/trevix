@@ -64,7 +64,8 @@ final class MessageController extends ApiController
         $partnerId = (int) $conversation['user']['id'];
         $pet = null;
         try {
-            $pet = PetStreakService::present((int) $conversation['id'], $uid);
+            // touch: crea la invitación en DMs existentes (antes solo al abrir un chat nuevo vacío).
+            $pet = PetStreakService::touch((int) $conversation['id'], $uid);
         } catch (\Throwable $e) {
             error_log('TREVIX pet streak show: ' . $e->getMessage());
         }

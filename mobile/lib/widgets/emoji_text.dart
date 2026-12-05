@@ -1,5 +1,21 @@
 import 'package:flutter/material.dart';
 
+/// Estilo para dibujar emojis con la fuente del sistema (evita rayas/tofu al heredar Inter).
+TextStyle emojiGlyphStyle({double fontSize = 28, Color? color, double height = 1.15}) => TextStyle(
+      inherit: false,
+      fontSize: fontSize,
+      height: height,
+      color: color ?? const Color(0xFF000000),
+      fontFamilyFallback: const [
+        'Apple Color Emoji',
+        'Segoe UI Emoji',
+        'Noto Color Emoji',
+        'NotoColorEmoji',
+        'Android Emoji',
+        'sans-serif',
+      ],
+    );
+
 /// Secuencias de emoji: pictogramas, banderas, tonos de piel, selector de variante (FE0F), unión (200D) y etiquetas.
 final emojiRun = RegExp(
   r'(?:[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{3030}\u{303D}\u{3297}\u{3299}\u{00A9}\u{00AE}\u{2122}\u{2139}\u{24C2}\u{E0020}-\u{E007F}][\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}\u{20E3}]*|[#*0-9]\u{FE0F}?\u{20E3})+',
@@ -22,7 +38,14 @@ List<InlineSpan> emojiSpans(String text, {TextStyle? style}) {
   var last = 0;
   for (final m in emojiRun.allMatches(text)) {
     if (m.start > last) spans.add(TextSpan(text: text.substring(last, m.start), style: style));
-    spans.add(TextSpan(text: m.group(0), style: (style ?? const TextStyle()).copyWith(shadows: const [])));
+    spans.add(TextSpan(
+      text: m.group(0),
+      style: emojiGlyphStyle(
+        fontSize: style?.fontSize ?? 16,
+        color: style?.color,
+        height: style?.height ?? 1.15,
+      ).copyWith(shadows: const []),
+    ));
     last = m.end;
   }
   if (last < text.length) spans.add(TextSpan(text: text.substring(last), style: style));
