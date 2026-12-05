@@ -14,11 +14,12 @@ import '../../core/api.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/pet_assets.dart';
-import '../../core/pet_model_server.dart';
+import '../../core/pet_model_cache.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../models/pet_streak.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 
 /// Chip estilo TikTok: 🔥×N en morado.
 class PetStreakChip extends StatelessWidget {
@@ -73,7 +74,7 @@ class PetModelView extends StatefulWidget {
 
 class _PetModelViewState extends State<PetModelView> {
   String? _src;
-  bool _loading = true;
+  bool _loading = false;
 
   @override
   void initState() {
@@ -88,10 +89,19 @@ class _PetModelViewState extends State<PetModelView> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    await PetAssets.ensureLatest();
-    final key = widget.stage == 'baby' ? 'baby_dragon' : 'dragon_egg';
-    final url = await PetModelServer.urlFor(key);
+    final key = PetModelCache.keyForStage(widget.stage);
+    final cached = PetModelCache.srcByKey[key];
+    if (cached != null) {
+      if (mounted && _src != cached) {
+        setState(() {
+          _src = cached;
+          _loading = false;
+        });
+      }
+      return;
+    }
+    if (_src == null && mounted) setState(() => _loading = true);
+    final url = await PetModelCache.resolveUrl(key);
     if (!mounted) return;
     setState(() {
       _src = url;
@@ -102,7 +112,19 @@ class _PetModelViewState extends State<PetModelView> {
   @override
   Widget build(BuildContext context) {
     final src = _src;
-    if (_loading || src == null) {
+    if (_loading && src == null) {
+      return SizedBox(
+        height: widget.height,
+        child: Center(
+          child: SizedBox(
+            width: 28,
+            height: 28,
+            child: CircularProgressIndicator(strokeWidth: 2, color: Tx.alpha(Tx.purple500, .6)),
+          ),
+        ),
+      );
+    }
+    if (src == null) {
       return SizedBox(
         height: widget.height,
         child: Center(
@@ -113,19 +135,20 @@ class _PetModelViewState extends State<PetModelView> {
         ),
       );
     }
+    final viewer = ModelViewer(
+      key: ValueKey('pet-${widget.stage}-$src'),
+      src: src,
+      alt: tr('Mascota de racha'),
+      autoRotate: widget.autoRotate,
+      cameraControls: widget.interactive,
+      disableZoom: !widget.interactive,
+      backgroundColor: Colors.transparent,
+    );
     return SizedBox(
       height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(Tx.radiusLg),
-        child: ModelViewer(
-          key: ValueKey('${widget.stage}-$src-${widget.interactive}'),
-          src: src,
-          alt: tr('Mascota de racha'),
-          autoRotate: widget.autoRotate,
-          cameraControls: widget.interactive,
-          disableZoom: !widget.interactive,
-          backgroundColor: Colors.transparent,
-        ),
+        child: widget.interactive ? viewer : IgnorePointer(child: viewer),
       ),
     );
   }
@@ -150,6 +173,7 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
   Offset? _offset;
   Offset _velocity = Offset.zero;
   bool _dragging = false;
+  double _panTravel = 0;
   Timer? _inertia;
   Size _lastSize = Size.zero;
 
@@ -157,6 +181,7 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
   void initState() {
     super.initState();
     _restore();
+    unawaited(PetModelCache.warmAssets());
   }
 
   @override
@@ -223,70 +248,82 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
             Positioned(
               left: pos.dx,
               top: pos.dy,
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onTap();
-                },
-                onPanStart: (_) {
-                  _inertia?.cancel();
-                  _inertia = null;
-                  setState(() {
-                    _dragging = true;
-                    _velocity = Offset.zero;
-                  });
-                },
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) => _panTravel = 0,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) {
+                    _inertia?.cancel();
+                    _inertia = null;
+                    _panTravel = 0;
+                    setState(() {
+                      _dragging = true;
+                      _velocity = Offset.zero;
+                    });
+                  },
                 onPanUpdate: (d) {
+                  _panTravel += d.delta.distance;
                   setState(() {
-                    _offset = _clamp(pos + d.delta, size);
+                    final base = _offset ?? pos;
+                    _offset = _clamp(base + d.delta, size);
                     _velocity = d.delta * 60;
                   });
                 },
-                onPanEnd: (d) {
-                  setState(() => _dragging = false);
-                  _velocity = d.velocity.pixelsPerSecond;
-                  if (_velocity.distance > 80) {
-                    _startInertia();
-                  } else {
-                    final o = _offset;
-                    if (o != null) _persist(o);
-                  }
-                },
-                child: AnimatedScale(
-                  scale: _dragging ? 1.08 : 1,
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  child: Material(
-                    color: Colors.transparent,
-                    elevation: _dragging ? 10 : 3,
-                    shadowColor: Tx.alpha(Tx.purple, .45),
-                    borderRadius: BorderRadius.circular(_bubble / 2),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Container(
-                          width: _bubble,
-                          height: _bubble,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: Tx.brandSoft,
-                            border: Border.all(color: Tx.alpha(Tx.purple500, .5), width: 1.5),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: PetModelView(
-                            stage: pet.stage,
+                  onPanEnd: (d) {
+                    final tap = _panTravel < 14;
+                    setState(() => _dragging = false);
+                    if (tap) {
+                      HapticFeedback.selectionClick();
+                      widget.onTap();
+                    }
+                    _velocity = d.velocity.pixelsPerSecond;
+                    if (_velocity.distance > 80) {
+                      _startInertia();
+                    } else {
+                      final o = _offset;
+                      if (o != null) _persist(o);
+                    }
+                  },
+                  child: AnimatedScale(
+                    scale: _dragging ? 1.08 : 1,
+                    duration: const Duration(milliseconds: 120),
+                    curve: Curves.easeOutCubic,
+                    child: Material(
+                      color: Colors.transparent,
+                      elevation: _dragging ? 10 : 3,
+                      shadowColor: Tx.alpha(Tx.purple, .45),
+                      borderRadius: BorderRadius.circular(_bubble / 2),
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        alignment: Alignment.center,
+                        children: [
+                          Container(
+                            width: _bubble,
                             height: _bubble,
-                            interactive: false,
-                            autoRotate: true,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: Tx.brandSoft,
+                              border: Border.all(color: Tx.alpha(Tx.purple500, .5), width: 1.5),
+                              boxShadow: [
+                                BoxShadow(color: Tx.alpha(Tx.purple, .25), blurRadius: 16, offset: const Offset(0, 6)),
+                              ],
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: PetModelView(
+                              stage: pet.stage,
+                              height: _bubble,
+                              interactive: false,
+                              autoRotate: true,
+                            ),
                           ),
-                        ),
-                        Positioned(
-                          right: -4,
-                          bottom: -2,
-                          child: PetStreakChip(days: pet.streakDays, compact: true),
-                        ),
-                      ],
+                          Positioned(
+                            right: -4,
+                            bottom: -2,
+                            child: PetStreakChip(days: pet.streakDays, compact: true),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -342,7 +379,7 @@ Future<void> openPetStreakSheet(
   required VoidCallback onUpdated,
 }) async {
   PetStreak current = pet;
-  unawaited(PetAssets.ensureLatest());
+  unawaited(PetModelCache.warmAssets());
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -382,89 +419,126 @@ Future<void> openPetStreakSheet(
                   children: [
                     Center(child: Container(width: 40, height: 4, decoration: BoxDecoration(color: Tx.surface4, borderRadius: BorderRadius.circular(4)))),
                     const SizedBox(height: 14),
-                    Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(current.displayName, style: Tx.display(22, weight: FontWeight.w800)),
-                          const SizedBox(height: 2),
-                          Text(tr('Con {name}', {'name': partnerName}), style: Tx.body(13, color: Tx.muted)),
-                        ]),
-                      ),
-                      IconBadgeButton(
-                        icon: CupertinoIcons.pencil,
-                        onTap: () async {
-                          final name = await prompt(ctx, tr('Nombre de la mascota'), hint: tr('Ej. Spark'), initial: current.petName ?? '', action: tr('Guardar'));
-                          if (name != null) await patch({'pet_name': name});
-                        },
-                      ),
-                      IconBadgeButton(
-                        icon: CupertinoIcons.ellipsis,
-                        onTap: () {
-                          actionSheet(ctx, [
-                            SheetAction(tr('Ocultar mascota del chat'), CupertinoIcons.eye_slash, () => patch({'pet_hidden': true})),
-                            SheetAction(tr('Eliminar mascota de racha'), CupertinoIcons.trash, () async {
-                              if (!await confirm(ctx, tr('Eliminar mascota'), tr('Se borrará la racha y la mascota compartida.'), action: tr('Eliminar'), destructive: true)) return;
-                              try {
-                                await api.delete('conversations/$conversationId/pet');
-                                if (ctx.mounted) Navigator.pop(ctx);
-                                onUpdated();
-                              } catch (e) {
-                                if (ctx.mounted) toastError(ctx, e);
-                              }
-                            }, destructive: true),
-                          ], title: tr('Más opciones'));
-                        },
-                      ),
-                    ]),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Text(
-                        current.streakDays == 1 ? tr('1 día de racha') : tr('{n} días de racha', {'n': current.streakDays}),
-                        style: Tx.display(26, weight: FontWeight.w800),
-                      ),
-                      const SizedBox(width: 10),
-                      if (current.streakDays > 0) PetStreakChip(days: current.streakDays),
-                    ]),
-                    const SizedBox(height: 8),
                     Container(
-                      height: 260,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+                      decoration: BoxDecoration(
+                        gradient: Tx.brandSoft,
+                        borderRadius: BorderRadius.circular(Tx.radiusXl),
+                        border: Border.all(color: Tx.alpha(Tx.purple500, .28)),
+                      ),
+                      child: Row(children: [
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            GradientText(current.displayName, style: Tx.display(22, weight: FontWeight.w800)),
+                            const SizedBox(height: 4),
+                            Text(tr('Con {name}', {'name': partnerName}), style: Tx.body(13, color: Tx.muted)),
+                            const SizedBox(height: 10),
+                            Row(children: [
+                              Text(
+                                current.streakDays == 1 ? tr('1 día de racha') : tr('{n} días de racha', {'n': current.streakDays}),
+                                style: Tx.body(13, weight: FontWeight.w700, color: Tx.purple500),
+                              ),
+                              if (current.streakDays > 0) ...[const SizedBox(width: 8), PetStreakChip(days: current.streakDays)],
+                            ]),
+                          ]),
+                        ),
+                        IconBadgeButton(
+                          icon: CupertinoIcons.pencil,
+                          onTap: () async {
+                            final name = await prompt(ctx, tr('Nombre de la mascota'), hint: tr('Ej. Spark'), initial: current.petName ?? '', action: tr('Guardar'));
+                            if (name != null) await patch({'pet_name': name});
+                          },
+                        ),
+                        IconBadgeButton(
+                          icon: CupertinoIcons.ellipsis,
+                          onTap: () {
+                            actionSheet(ctx, [
+                              SheetAction(tr('Ocultar mascota del chat'), CupertinoIcons.eye_slash, () => patch({'pet_hidden': true})),
+                              SheetAction(tr('Eliminar mascota de racha'), CupertinoIcons.trash, () async {
+                                if (!await confirm(ctx, tr('Eliminar mascota'), tr('Se borrará la racha y la mascota compartida.'), action: tr('Eliminar'), destructive: true)) return;
+                                try {
+                                  await api.delete('conversations/$conversationId/pet');
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  onUpdated();
+                                } catch (e) {
+                                  if (ctx.mounted) toastError(ctx, e);
+                                }
+                              }, destructive: true),
+                            ], title: tr('Más opciones'));
+                          },
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                    Container(
+                      height: 268,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Tx.radiusXl),
                         gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Tx.alpha(Tx.purple, .18), Tx.alpha(Tx.cyan, .06), Colors.transparent],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Tx.alpha(Tx.purple, .22),
+                            Tx.alpha(Tx.cyan, .08),
+                            Tx.alpha(Tx.bg, .4),
+                          ],
                         ),
-                        border: Border.all(color: Tx.alpha(Tx.purple500, .22)),
+                        border: Border.all(color: Tx.alpha(Tx.purple500, .3)),
+                        boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .18), blurRadius: 24, offset: const Offset(0, 8))],
                       ),
                       clipBehavior: Clip.antiAlias,
-                      child: PetModelView(stage: current.stage, height: 260, interactive: true, autoRotate: true),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      current.stage == 'egg'
-                          ? tr('Gira el huevo · eclosiona a los 3 días de racha')
-                          : tr('Arrastra y gira a tu dragón'),
-                      textAlign: TextAlign.center,
-                      style: Tx.body(13, color: Tx.muted),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(children: [
-                      Text(tr('{cur}/{max} puntos', {'cur': current.growthPoints, 'max': current.growthNext}), style: Tx.body(13, weight: FontWeight.w600, color: Tx.muted)),
-                      const Spacer(),
-                      Text(tr('Nivel {n}', {'n': current.growthLevel}), style: Tx.body(13, weight: FontWeight.w700, color: Tx.cyan)),
-                    ]),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 10,
-                        backgroundColor: Tx.surface3,
-                        valueColor: AlwaysStoppedAnimation<Color>(Tx.cyan),
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            top: -40,
+                            right: -20,
+                            child: Icon(CupertinoIcons.sparkles, size: 120, color: Tx.alpha(Tx.purple500, .08)),
+                          ),
+                          PetModelView(stage: current.stage, height: 268, interactive: true, autoRotate: true),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 10),
+                    Text(
+                      current.stage == 'egg'
+                          ? tr('Gira y mueve el huevo · eclosiona con 3 días de racha')
+                          : tr('Pellizca, arrastra y gira a tu dragón'),
+                      textAlign: TextAlign.center,
+                      style: Tx.body(13.5, color: Tx.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Tx.surface2,
+                        borderRadius: BorderRadius.circular(Tx.radiusLg),
+                        border: Border.all(color: Tx.border),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          Text(tr('Crecimiento'), style: Tx.display(15, weight: FontWeight.w700)),
+                          const Spacer(),
+                          Text(tr('Nivel {n}', {'n': current.growthLevel}), style: Tx.body(13, weight: FontWeight.w800, color: Tx.cyan)),
+                        ]),
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: LinearProgressIndicator(
+                                value: progress,
+                                minHeight: 10,
+                                backgroundColor: Tx.surface3,
+                                valueColor: AlwaysStoppedAnimation<Color>(Tx.cyan),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text('${current.growthPoints}/${current.growthNext}', style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
+                        ]),
+                      ]),
+                    ),
+                    const SizedBox(height: 22),
                     Text(tr('Ayuda a tu mascota a crecer'), style: Tx.display(16, weight: FontWeight.w700)),
                     const SizedBox(height: 10),
                     for (final m in current.missions)
@@ -473,9 +547,9 @@ Future<void> openPetStreakSheet(
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           decoration: BoxDecoration(
-                            color: Tx.surface2,
+                            color: m.completed ? Tx.alpha(Tx.cyan, .06) : Tx.surface2,
                             borderRadius: BorderRadius.circular(Tx.radiusMd),
-                            border: Border.all(color: m.completed ? Tx.alpha(Tx.cyan, .35) : Tx.border),
+                            border: Border.all(color: m.completed ? Tx.alpha(Tx.cyan, .4) : Tx.border),
                           ),
                           child: Row(children: [
                             Icon(
@@ -488,15 +562,16 @@ Future<void> openPetStreakSheet(
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: Tx.alpha(Tx.cyan, .12),
+                                gradient: m.completed ? Tx.brandSoft : null,
+                                color: m.completed ? null : Tx.surface3,
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: Text('+${m.points}', style: Tx.body(12, weight: FontWeight.w800, color: Tx.cyan)),
+                              child: Text('+${m.points}', style: Tx.body(12, weight: FontWeight.w800, color: m.completed ? Tx.purple500 : Tx.cyan)),
                             ),
                           ]),
                         ),
                       ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     _StreakMilestoneRow(days: current.streakDays),
                   ],
                 ),
@@ -514,34 +589,80 @@ class _StreakMilestoneRow extends StatelessWidget {
 
   final int days;
 
+  static Color _tierColor(int target) => switch (target) {
+        3 => const Color(0xFFFBBF24),
+        10 => const Color(0xFFF97316),
+        30 => const Color(0xFFEF4444),
+        100 => const Color(0xFFEC4899),
+        _ => Tx.purple500,
+      };
+
   @override
   Widget build(BuildContext context) {
     const milestones = [3, 10, 30, 100, 200];
+  final next = milestones.firstWhere((m) => days < m, orElse: () => milestones.last);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(tr('Tus insignias de racha'), style: Tx.display(16, weight: FontWeight.w700)),
-      const SizedBox(height: 12),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          for (final m in milestones)
-            Column(children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: m <= days ? Tx.brandSoft : null,
-                  color: m <= days ? null : Tx.surface3,
-                  border: Border.all(color: m <= days ? Tx.alpha(Tx.purple500, .5) : Tx.border),
+      Row(children: [
+        Text(tr('Tus insignias de racha'), style: Tx.display(16, weight: FontWeight.w700)),
+        const Spacer(),
+        if (days < next)
+          Text(tr('Siguiente: {n}d', {'n': next}), style: Tx.body(12, weight: FontWeight.w600, color: Tx.muted)),
+      ]),
+      const SizedBox(height: 14),
+      SizedBox(
+        height: 118,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: milestones.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 10),
+          itemBuilder: (_, i) {
+            final m = milestones[i];
+            final unlocked = days >= m;
+            final active = !unlocked && m == next;
+            final color = _tierColor(m);
+            return SizedBox(
+              width: 72,
+              child: Column(children: [
+                Container(
+                  width: 58,
+                  height: 58,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: unlocked
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Tx.alpha(color, .35), Tx.alpha(Tx.purple500, .25)],
+                          )
+                        : null,
+                    color: unlocked ? null : Tx.surface3,
+                    border: Border.all(
+                      width: active ? 2 : 1,
+                      color: unlocked ? color : (active ? Tx.purple500 : Tx.border),
+                    ),
+                    boxShadow: unlocked
+                        ? [BoxShadow(color: Tx.alpha(color, .45), blurRadius: 14, offset: const Offset(0, 4))]
+                        : null,
+                  ),
+                  child: Center(
+                    child: Icon(
+                      CupertinoIcons.flame_fill,
+                      size: unlocked ? 26 : 20,
+                      color: unlocked ? color : Tx.subtle,
+                    ),
+                  ),
                 ),
-                child: Center(
-                  child: Text('🔥', style: TextStyle(fontSize: m <= days ? 20 : 16, color: m <= days ? null : Tx.subtle)),
+                const SizedBox(height: 8),
+                Text(
+                  '${m}d',
+                  style: Tx.body(12, weight: FontWeight.w800, color: unlocked ? Tx.text : (active ? Tx.purple500 : Tx.muted)),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Text('${m}d', style: Tx.body(11, weight: FontWeight.w600, color: m <= days ? Tx.text : Tx.muted)),
-            ]),
-        ],
+                if (active)
+                  Text(tr('Próxima'), style: Tx.body(10, weight: FontWeight.w600, color: Tx.muted)),
+              ]),
+            );
+          },
+        ),
       ),
     ]);
   }

@@ -1730,7 +1730,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             else
               _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
           ]),
-          if (_pet != null && _pet!.showPet) PetFloatingBubble(pet: _pet!, onTap: _openPetPanel),
+          if (_pet != null && _pet!.showPet)
+            PetFloatingBubble(
+              key: ValueKey('pet-bubble-${_id ?? 0}-${_pet!.stage}'),
+              pet: _pet!,
+              onTap: _openPetPanel,
+            ),
           if (_petStreakAnim)
             PetStreakCelebration(onDone: () {
               if (mounted) setState(() => _petStreakAnim = false);

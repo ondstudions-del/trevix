@@ -1,0 +1,33 @@
+import 'pet_assets.dart';
+import 'pet_model_server.dart';
+
+/// URLs GLB ya resueltas (evita recargar el WebView al reabrir el chat).
+class PetModelCache {
+  PetModelCache._();
+
+  static final Map<String, String> srcByKey = {};
+  static bool _assetsWarmed = false;
+
+  static Future<void> warmAssets() async {
+    if (_assetsWarmed) return;
+    _assetsWarmed = true;
+    await PetAssets.ensureLatest();
+    await Future.wait([
+      resolveUrl('dragon_egg'),
+      resolveUrl('baby_dragon'),
+    ]);
+  }
+
+  static Future<String?> resolveUrl(String key) async {
+    final hit = srcByKey[key];
+    if (hit != null) return hit;
+    if (await PetAssets.localPath(key) == null) {
+      await PetAssets.ensureLatest();
+    }
+    final url = await PetModelServer.urlFor(key);
+    if (url != null) srcByKey[key] = url;
+    return url;
+  }
+
+  static String keyForStage(String stage) => stage == 'baby' ? 'baby_dragon' : 'dragon_egg';
+}

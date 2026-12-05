@@ -9,6 +9,9 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.8 (compilación de Android 158)
+- Mascota: toque en la burbuja abre «Tu mascota» (WebView ya no bloquea); GLB en caché al reabrir chat; insignias y hoja rediseñadas.
+
 ## Alpha 4.3.7 (compilación de Android 157)
 - Mascota: huevo/dragón 3D real (GLB) con arrastre fluido; hoja «Tu mascota» rediseñada e interactiva; fuego morado Lottie al subir racha; 🔥×N junto al nombre en chat y bandeja (estilo TikTok); eclosión a los 3 días.
 
