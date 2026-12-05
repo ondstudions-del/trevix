@@ -126,6 +126,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int _petStreakAnimAt = 0;
   bool _petStreakAnim = false;
   bool _petTipsDismissed = false;
+  bool _enterFirePlayed = false;
 
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
@@ -410,8 +411,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final streakUp = next.streakDays > prev && next.streakDays > _petStreakAnimAt;
     final hatched = prevStage == 'egg' && next.stage == 'baby';
-    if (streakUp || hatched) {
+    // Fuego al subir racha / eclosionar, y también al entrar al chat si ya hay racha activa.
+    final enterFire = !_enterFirePlayed && next.showPet && next.streakDays > 0;
+    if (streakUp || hatched || enterFire) {
       _petStreakAnim = true;
+      if (enterFire) _enterFirePlayed = true;
       if (streakUp) _petStreakAnimAt = next.streakDays;
     }
   }

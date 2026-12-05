@@ -21,7 +21,7 @@ import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/pet_emote_overlay.dart';
-import '../../widgets/pet_emote_model_view.dart';
+import '../../widgets/pet_emote_thumb.dart';
 import '../../widgets/song_chip.dart';
 import '../../core/pet_emote_assets.dart';
 import '../../core/pet_emote_motions.dart';
@@ -218,18 +218,16 @@ class ChatBubble extends StatelessWidget {
             Text(mine ? tr('Enviaste un emote') : tr('Emote de mascota'), style: Tx.body(12.5, weight: FontWeight.w600, color: soft)),
           ]),
           const SizedBox(height: 10),
+          // Miniatura ligera en la burbuja (sin WebView); el 3D se ve al tocar (overlay).
           ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(
               width: 140,
               height: 140,
-              child: PetEmoteModelView(
+              child: PetEmoteThumb(
                 emoteKey: emote.id,
                 height: 140,
                 pack: pack,
-                animationName: clip,
-                motionId: emote.motion,
-                borderRadius: BorderRadius.circular(16),
               ),
             ),
           ),

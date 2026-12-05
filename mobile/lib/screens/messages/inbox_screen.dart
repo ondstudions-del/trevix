@@ -37,7 +37,7 @@ class InboxScreen extends StatefulWidget {
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
-enum _Filter { all, unread, favorites, groups }
+enum _Filter { all, unread, favorites, groups, streaks }
 
 class _InboxScreenState extends State<InboxScreen> {
   final _search = TextEditingController();
@@ -277,7 +277,11 @@ class _InboxScreenState extends State<InboxScreen> {
         _Filter.unread => _items.where((c) => c.unread > 0).toList(),
         _Filter.favorites => _items.where((c) => c.favorite).toList(),
         _Filter.groups => _items.where((c) => c.isGroup).toList(),
+        _Filter.streaks => _items.where((c) => c.hasPetStreak).toList(),
       };
+
+  List<Conversation> get _streakChats =>
+      _items.where((c) => c.hasPetStreak).toList()..sort((a, b) => b.petStreakDays.compareTo(a.petStreakDays));
 
   Widget _selectionBar() {
     final chosen = _chosen;
@@ -331,6 +335,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final unread = _items.where((c) => c.unread > 0).length;
     final visible = _visible;
     final favorites = _items.where((c) => c.favorite).length;
+    final streakChats = _streakChats;
+    final streaks = streakChats.length;
     final allSelected = visible.isNotEmpty && visible.every((c) => _selected.contains(c.id));
     return PopScope(
       canPop: !_selecting,
@@ -492,6 +498,65 @@ class _InboxScreenState extends State<InboxScreen> {
                       onTap: () => setState(() => _filter = _Filter.favorites),
                     ),
                     _FilterChip(label: tr('Grupos'), selected: _filter == _Filter.groups, onTap: () => setState(() => _filter = _Filter.groups)),
+                    _FilterChip(
+                      label: streaks > 0 ? tr('Rachas ({n})', {'n': streaks}) : tr('Rachas'),
+                      selected: _filter == _Filter.streaks,
+                      onTap: () => setState(() => _filter = _Filter.streaks),
+                    ),
+                  ]),
+                ),
+              ),
+            if (_term.isEmpty && _filter == _Filter.all && streakChats.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(CupertinoIcons.flame_fill, size: 16, color: Tx.warning),
+                      const SizedBox(width: 6),
+                      Text(tr('Rachas activas'), style: Tx.body(13.5, weight: FontWeight.w700)),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: () => setState(() => _filter = _Filter.streaks),
+                        child: Text(tr('Ver todas'), style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.accent)),
+                      ),
+                    ]),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 86,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: streakChats.length.clamp(0, 12),
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (_, i) {
+                          final c = streakChats[i];
+                          return InkWell(
+                            onTap: () => _open(c),
+                            borderRadius: BorderRadius.circular(14),
+                            child: Container(
+                              width: 148,
+                              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+                              decoration: BoxDecoration(
+                                color: Tx.surface2,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: Tx.alpha(Tx.warning, .35)),
+                              ),
+                              child: Row(children: [
+                                Avatar(user: c.user, size: 40, online: canSeePresence && c.online),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                                    Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700)),
+                                    const SizedBox(height: 4),
+                                    PetStreakChip(days: c.petStreakDays <= 0 ? 1 : c.petStreakDays, compact: true),
+                                  ]),
+                                ),
+                              ]),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ]),
                 ),
               ),
@@ -519,6 +584,12 @@ class _InboxScreenState extends State<InboxScreen> {
                                     title: tr('Sin favoritos'),
                                     message: tr('Mantén pulsado un chat y toca «Favorito» para tenerlo a mano aquí.'),
                                   )
+                                : _filter == _Filter.streaks
+                                    ? EmptyState(
+                                        icon: CupertinoIcons.flame_fill,
+                                        title: tr('Sin rachas'),
+                                        message: tr('Cuando actives una mascota con alguien, el chat aparecerá aquí.'),
+                                      )
                                 : EmptyState(
                                     icon: CupertinoIcons.chat_bubble_2,
                                     title: tr('Tu bandeja está vacía'),
@@ -715,7 +786,10 @@ class ConversationTile extends StatelessWidget {
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
                     if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
-                    if (c.hasPetStreak) ...[const SizedBox(width: 6), PetStreakChip(days: c.petStreakDays, compact: true)],
+                    if (c.hasPetStreak) ...[
+                      const SizedBox(width: 6),
+                      PetStreakChip(days: c.petStreakDays <= 0 ? 1 : c.petStreakDays, compact: true),
+                    ],
                     if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
                     if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
                   ]),

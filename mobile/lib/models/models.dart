@@ -1531,12 +1531,13 @@ class Conversation {
   /// En los grupos: hasta dónde leyó cada participante (solo en el detalle).
   List<ReadState> readStates;
 
-  /// Racha compartida activa (chats directos). 0 = sin racha.
+  /// Racha compartida activa (chats directos). 0 = sin racha o día 0.
   final int petStreakDays;
   final String? petStage;
 
   bool get isGroup => type == 'group';
-  bool get hasPetStreak => !isGroup && petStreakDays > 0;
+  /// Mascota activa aunque la racha aún sea 0 días.
+  bool get hasPetStreak => !isGroup && petStage != null;
 
   String get title => isGroup
       ? (group?.title ?? user.displayName)

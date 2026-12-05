@@ -1,12 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../core/pet_emote_assets.dart';
 import '../core/pet_emote_glyphs.dart';
 import '../core/pet_emote_motions.dart';
 import '../core/pet_model_cache.dart';
+import '../core/pet_model_viewer.dart';
 import '../core/theme.dart';
 import 'emoji_text.dart';
 
@@ -90,41 +90,28 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
       width: double.infinity,
       child: ClipRRect(
         borderRadius: radius,
+        clipBehavior: Clip.hardEdge,
         child: DecoratedBox(
           decoration: BoxDecoration(gradient: bg),
           child: Stack(
             fit: StackFit.expand,
             alignment: Alignment.center,
             children: [
-              AnimatedOpacity(
-                opacity: ready ? 0 : 1,
-                duration: const Duration(milliseconds: 220),
-                child: Text(
-                  petEmoteGlyph(widget.emoteKey),
-                  style: emojiGlyphStyle(fontSize: widget.height * 0.4),
-                  textAlign: TextAlign.center,
-                ),
+              Text(
+                petEmoteGlyph(widget.emoteKey),
+                style: emojiGlyphStyle(fontSize: widget.height * 0.4),
+                textAlign: TextAlign.center,
               ),
-              if (_src != null)
-                AnimatedOpacity(
-                  opacity: ready ? 1 : 0,
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  child: IgnorePointer(
-                    child: ModelViewer(
-                      key: ValueKey('emote-${widget.emoteKey}-$clip-${_src!}'),
-                      src: _src!,
-                      alt: widget.emoteKey,
-                      animationName: clip,
-                      autoPlay: true,
-                      autoRotate: widget.autoRotate,
-                      cameraControls: false,
-                      disableZoom: true,
-                      backgroundColor: Colors.transparent,
-                      interactionPrompt: InteractionPrompt.none,
-                      loading: Loading.lazy,
-                      debugLogging: false,
-                    ),
+              if (_src != null && ready)
+                IgnorePointer(
+                  child: buildPetModelViewer(
+                    key: ValueKey('emote-${widget.emoteKey}-$clip-${_src!}'),
+                    src: _src!,
+                    alt: widget.emoteKey,
+                    animationName: clip,
+                    autoPlay: true,
+                    autoRotate: widget.autoRotate,
+                    cameraControls: false,
                   ),
                 ),
             ],

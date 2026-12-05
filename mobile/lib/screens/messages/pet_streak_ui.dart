@@ -1,13 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:ui';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lottie/lottie.dart';
-import 'package:model_viewer_plus/model_viewer_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/api.dart';
@@ -15,6 +12,7 @@ import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/pet_assets.dart';
 import '../../core/pet_model_cache.dart';
+import '../../core/pet_model_viewer.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../models/pet_streak.dart';
@@ -135,29 +133,30 @@ class _PetModelViewState extends State<PetModelView> {
     final viewerReady = src != null && !_loading;
     final viewer = src == null
         ? const SizedBox.shrink()
-        : ModelViewer(
+        : buildPetModelViewer(
             key: ValueKey('pet-${widget.stage}-$src'),
             src: src,
             alt: tr('Mascota de racha'),
             autoRotate: widget.autoRotate,
             cameraControls: widget.interactive,
-            disableZoom: !widget.interactive,
-            backgroundColor: Colors.transparent,
           );
     return SizedBox(
       height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(Tx.radiusLg),
+        clipBehavior: Clip.hardEdge,
         child: Stack(
           fit: StackFit.expand,
           children: [
             PetStagePoster(stage: widget.stage),
-            AnimatedOpacity(
-              opacity: viewerReady ? 1 : 0,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-              child: widget.interactive ? viewer : IgnorePointer(child: viewer),
-            ),
+            if (viewerReady)
+              Positioned.fill(
+                child: ColoredBox(
+                  // Capa de marca para evitar «flash» blanco del WebView al cargar.
+                  color: Tx.alpha(Tx.surface2, .35),
+                  child: widget.interactive ? viewer : IgnorePointer(child: viewer),
+                ),
+              ),
           ],
         ),
       ),
@@ -320,13 +319,9 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
                                 BoxShadow(color: Tx.alpha(Tx.purple, .25), blurRadius: 16, offset: const Offset(0, 6)),
                               ],
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: PetModelView(
-                              stage: pet.stage,
-                              height: _bubble,
-                              interactive: false,
-                              autoRotate: true,
-                            ),
+                            clipBehavior: Clip.hardEdge,
+                            // Sin WebView en la burbuja: evita el rectángulo blanco fantasma sobre el chat.
+                            child: PetStagePoster(stage: pet.stage),
                           ),
                           Positioned(
                             right: -4,
@@ -416,11 +411,11 @@ Future<void> openPetStreakSheet(
           maxChildSize: 0.96,
           builder: (_, scroll) => ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: Container(
+            clipBehavior: Clip.hardEdge,
+            child: Container(
                 decoration: BoxDecoration(
-                  color: Tx.alpha(Tx.bg, .92),
+                  // Fondo sólido: BackdropFilter + WebView de model-viewer deja manchas blancas.
+                  color: Tx.bg,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                   border: Border(top: BorderSide(color: Tx.alpha(Tx.purple500, .25))),
                 ),
@@ -497,8 +492,9 @@ Future<void> openPetStreakSheet(
                         border: Border.all(color: Tx.alpha(Tx.purple500, .3)),
                         boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .18), blurRadius: 24, offset: const Offset(0, 8))],
                       ),
-                      clipBehavior: Clip.antiAlias,
+                      clipBehavior: Clip.hardEdge,
                       child: Stack(
+                        fit: StackFit.expand,
                         children: [
                           Positioned(
                             top: -40,
@@ -639,7 +635,6 @@ Future<void> openPetStreakSheet(
                     _StreakMilestoneRow(days: current.streakDays),
                   ],
                 ),
-              ),
             ),
           ),
         );

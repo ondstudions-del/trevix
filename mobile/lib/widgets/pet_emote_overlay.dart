@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:model_viewer_plus/model_viewer_plus.dart';
 
 import '../core/i18n.dart';
 import '../core/pet_emote_assets.dart';
 import '../core/pet_emote_motions.dart';
 import '../core/pet_model_cache.dart';
+import '../core/pet_model_viewer.dart';
 import '../core/theme.dart';
 
 final Set<int> playedPetEmoteOverlays = {};
@@ -96,28 +96,30 @@ class _PetEmoteOverlayState extends State<_PetEmoteOverlay> with TickerProviderS
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Material(
-        color: Colors.transparent,
-        child: FadeTransition(
-          opacity: Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: _in, curve: Curves.easeOutCubic)),
+    return Material(
+      color: Colors.transparent,
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 0, end: 1).animate(CurvedAnimation(parent: _in, curve: Curves.easeOutCubic)),
+        child: GestureDetector(
+          onTap: widget.onDone,
+          behavior: HitTestBehavior.opaque,
           child: Container(
-            color: Tx.scrim,
+            color: const Color(0xE609090B),
             alignment: Alignment.center,
             child: AnimatedBuilder(
               animation: _bounce,
               builder: (context, child) {
-                final s = 1 + _bounce.value * 0.06;
+                final s = 1 + _bounce.value * 0.05;
                 return Transform.scale(scale: s, child: child);
               },
               child: Container(
-                width: math.min(280, MediaQuery.sizeOf(context).width - 48),
+                width: math.min(300, MediaQuery.sizeOf(context).width - 40),
                 padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
                 decoration: BoxDecoration(
-                  color: Tx.surface2,
+                  color: Tx.surface1,
                   borderRadius: BorderRadius.circular(Tx.radiusLg),
-                  border: Border.all(color: Tx.alpha(Tx.purple500, .35)),
-                  boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .35), blurRadius: 28, offset: const Offset(0, 12))],
+                  border: Border.all(color: Tx.alpha(Tx.purple500, .4)),
+                  boxShadow: [BoxShadow(color: Tx.alpha(Colors.black, .55), blurRadius: 28, offset: const Offset(0, 12))],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -127,27 +129,32 @@ class _PetEmoteOverlayState extends State<_PetEmoteOverlay> with TickerProviderS
                       style: Tx.body(13, weight: FontWeight.w700, color: Tx.muted),
                     ),
                     const SizedBox(height: 10),
-                    SizedBox(
-                      height: 160,
-                      child: IgnorePointer(
-                        child: ModelViewer(
-                          key: ValueKey('overlay-${widget.clip}-${widget.src}'),
-                          src: widget.src,
-                          alt: widget.title,
-                          animationName: widget.clip,
-                          autoPlay: true,
-                          autoRotate: false,
-                          cameraControls: false,
-                          disableZoom: true,
-                          backgroundColor: Colors.transparent,
-                          interactionPrompt: InteractionPrompt.none,
-                          loading: Loading.lazy,
-                          debugLogging: false,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(Tx.radiusMd),
+                      clipBehavior: Clip.hardEdge,
+                      child: ColoredBox(
+                        color: Tx.surface2,
+                        child: SizedBox(
+                          height: 168,
+                          width: double.infinity,
+                          child: IgnorePointer(
+                            child: buildPetModelViewer(
+                              key: ValueKey('overlay-${widget.clip}-${widget.src}'),
+                              src: widget.src,
+                              alt: widget.title,
+                              animationName: widget.clip,
+                              autoPlay: true,
+                              autoRotate: false,
+                              cameraControls: false,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                     Text(widget.title, textAlign: TextAlign.center, style: Tx.display(17, weight: FontWeight.w700)),
+                    const SizedBox(height: 4),
+                    Text(tr('Toca para cerrar'), style: Tx.body(12, color: Tx.subtle)),
                   ],
                 ),
               ),

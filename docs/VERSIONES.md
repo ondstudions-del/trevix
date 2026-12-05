@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.15 (compilación de Android 165)
+- Mascota/emotes: sin mancha blanca del WebView (CSS transparente, sin blur sobre 3D, burbuja solo con poster).
+- Fuego Lottie al reentrar a un chat con racha activa; overlay de emote más legible.
+- Bandeja: filtro **Rachas** + franja «Rachas activas» (también con 0 días si la mascota está activa).
+
 ## Alpha 4.3.14 (compilación de Android 164)
 - Mascota: avisos push cada 6 h (opción en la hoja) sugiriendo mensaje, emote, Story, comentario o post; tips visibles con mascota activa.
 - Rendimiento: rejilla de emotes sin WebViews; menos precarga de GLB (3D solo al elegir movimiento / overlay / burbuja).
