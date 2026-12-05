@@ -24,7 +24,7 @@ final class Message extends Model
         m.media_path, m.media_mime, m.media_duration, m.media_size, m.media_width, m.media_height, m.media_poster,
         m.media_cleared_at, m.view_once, m.view_seconds, m.story_id, m.shared_post_id,
         m.note_text, m.song_id, m.gif_id, m.gif_kind, m.gif_url, m.gif_width, m.gif_height, m.gif_title, m.gift_send_id, m.location_lat,
-        m.location_lng, m.location_name, m.pinned_at, m.pinned_by, m.expires_at, m.deleted_at, m.created_at';
+        m.location_lng, m.location_name, m.pinned_at, m.pinned_by, m.expires_at, m.edited_at, m.deleted_at, m.created_at';
 
     private const CLEAR = 'body = NULL, poll = NULL, e2ee_epoch = NULL, note_text = NULL, media_path = NULL, media_mime = NULL, media_duration = NULL,
         media_size = NULL, media_width = NULL, media_height = NULL, media_poster = NULL, song_id = NULL, shared_post_id = NULL, gif_id = NULL, gif_kind = NULL, gif_url = NULL, gif_width = NULL, gif_height = NULL,
@@ -120,7 +120,10 @@ final class Message extends Model
             $message['story'] = $stories[(int) ($message['story_id'] ?? 0)] ?? null;
             $message['poll'] = $polls[(int) $message['id']] ?? null;
             $message['gif'] = Giphy::fromRow($message);
-            $giftRow = $gifts[(int) ($message['gift_send_id'] ?? 0)] ?? null;
+            // «gift_thanks» nunca debe mostrar el sticker del regalo (evita que parezca un reenvío).
+            $giftRow = (($message['context'] ?? '') === 'gift_thanks')
+                ? null
+                : ($gifts[(int) ($message['gift_send_id'] ?? 0)] ?? null);
             $message['gift'] = $giftRow !== null ? GiftService::presentMessageGift($giftRow) : null;
             $songId = (int) ($message['song_id'] ?? 0);
             $sharedId = (int) ($message['shared_post_id'] ?? 0);
@@ -337,11 +340,17 @@ final class Message extends Model
     /** Buscar texto en la conversación (lo visible para quien busca), del más reciente al más antiguo. */
     public static function search(int $conversationId, int $viewerId, string $term, int $limit): array
     {
+        $term = trim($term);
+        if ($term === '') {
+            return [];
+        }
+        $needle = mb_strtolower($term, 'UTF-8');
         return self::withAttachments(self::fetchAll(
             'SELECT ' . self::COLUMNS . " FROM messages m WHERE m.conversation_id = ? AND " . self::VISIBLE . "
-               AND m.kind = 'message' AND m.deleted_at IS NULL AND m.e2ee_epoch IS NULL AND m.body LIKE ?
+               AND m.kind = 'message' AND m.deleted_at IS NULL AND m.e2ee_epoch IS NULL
+               AND m.body IS NOT NULL AND INSTR(LOWER(m.body), ?) > 0
              ORDER BY m.id DESC LIMIT " . max(1, min(100, $limit)),
-            [$conversationId, $viewerId, '%' . self::likeEscape($term) . '%']
+            [$conversationId, $viewerId, $needle]
         ), $viewerId);
     }
 
@@ -475,6 +484,33 @@ final class Message extends Model
             MediaUpload::delete($row['media_path']);
             MediaUpload::delete($row['media_poster']);
         }
+    }
+
+    /** Edita el texto de un mensaje propio (sin adjuntos ni cifrado). Devuelve false si no aplica. */
+    public static function editBody(int $id, int $senderId, string $body): bool
+    {
+        $message = self::find($id);
+        if ($message === null
+            || (int) ($message['sender_id'] ?? 0) !== $senderId
+            || $message['deleted_at'] !== null
+            || ($message['kind'] ?? 'message') !== 'message'
+            || ($message['e2ee_epoch'] ?? null) !== null
+            || $message['media_path'] !== null
+            || $message['gif_id'] !== null
+            || $message['shared_post_id'] !== null
+            || $message['poll'] !== null
+            || ($message['location_lat'] ?? null) !== null) {
+            return false;
+        }
+        $created = strtotime((string) $message['created_at']);
+        if ($created === false || time() - $created > 900) {
+            return false;
+        }
+        $changed = self::execute(
+            'UPDATE messages SET body = ?, edited_at = NOW(), updated_at = NOW() WHERE id = ? AND sender_id = ? AND deleted_at IS NULL',
+            [$body, $id, $senderId]
+        );
+        return $changed === 1;
     }
 
     /** Solo quien lo envió puede eliminarlo. Devuelve false si no era suyo o ya estaba eliminado. */

@@ -570,8 +570,8 @@ final class Present
             ] : null,
             'gif'             => $deleted ? null : ($m['gif'] ?? null),
             'poll'            => $deleted ? null : ($m['poll'] ?? null),
-            // Regalo enviado en el chat (context = gift): body lleva «🎁 nombre» para las versiones anteriores.
-            'gift'            => $deleted ? null : ($m['gift'] ?? null),
+            // Regalo enviado en el chat (context = gift). Nunca adjuntar media en «gift_thanks».
+            'gift'            => $deleted || ($m['context'] ?? '') === 'gift_thanks' ? null : ($m['gift'] ?? null),
             'song'            => !$deleted && isset($m['song']) ? self::song($m['song']) : null,
             'shared_post'     => !$deleted && isset($m['shared_post']) ? self::sharedPostCard($m['shared_post']) : null,
             'deleted'         => $deleted,

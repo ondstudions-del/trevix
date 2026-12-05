@@ -490,14 +490,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _persistCache();
       if (fresh.any((m) => !m.isMine)) HapticFeedback.selectionClick();
       if (fresh.any((m) => m.isSystem) && _isGroup) _reloadConversation();
-      final giftIn = fresh.where((m) => !m.isMine && m.gift != null).toList();
+      final giftIn = fresh.where((m) => !m.isMine && m.gift != null && m.context == 'gift').toList();
       if (giftIn.isNotEmpty && mounted) {
         final m = giftIn.last;
         final g = m.gift!;
+        final from = m.sender?.displayName ?? tr('Alguien');
         unawaited(showGiftBanner(
           context,
-          title: tr('¡Nuevo regalo!'),
-          subtitle: tr('{name} te envió {gift}', {'name': m.sender?.displayName ?? tr('Alguien'), 'gift': g.title}),
+          title: tr('{name} te envió {gift}', {'name': from, 'gift': g.title}),
+          subtitle: tr('Un detalle pensado para ti. ¡Disfrútalo!'),
           gift: GiftItem(id: 0, name: g.title, kind: g.kind, mediaUrl: g.url, width: g.width, height: g.height, price: m.giftPrice),
           priceLabel: m.giftPrice?.formatted,
           received: true,

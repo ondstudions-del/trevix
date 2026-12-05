@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.2.8 (compilación de Android 148)
+- Corrección: al enviar un regalo por chat ya no se crea un mensaje falso del destinatario.
+- Banner de agradecimiento centrado, con animación y copy más claro.
+
 ## Alpha 4.2.7 (compilación de Android 147)
 - Regalos visibles en comentarios de posts/reels (imagen, nombre, costo) y agradecimiento automático.
 - Banner animado al enviar/recibir regalos; mensajes de chat con precio + burbuja de gracias.

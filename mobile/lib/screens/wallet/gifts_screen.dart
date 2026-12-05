@@ -28,8 +28,8 @@ Future<Json?> sendGift(BuildContext context, User to, {String where = 'profile',
 Future<void> _celebrateGift(BuildContext context, GiftItem gift, {required String toName, String? price, String? thanks}) async {
   await showGiftBanner(
     context,
-    title: tr('Regalo enviado'),
-    subtitle: thanks ?? tr('Enviaste {gift} a {name}.', {'gift': gift.name, 'name': toName}),
+    title: thanks ?? tr('Enviaste {gift} a {name}', {'gift': gift.name, 'name': toName}),
+    subtitle: tr('{name} lo verá en el chat y podrá disfrutarlo.', {'name': toName}),
     gift: gift,
     priceLabel: price,
   );

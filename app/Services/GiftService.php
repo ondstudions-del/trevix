@@ -215,34 +215,27 @@ final class GiftService
                 );
             }
             $sent = null;
-            $thanksMessage = null;
             if ($context === 'message') {
+                // Solo el remitente envía el regalo; el agradecimiento es un banner en la app, no un mensaje falso.
                 $sent = Conversation::send($uid, $rid, $conversationId, '🎁 ' . $gift['name'], null, null, null, null, [
                     'context'      => 'gift',
                     'gift_send_id' => $sendId,
                 ]);
                 Gift::setSendMessage($sendId, $sent[1]);
-                // Agradecimiento automático del destinatario (banner + burbuja en el chat).
-                $thanks = Conversation::send($rid, $uid, $sent[0], '💜 ' . t('¡Gracias por el regalo!'), null, null, null, null, [
-                    'context'      => 'gift_thanks',
-                    'gift_send_id' => $sendId,
-                ]);
-                $thanksMessage = $thanks[1];
             }
             return [
                 'send_id'         => $sendId,
                 'balance'         => $balance,
                 'conversation_id' => $sent[0] ?? null,
-                'thanks_message'  => $thanksMessage,
                 'demo'            => $demo ?? false,
                 'gift_name'       => (string) $gift['name'],
                 'post_id'         => $postId,
             ];
         });
-        // Comentario del regalo + agradecimiento en la publicación (fuera de la tx del monedero).
+        // Comentario del regalo en la publicación (solo quien envía; sin fingir un «gracias» del autor).
         if ($context === 'post' && !empty($result['post_id'])) {
             try {
-                $giftCommentId = Comment::create(
+                Comment::create(
                     (int) $result['post_id'],
                     $uid,
                     null,
@@ -251,7 +244,6 @@ final class GiftService
                     null,
                     (int) $result['send_id']
                 );
-                Comment::create((int) $result['post_id'], $rid, $giftCommentId, '💜 ' . t('¡Gracias por el regalo!'));
             } catch (\Throwable $e) {
                 error_log('[gifts] comment: ' . $e->getMessage());
             }
