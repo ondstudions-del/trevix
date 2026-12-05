@@ -497,12 +497,11 @@ final class Song extends Model
         return (int) self::fetchValue("SELECT COUNT(*) FROM songs WHERE status = 'pending'");
     }
 
-    /** Sonidos de reels/historias que siguen con el título por defecto (no salen en la biblioteca). */
+    /** Sonidos de reels/historias que siguen con el título por defecto (cola del panel; la biblioteca pública los filtra aparte). */
     public static function untitledOriginalsCount(): int
     {
         return (int) self::fetchValue(
             "SELECT COUNT(*) FROM songs s WHERE s.source = 'original' AND s.status IN ('published', 'withdrawn')
-             AND s.library_hidden = 0
              AND (TRIM(COALESCE(s.title, '')) = '' OR LOWER(TRIM(s.title)) IN ('sonido original', 'original sound'))"
         );
     }
@@ -554,15 +553,21 @@ final class Song extends Model
     public static function adminList(string $status, string $term, int $page, int $limit): array
     {
         if ($status === 'untitled') {
+            // Cola de moderación: todos los originales sin título propio (aunque library_hidden).
+            // La biblioteca pública usa libraryEligibleSql (título + portada), no esta cola.
             $where = [
                 "s.source = 'original'",
                 "s.status IN ('published', 'withdrawn')",
-                's.library_hidden = 0',
                 "(TRIM(COALESCE(s.title, '')) = '' OR LOWER(TRIM(s.title)) IN ('sonido original', 'original sound'))",
             ];
             $params = [];
         } elseif ($status === 'removed') {
-            $where = ['(s.library_hidden = 1 OR s.status = \'removed\')', "s.status IN ('published', 'withdrawn', 'removed')"];
+            $where = [
+                '(s.library_hidden = 1 OR s.status = \'removed\')',
+                "s.status IN ('published', 'withdrawn', 'removed')",
+                // Los «Sonido original» van a la cola untitled, no a retiradas por ocultación automática.
+                "NOT (s.source = 'original' AND (TRIM(COALESCE(s.title, '')) = '' OR LOWER(TRIM(s.title)) IN ('sonido original', 'original sound')))",
+            ];
             $params = [];
         } else {
             $where = ['s.status = ?', 's.library_hidden = 0'];

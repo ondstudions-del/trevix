@@ -9,7 +9,6 @@ use Trevix\Api\Reply;
 use Trevix\Controllers\Admin\AuditController as AdminAudit;
 use Trevix\Controllers\Admin\SettingsController as AdminSettings;
 use Trevix\Core\ActionError;
-use Trevix\Api\Input;
 use Trevix\Core\Config;
 use Trevix\Core\Request;
 use DomainException;
@@ -174,10 +173,21 @@ final class AdminController extends ApiController
     /** GET /admin/push/campaigns — últimos envíos masivos. */
     public function pushCampaigns(): never
     {
+        $configured = false;
+        $stats = ['android' => 0, 'ios' => 0, 'failing' => 0, 'users' => 0, 'total' => 0];
+        $campaigns = [];
+        try {
+            $configured = Fcm::configured();
+            $stats = PushDevice::stats();
+            $stats['total'] = (int) ($stats['android'] ?? 0) + (int) ($stats['ios'] ?? 0);
+            $campaigns = PushCampaign::recent(30);
+        } catch (\Throwable) {
+            // La pantalla de la app debe cargar aunque FCM o la tabla fallen.
+        }
         Reply::ok(Present::admin([
-            'configured' => Fcm::configured(),
-            'stats'      => PushDevice::stats(),
-            'campaigns'  => PushCampaign::recent(30),
+            'configured' => $configured,
+            'stats'      => $stats,
+            'campaigns'  => $campaigns,
         ]));
     }
 

@@ -49,7 +49,11 @@ class _AdminPushScreenState extends State<AdminPushScreen> {
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e);
+      // La pantalla sigue usable para intentar enviar; el aviso de FCM sale aparte.
+      if (mounted) setState(() {
+        _error = e;
+        _data ??= {'configured': false, 'stats': <String, dynamic>{}, 'campaigns': <dynamic>[]};
+      });
     }
   }
 
