@@ -91,7 +91,14 @@ class _SongScreenState extends State<SongScreen> {
   /// El sonido original es de quien lo escucha: puede ponerle nombre y portada.
   bool _canEdit(Song s) {
     final me = context.read<AppState>().me;
-    return s.isOriginal && me != null && s.artist?.id == me.id;
+    if (me == null || !s.isOriginal) return false;
+    if (s.artist?.id == me.id) return true;
+    return me.user.isStaffRole && s.isUntitledOriginal;
+  }
+
+  bool _editAsStaff(Song s) {
+    final me = context.read<AppState>().me;
+    return me != null && me.user.isStaffRole && s.isOriginal && s.artist?.id != me.id && s.isUntitledOriginal;
   }
 
   void _editSound(Song s) {
@@ -130,9 +137,11 @@ class _SongScreenState extends State<SongScreen> {
 
   Future<void> _saveSound(Song s, Map<String, dynamic> body, {String? cover}) async {
     try {
+      final staff = _editAsStaff(s);
+      final path = staff ? 'admin/songs/${s.id}' : 'me/sounds/${s.id}';
       final res = cover != null
-          ? await api.upload('me/sounds/${s.id}', files: [Upload('cover', cover)])
-          : await api.post('me/sounds/${s.id}', body);
+          ? await api.upload(path, fields: body.map((k, v) => MapEntry(k, '$v')), files: [Upload('cover', cover)])
+          : await api.post(path, body);
       if (!mounted) return;
       final song = res.map['song'];
       if (song is Map) setState(() => _song = Song.fromJson(Map<String, dynamic>.from(song)));

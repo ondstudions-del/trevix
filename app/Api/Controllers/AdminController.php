@@ -9,14 +9,27 @@ use Trevix\Api\Reply;
 use Trevix\Controllers\Admin\AuditController as AdminAudit;
 use Trevix\Controllers\Admin\SettingsController as AdminSettings;
 use Trevix\Core\ActionError;
+use Trevix\Api\Input;
 use Trevix\Core\Config;
 use Trevix\Core\Request;
+use DomainException;
+use Trevix\Core\Deferred;
+use Trevix\Models\Ad;
+use Trevix\Models\AndroidEarlyAccess;
 use Trevix\Models\AppSetting;
 use Trevix\Models\AuditLog;
 use Trevix\Models\Community;
+use Trevix\Models\Gift;
+use Trevix\Models\PushCampaign;
+use Trevix\Models\PushDevice;
 use Trevix\Models\RateLimit;
+use Trevix\Models\User;
+use Trevix\Services\AdService;
+use Trevix\Services\EarlyAccessService;
+use Trevix\Services\Fcm;
 use Trevix\Services\Guard;
 use Trevix\Services\Moderation;
+use Trevix\Services\PushNotifier;
 
 /** Secciones solo para administradores: comunidades, configuración general y auditoría. */
 final class AdminController extends ApiController
@@ -56,6 +69,161 @@ final class AdminController extends ApiController
         $staff = $this->begin();
         Moderation::deleteCommunity($staff, $this->community((int) $id), (string) $this->reason());
         Reply::ok(['message' => 'Comunidad eliminada junto con sus publicaciones.']);
+    }
+
+    /** POST /admin/communities/{id}/verify */
+    public function verifyCommunity(string $id): never
+    {
+        $staff = $this->begin();
+        try {
+            Moderation::verifyCommunity($staff, $this->community((int) $id), true);
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
+        Reply::ok(['message' => 'Comunidad verificada.']);
+    }
+
+    /** DELETE /admin/communities/{id}/verify */
+    public function unverifyCommunity(string $id): never
+    {
+        $staff = $this->begin();
+        try {
+            Moderation::verifyCommunity($staff, $this->community((int) $id), false);
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
+        Reply::ok(['message' => 'Verificación retirada.']);
+    }
+
+    /** POST /admin/communities/{id}/warn {message|reason} */
+    public function warnCommunity(string $id): never
+    {
+        $staff = $this->begin();
+        $msg = trim((string) (Input::str('message', false) ?: Input::str('reason', false) ?: ''));
+        try {
+            Moderation::warnCommunity($staff, $this->community((int) $id), $msg);
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
+        Reply::ok(['message' => 'Aviso enviado a administradores y moderadores de la comunidad.']);
+    }
+
+    /** GET /admin/early-access?status=pending|approved|rejected&page= */
+    public function earlyAccess(): never
+    {
+        $status = Request::queryIn('status', array_keys(AndroidEarlyAccess::STATUSES), 'pending');
+        $page = AndroidEarlyAccess::adminList($status, $this->pageNumber(), $this->limit('admin_page', 25));
+        Reply::ok(Present::admin($page['requests']), $this->nextPage($page['hasMore']));
+    }
+
+    /** GET /admin/ads?status=pending|active|...&page= */
+    public function ads(): never
+    {
+        $status = Request::query('status') ?: 'pending';
+        $page = Ad::adminList($status, $this->pageNumber(), $this->limit('admin_page', 25));
+        Reply::ok(Present::admin($page['items']), $this->nextPage($page['hasMore']));
+    }
+
+    /** POST /admin/ads/{id}/approve | reject — revisión OND-ADS. */
+    public function adAction(string $id, string $action): never
+    {
+        $staff = $this->begin();
+        $aid = (int) $id;
+        $note = (string) ($this->reason('note') ?? '');
+        match ($action) {
+            'approve' => AdService::review($staff, $aid, true, $note),
+            'reject'  => AdService::review($staff, $aid, false, (string) $this->reason()),
+            default   => throw new ActionError('Acción no válida.', 400),
+        };
+        $message = $action === 'approve'
+            ? 'Aprobaste el anuncio: ya se está mostrando en el feed.'
+            : 'Rechazaste el anuncio y devolvimos el pago a su monedero.';
+        Reply::ok(['message' => $message]);
+    }
+
+    /** POST /admin/early-access/{id}/accept | reject {note?} */
+    public function earlyAccessAction(string $id, string $action): never
+    {
+        $staff = $this->begin();
+        $note = $this->reason('note');
+        $eid = (int) $id;
+        try {
+            if ($action === 'accept') {
+                $row = EarlyAccessService::accept($staff, $eid, $note);
+                $message = t('Aceptaste a {name} ({email}). Se envió el correo con el enlace.', [
+                    'name' => $row['full_name'], 'email' => $row['email'],
+                ]);
+            } elseif ($action === 'reject') {
+                EarlyAccessService::reject($staff, $eid, $note);
+                $message = t('Rechazaste la solicitud.');
+            } else {
+                throw new ActionError('Acción no válida.', 400);
+            }
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
+        Reply::ok(['message' => $message]);
+    }
+
+    /** GET /admin/gifts — catálogo y estadísticas de envíos. */
+    public function gifts(): never
+    {
+        Reply::ok(Present::admin(Gift::adminList()));
+    }
+
+    /** GET /admin/push/campaigns — últimos envíos masivos. */
+    public function pushCampaigns(): never
+    {
+        Reply::ok(Present::admin([
+            'configured' => Fcm::configured(),
+            'stats'      => PushDevice::stats(),
+            'campaigns'  => PushCampaign::recent(30),
+        ]));
+    }
+
+    /** POST /admin/push {audience, title, body, link?, username?} */
+    public function pushSend(): never
+    {
+        $staff = $this->begin();
+        if (!Fcm::configured()) {
+            throw new ActionError('Firebase Cloud Messaging no está configurado en el servidor.', 503);
+        }
+        $audience = Input::str('audience');
+        $audiences = ['all' => true, 'android' => true, 'ios' => true, 'user' => true];
+        if (!isset($audiences[$audience])) {
+            throw new ActionError('Elige a quién enviar el aviso.', 400);
+        }
+        $title = mb_substr(trim((string) preg_replace('/\s+/u', ' ', Guard::cleanText(Input::str('title', false)))), 0, 80);
+        $body = mb_substr(trim((string) preg_replace('/\s+/u', ' ', Guard::cleanText(Input::str('body', false)))), 0, 240);
+        if ($title === '' || $body === '') {
+            throw new ActionError('Escribe el título y el texto del aviso.', 400);
+        }
+        $linkRaw = trim(Input::str('link', false));
+        $link = $linkRaw === '' ? null : ltrim($linkRaw, '/');
+        $targetId = null;
+        if ($audience === 'user') {
+            $target = User::findByUsername(ltrim(Input::str('username'), '@'));
+            if ($target === null || ($target['status'] ?? 'active') !== 'active') {
+                throw new ActionError('No encontramos una cuenta activa con ese nombre de usuario.', 404);
+            }
+            $targetId = (int) $target['id'];
+        }
+        $platform = in_array($audience, PushDevice::PLATFORMS, true) ? $audience : null;
+        $total = PushDevice::count($platform, $targetId);
+        if ($total === 0) {
+            throw new ActionError($audience === 'user'
+                ? 'Esa persona no tiene la app con avisos activos en ningún teléfono.'
+                : 'Todavía no hay teléfonos registrados para ese envío.', 409);
+        }
+        $key = (string) $staff['id'];
+        Guard::rateLimit('push_campaign', $key, 'Enviaste muchos avisos seguidos. Espera {min} min.');
+        RateLimit::hit('push_campaign', $key);
+        $id = PushCampaign::create((int) $staff['id'], $title, $body, $link, $audience, $targetId, $total);
+        AuditLog::record((int) $staff['id'], 'push.send', 'push_campaign', $id, [
+            'audience' => $audience, 'target_user_id' => $targetId, 'devices' => $total, 'title' => $title,
+        ]);
+        Deferred::run(static fn () => PushNotifier::campaign($id));
+        Reply::ok(['message' => t('Enviando el aviso a {n} teléfonos.', ['n' => $total]), 'campaign_id' => $id]);
     }
 
     /** GET /admin/settings */

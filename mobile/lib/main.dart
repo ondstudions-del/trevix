@@ -15,10 +15,12 @@ import 'core/private_chats.dart';
 import 'core/network.dart';
 import 'core/session.dart';
 import 'core/share_in.dart';
+import 'core/perf.dart';
 import 'core/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installImageCacheTuning();
   DeepLinks.instance.install();
   ShareIn.install();
   privateChats.install();

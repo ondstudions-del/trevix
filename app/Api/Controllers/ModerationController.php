@@ -12,7 +12,9 @@ use Trevix\Core\Auth;
 use Trevix\Core\Config;
 use Trevix\Core\Request;
 use Trevix\Models\AdminStats;
+use Trevix\Models\Appeal;
 use Trevix\Models\AuditLog;
+use Trevix\Models\Support;
 use Trevix\Models\Comment;
 use Trevix\Models\Post;
 use Trevix\Models\RateLimit;
@@ -21,8 +23,10 @@ use Trevix\Models\User;
 use Trevix\Models\VerificationRequest;
 use Trevix\Models\Warning;
 use Trevix\Services\AdminBadges;
+use Trevix\Services\AppealService;
 use Trevix\Services\Guard;
 use Trevix\Services\Moderation;
+use DomainException;
 use Trevix\Services\ReportDecision;
 use Trevix\Services\VerificationService;
 
@@ -359,5 +363,63 @@ final class ModerationController extends ApiController
     private function perPage(): int
     {
         return $this->limit('admin_page', 25);
+    }
+
+    /** GET /admin/appeals?status=pending|accepted|rejected&page= */
+    public function appeals(): never
+    {
+        $status = Request::queryIn('status', array_keys(Appeal::STATUSES), 'pending');
+        $result = Appeal::adminList($status, $this->pageNumber(), $this->perPage());
+        Reply::ok(Present::admin($result['appeals']), $this->nextPage($result['hasMore']));
+    }
+
+    /** POST /admin/appeals/{id}/accept | reject {note?|reason?} */
+    public function appealResolve(string $id, string $action): never
+    {
+        $staff = $this->begin();
+        $note = $this->note('note') ?? $this->note('reason');
+        try {
+            $message = AppealService::resolve($staff, (int) $id, $action === 'accept', $note);
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
+        Reply::ok(['message' => $message]);
+    }
+
+    /** GET /admin/support?status=open|closed&category=&page= */
+    public function supportTickets(): never
+    {
+        $status = Request::queryIn('status', array_keys(Support::STATUSES), 'open');
+        $category = Request::query('category');
+        $categories = array_keys(Support::CATEGORIES);
+        $result = Support::adminList(
+            $status,
+            $category !== null && in_array($category, $categories, true) ? $category : null,
+            $this->pageNumber(),
+            $this->perPage()
+        );
+        Reply::ok(Present::admin($result['tickets']), $this->nextPage($result['hasMore']) + [
+            'counts' => Present::admin(Support::counts()),
+        ]);
+    }
+
+    /** POST /admin/support/{id}/close | reopen */
+    public function supportTicket(string $id, string $action): never
+    {
+        $staff = $this->begin();
+        $tid = (int) $id;
+        $ticket = Support::findTicket($tid) ?? throw new ActionError('Esta solicitud ya no existe.', 404);
+        $ok = match ($action) {
+            'close' => Support::close($tid, (int) $staff['id']),
+            'reopen' => Support::reopen($tid),
+            default => throw new ActionError('Acción no válida.', 400),
+        };
+        if (!$ok) {
+            throw new ActionError('No se pudo actualizar la solicitud.', 409);
+        }
+        AuditLog::record((int) $staff['id'], $action === 'close' ? 'support.close' : 'support.reopen', 'support_ticket', $tid, [
+            'user_id' => (int) $ticket['user_id'],
+        ]);
+        Reply::ok(['message' => $action === 'close' ? 'Solicitud cerrada.' : 'Solicitud reabierta.']);
     }
 }

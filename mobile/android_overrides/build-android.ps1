@@ -85,6 +85,7 @@ if (-not (Test-Path android)) {
 } else {
     Copy-Item -Recurse -Force android_overrides\app\* android\app\
 }
+Step 'Ajustar Gradle' { & $python android_overrides\configure_gradle.py | Out-Null }
 
 Step 'Dependencias' { flutter pub get }
 Step 'Icono' { dart run flutter_launcher_icons -f flutter_launcher_icons_android.yaml }
@@ -97,12 +98,20 @@ Step 'Revisar el código' {
   $ErrorActionPreference = $prev
   if ($analyze -match '(?m)^\s*error\s*-') { throw "flutter analyze encontró errores." }
 }
-Step 'APK' { flutter build apk --release --build-number=$BuildNumber }
-Step 'AAB' { flutter build appbundle --release --build-number=$BuildNumber }
+$plat = '--target-platform=android-arm,android-arm64'
+Step 'APK (por ABI)' { flutter build apk --release --build-number=$BuildNumber --split-per-abi $plat }
+Step 'AAB' { flutter build appbundle --release --build-number=$BuildNumber $plat }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $apkName = "APK $appVersion.apk"
 $aabName = "ABB $appVersion.aab"
-Copy-Item build\app\outputs\flutter-apk\app-release.apk (Join-Path $OutDir $apkName) -Force
+$apkDir = 'build\app\outputs\flutter-apk'
+$arm64 = Join-Path $apkDir 'app-arm64-v8a-release.apk'
+$armv7 = Join-Path $apkDir 'app-armeabi-v7a-release.apk'
+if (-not (Test-Path $arm64)) { throw "No se generó $arm64 (split-per-abi)." }
+Copy-Item $arm64 (Join-Path $OutDir $apkName) -Force
+if (Test-Path $armv7) {
+  Copy-Item $armv7 (Join-Path $OutDir "APK $appVersion-armv7.apk") -Force
+}
 Copy-Item build\app\outputs\bundle\release\app-release.aab (Join-Path $OutDir $aabName) -Force
-Write-Host "Listo: $apkName y $aabName (build $BuildNumber) en $OutDir"
+Write-Host "Listo: $apkName (arm64) y $aabName (build $BuildNumber) en $OutDir"

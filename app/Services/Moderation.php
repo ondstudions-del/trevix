@@ -170,7 +170,7 @@ final class Moderation
         if (!Song::transition((int) $song['id'], ['pending'], 'published', (int) $actor['id'], $note)) {
             throw new DomainException('Esta canción ya no está en revisión.');
         }
-        self::notifyArtist($song, 'song_approved', (int) $song['id']);
+        self::notifyArtist($song, 'song_approved');
         self::recordSong($actor, 'song.approve', $song, $note);
     }
 
@@ -181,30 +181,40 @@ final class Moderation
         if (!Song::transition((int) $song['id'], ['pending'], 'rejected', (int) $actor['id'], $reason)) {
             throw new DomainException('Esta canción ya no está en revisión.');
         }
-        self::notifyArtist($song, 'song_rejected', (int) $song['id']);
+        self::notifyArtist($song, 'song_rejected');
         self::recordSong($actor, 'song.reject', $song, $reason);
     }
 
-    /** Retira de la biblioteca una canción publicada (o retirada por el artista): deja de sonar en todas partes. */
+    /**
+     * Oculta en la biblioteca sin quitar el audio en reels ya publicados.
+     * Canción TREVIX del artista: motivo obligatorio y aviso; sonido de reel: sin notificación.
+     */
     public static function removeSong(array $actor, array $song, string $reason): void
     {
         self::guardSong($actor, $song);
-        self::requireReason($reason);
-        if (!Song::transition((int) $song['id'], ['published', 'withdrawn'], 'removed', (int) $actor['id'], $reason)) {
-            throw new DomainException('Esta canción no está publicada.');
+        $isLibrarySong = Song::isArtistLibrarySong($song);
+        if ($isLibrarySong) {
+            self::requireReason($reason);
         }
-        self::notifyArtist($song, 'song_removed', (int) $song['id']);
-        self::recordSong($actor, 'song.remove', $song, $reason);
+        if (!Song::hideFromLibrary((int) $song['id'], (int) $actor['id'], $reason !== '' ? $reason : null)) {
+            throw new DomainException('Esta canción no está publicada en la biblioteca.');
+        }
+        if ($isLibrarySong) {
+            self::notifyArtist($song, 'song_removed');
+        }
+        self::recordSong($actor, 'song.hide_library', $song, $reason !== '' ? $reason : null);
     }
 
     public static function restoreSong(array $actor, array $song, ?string $note): void
     {
         self::guardSong($actor, $song);
-        if (!Song::transition((int) $song['id'], ['removed'], 'published', (int) $actor['id'], $note)) {
-            throw new DomainException('Esta canción no estaba retirada por moderación.');
+        if (!Song::restoreToLibrary((int) $song['id'], (int) $actor['id'], $note)) {
+            throw new DomainException('Esta canción no estaba retirada de la biblioteca.');
         }
-        self::notifyArtist($song, 'song_approved', (int) $song['id']);
-        self::recordSong($actor, 'song.restore', $song, $note);
+        if (Song::isArtistLibrarySong($song)) {
+            self::notifyArtist($song, 'song_approved');
+        }
+        self::recordSong($actor, 'song.restore_library', $song, $note);
     }
 
     private static function guardSong(array $actor, array $song): void
@@ -522,6 +532,31 @@ final class Moderation
         Community::delete($community);
         self::finish($actor, 'community.delete', 'community', (int) $community['id'], $reason, [
             'name' => $community['name'], 'slug' => $community['slug'], 'members' => (int) $community['members_count'],
+        ]);
+    }
+
+    public static function verifyCommunity(array $actor, array $community, bool $verified): void
+    {
+        self::requireAdmin($actor);
+        if (!Community::setVerified((int) $community['id'], $verified)) {
+            throw new DomainException('No se pudo actualizar la verificación.');
+        }
+        AuditLog::record((int) $actor['id'], $verified ? 'community.verify' : 'community.unverify', 'community', (int) $community['id'], [
+            'name' => $community['name'],
+        ]);
+    }
+
+    /** Aviso del equipo a administradores y moderadores de la comunidad. */
+    public static function warnCommunity(array $actor, array $community, string $message): void
+    {
+        self::requireAdmin($actor);
+        self::requireReason($message);
+        $alertId = Community::recordStaffAlert((int) $community['id'], (int) $actor['id'], $message);
+        foreach (Community::managerIds((int) $community['id']) as $uid) {
+            Notification::notifyCommunityStaffAlert($uid, (int) $actor['id'], (int) $community['id'], $alertId);
+        }
+        AuditLog::record((int) $actor['id'], 'community.warn', 'community', (int) $community['id'], [
+            'name' => $community['name'], 'note' => $message, 'alert_id' => $alertId,
         ]);
     }
 

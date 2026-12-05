@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
+import '../core/perf.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'tx_icon.dart';
@@ -25,6 +26,12 @@ class NetImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = url;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    var memW = memCachePixels(width, dpr);
+    final memH = memCachePixels(height, dpr);
+    if (memW == null && memH == null) {
+      memW = memCachePixels(MediaQuery.sizeOf(context).width, dpr);
+    }
     Widget child;
     if (u == null || u.isEmpty) {
       child = Container(width: width, height: height, color: Tx.surface3);
@@ -34,6 +41,9 @@ class NetImage extends StatelessWidget {
         fit: fit,
         width: width,
         height: height,
+        memCacheWidth: memW,
+        memCacheHeight: memH,
+        filterQuality: FilterQuality.medium,
         fadeInDuration: const Duration(milliseconds: 220),
         placeholder: (_, __) => Container(width: width, height: height, color: Tx.surface3),
         errorWidget: (_, __, ___) => Container(

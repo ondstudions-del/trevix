@@ -17,6 +17,12 @@ import 'admin_content_screen.dart';
 import 'admin_screen.dart';
 import 'admin_settings_screen.dart';
 import 'admin_users_screen.dart';
+import 'admin_ads_screen.dart';
+import 'admin_appeals_screen.dart';
+import 'admin_early_access_screen.dart';
+import 'admin_gifts_screen.dart';
+import 'admin_push_screen.dart';
+import 'admin_support_screen.dart';
 import 'admin_wallet_screen.dart';
 import 'team_sections.dart';
 import '../../widgets/logo.dart';
@@ -63,14 +69,28 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
   void _open(TeamSection s) {
     switch (s.kind) {
       case TeamNative.dashboard:
+        push(context, const AdminScreen(initialTab: 'summary'));
       case TeamNative.reports:
+        push(context, const AdminScreen(initialTab: 'reports'));
       case TeamNative.music:
-        push(context, AdminScreen(initialTab: 'music', initialMusicStatus: 'untitled'));
+        push(context, const AdminScreen(initialTab: 'music', initialMusicStatus: 'untitled'));
       case TeamNative.oauth:
       case TeamNative.verification:
         push(context, AdminScreen(initialTab: s.moderationTab ?? 'summary'));
+      case TeamNative.appeals:
+        push(context, const AdminAppealsScreen());
+      case TeamNative.support:
+        push(context, const AdminSupportScreen());
       case TeamNative.wallet:
         push(context, const AdminWalletScreen());
+      case TeamNative.gifts:
+        push(context, const AdminGiftsScreen());
+      case TeamNative.ads:
+        push(context, const AdminAdsScreen());
+      case TeamNative.push:
+        push(context, const AdminPushScreen());
+      case TeamNative.earlyAccess:
+        push(context, const AdminEarlyAccessScreen());
       case TeamNative.content:
         push(context, const AdminContentScreen());
       case TeamNative.users:
@@ -304,7 +324,6 @@ class _SectionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final web = section.kind == TeamNative.web;
-    final webHint = section.kind == TeamNative.wallet;
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -322,10 +341,7 @@ class _SectionRow extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(tr(section.label), style: Tx.body(15, weight: FontWeight.w600)),
-                if (web)
-                  Text(tr('Completo en el panel web'), style: Tx.body(12, color: Tx.subtle))
-                else if (webHint)
-                  Text(tr('Retiros y saldo en la web'), style: Tx.body(12, color: Tx.subtle)),
+                if (web) Text(tr('Completo en el panel web'), style: Tx.body(12, color: Tx.subtle)),
               ]),
             ),
             if (badge > 0)

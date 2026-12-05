@@ -241,6 +241,7 @@ class CatalogEntryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final song = entry.song;
     if (song != null) {
+      if (!song.libraryEligible || song.isUntitledOriginal) return const SizedBox.shrink();
       final onSong = this.onSong;
       return SongTile(
         song: song,

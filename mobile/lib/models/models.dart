@@ -577,6 +577,7 @@ class Song {
     this.externalUrl,
     this.originPostId,
     this.coverCustom = false,
+    this.libraryEligible = true,
   });
 
   factory Song.fromJson(Json j) {
@@ -603,12 +604,14 @@ class Song {
       externalUrl: asStrOrNull(j['external_url']),
       originPostId: asIntOrNull(j['origin_post_id']),
       coverCustom: asBool(j['cover_custom']),
+      libraryEligible: j['library_eligible'] == null ? true : asBool(j['library_eligible']),
     );
   }
 
   final int id;
   final bool available;
   final String title;
+  final bool libraryEligible;
 
   /// Sonido original con portada subida por quien lo publicó (si no, la portada es el póster del video).
   final bool coverCustom;
@@ -640,6 +643,15 @@ class Song {
   /// Sonido original: el audio de un video publicado en TREVIX, a nombre de quien lo subió.
   bool get isOriginal => source == 'original';
 
+  /// Aún con el nombre por defecto: no debe listarse en la biblioteca.
+  bool get isUntitledOriginal {
+    if (!isOriginal) return false;
+    if (!libraryEligible) return true;
+    final t = title.trim().toLowerCase();
+    if (t.isEmpty) return true;
+    return t == tr('Sonido original').trim().toLowerCase() || t == 'original sound' || t == 'sonido original';
+  }
+
   /// Atribución que exigen los catálogos externos.
   String get credit => source == 'freetouse'
       ? tr('Música: «{title}» de {artist} — Free To Use (freetouse.com)', {'title': title, 'artist': artist?.displayName ?? ''})
@@ -668,6 +680,7 @@ class Song {
         externalUrl: externalUrl,
         originPostId: originPostId,
         coverCustom: coverCustom,
+        libraryEligible: libraryEligible,
       );
 
   String get artistLine {

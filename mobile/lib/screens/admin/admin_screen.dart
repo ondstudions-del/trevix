@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
@@ -18,6 +17,7 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/song_chip.dart';
+import 'admin_song_staff_sheet.dart';
 import 'report_detail_screen.dart';
 
 const reportTypes = {
@@ -555,75 +555,17 @@ class _MusicReviewState extends State<_MusicReview> {
 
   Future<void> _editSongStaff(Json s, {required bool untitledOnly}) async {
     final id = asInt(s['id']);
-    final title = await prompt(
-      context,
-      tr('Título del sonido'),
-      hint: tr('Nombre para la biblioteca'),
-      action: tr('Guardar'),
-      maxLength: 100,
-      message: untitledOnly
-          ? tr('Aparecerá en la biblioteca de música cuando tenga un título propio.')
-          : tr('Los cambios se verán en la biblioteca y donde se use la canción.'),
-    );
-    if (title == null || title.trim().isEmpty || !mounted) return;
-    final isOriginal = asStr(s['source']) == 'original';
-    String? artist;
-    if (isOriginal) {
-      artist = await prompt(
-        context,
-        tr('Artista (opcional)'),
-        hint: tr('Nombre artístico mostrado'),
-        action: tr('Continuar'),
-        maxLength: 120,
-        initial: asStr(s['external_artist']),
-        required: false,
-      );
-      if (artist == null || !mounted) return;
-    }
-    String? coverPath;
-    final pickCover = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text(tr('Portada')),
-        content: Text(tr('¿Quieres subir una imagen de portada?'), style: Tx.body(14)),
-        actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Omitir'))),
-          CupertinoDialogAction(isDefaultAction: true, onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Elegir foto'))),
-        ],
-      ),
-    );
-    if (pickCover == true) {
-      try {
-        final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, imageQuality: 90);
-        coverPath = file?.path;
-      } catch (_) {
-        if (mounted) toast(context, tr('No se pudo abrir la galería.'), error: true);
-      }
-    }
-    if (!mounted) return;
-    setState(() => _busy.add(id));
-    try {
-      final fields = <String, String>{
-        'title': title.trim(),
-        if (isOriginal && artist != null && artist.trim().isNotEmpty) 'artist': artist.trim(),
-      };
-      final endpoint = 'admin/songs/$id';
-      final res = coverPath != null
-          ? await api.upload(endpoint, fields: fields, files: [Upload('cover', coverPath)])
-          : await api.post(endpoint, Map<String, dynamic>.from(fields));
-      if (!mounted) return;
-      toast(context, '${res.map['message'] ?? tr('Listo.')}');
-      songPlayer.stop('review:$id');
+    final saved = await showAdminSongStaffSheet(context, song: s);
+    if (saved != true || !mounted) return;
+    songPlayer.stop('review:$id');
+    if (untitledOnly) {
       _list.remove((x) => asInt(x['id']) == id);
       setState(() {
-        if (untitledOnly) {
-          _counts['untitled'] = ((_counts['untitled'] ?? 1) - 1).clamp(0, 1 << 30);
-        }
+        _counts['untitled'] = ((_counts['untitled'] ?? 1) - 1).clamp(0, 1 << 30);
       });
-    } catch (e) {
-      if (mounted) toastError(context, e);
+    } else {
+      _list.refresh();
     }
-    if (mounted) setState(() => _busy.remove(id));
   }
 
   @override
@@ -699,7 +641,7 @@ class _MusicReviewState extends State<_MusicReview> {
                       style: Tx.body(13, color: Tx.accent),
                     ),
                   ),
-                  Text('${song.genreLabel} · ${clock(song.duration)} · ${fileSize(asInt(s['size_bytes']))} · ${timeAgo(asDate(s['created_at']))}',
+                  Text('${song.genreLabel} · ${compact(asInt(s['uses_count']))} ${tr('usos')} · ${clock(song.duration)} · ${timeAgo(asDate(s['created_at']))}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: Tx.subtle)),
                 ]),
               ),

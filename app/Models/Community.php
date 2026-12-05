@@ -13,6 +13,7 @@ use Trevix\Services\ImageUpload;
  */
 final class Community extends Model
 {
+    public const KINDS = ['club' => 'Club', 'sales' => 'Ventas'];
     public const CATEGORIES = [
         'Arte', 'Ciencia', 'Deportes', 'Diseño', 'Educación', 'Entretenimiento', 'Estilo de vida',
         'Fotografía', 'Gaming', 'Música', 'Negocios', 'Tecnología', 'Viajes', 'Otra',
@@ -20,7 +21,8 @@ final class Community extends Model
     public const VISIBILITIES = ['public' => 'Pública', 'private' => 'Privada'];
     public const ROLES = ['owner' => 'Administrador', 'moderator' => 'Moderador', 'member' => 'Miembro'];
 
-    private const COLUMNS = 'c.id, c.owner_id, c.slug, c.name, c.description, c.welcome_message, c.category, c.color, c.location,
+    private const COLUMNS = 'c.id, c.owner_id, c.slug, c.name, c.description, c.welcome_message, c.category, c.kind, c.color, c.location,
+        c.location_city, c.location_region, c.location_lat, c.location_lng,
         c.avatar_path, c.cover_path, c.visibility, c.hidden, c.settings, c.status, c.members_count, c.posts_count, c.created_at';
 
     private const NOT_BLOCKED = 'NOT EXISTS (SELECT 1 FROM blocks b
@@ -75,10 +77,14 @@ final class Community extends Model
      *
      * @return array{communities: list<array>, hasMore: bool}
      */
-    public static function discover(int $viewerId, string $term, ?string $category, int $page, int $limit): array
+    public static function discover(int $viewerId, string $term, ?string $category, int $page, int $limit, ?string $kind = null): array
     {
         $where = "c.status = 'active' AND COALESCE(c.hidden, 0) = 0 AND " . self::NOT_BLOCKED;
         $params = [$viewerId, $viewerId, $viewerId];
+        if ($kind !== null && isset(self::KINDS[$kind])) {
+            $where .= ' AND c.kind = ?';
+            $params[] = $kind;
+        }
         if ($category !== null) {
             $where .= ' AND c.category = ?';
             $params[] = $category;
@@ -187,14 +193,45 @@ final class Community extends Model
     // -------------------------------------------------------------------------
 
     /** Crea la comunidad con su administrador como primer miembro. */
-    public static function create(int $ownerId, string $name, ?string $description, string $category, string $visibility): array
+    /** @return list<array> */
+    public static function fetchHub(string $where, array $params, string $order, int $limit, int $viewerId): array
     {
-        return Database::transaction(static function () use ($ownerId, $name, $description, $category, $visibility): array {
+        $order = preg_match('/^[a-z_,. 0-9]+$/i', $order) ? $order : 'c.id DESC';
+        $sql = 'SELECT ' . self::COLUMNS . ', m.role AS viewer_role, m.status AS viewer_status
+             FROM communities c
+             LEFT JOIN community_members m ON m.community_id = c.id AND m.user_id = ?
+             WHERE ' . $where . '
+             ORDER BY ' . $order . '
+             LIMIT ' . max(1, min(12, $limit));
+        return array_map([self::class, 'present'], self::fetchAll($sql, array_merge([$viewerId], $params)));
+    }
+
+    public static function create(
+        int $ownerId,
+        string $name,
+        ?string $description,
+        string $category,
+        string $visibility,
+        string $kind = 'club',
+        ?string $location = null,
+        ?string $locationCity = null,
+        ?string $locationRegion = null,
+        ?float $locationLat = null,
+        ?float $locationLng = null,
+    ): array {
+        return Database::transaction(static function () use (
+            $ownerId, $name, $description, $category, $visibility, $kind,
+            $location, $locationCity, $locationRegion, $locationLat, $locationLng
+        ): array {
             $slug = self::uniqueSlug($name);
             self::execute(
-                'INSERT INTO communities (owner_id, slug, name, description, category, visibility, members_count)
-                 VALUES (?, ?, ?, ?, ?, ?, 1)',
-                [$ownerId, $slug, $name, $description, $category, $visibility]
+                'INSERT INTO communities (owner_id, slug, name, description, category, kind, visibility, location,
+                    location_city, location_region, location_lat, location_lng, members_count)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+                [
+                    $ownerId, $slug, $name, $description, $category, $kind, $visibility, $location,
+                    $locationCity, $locationRegion, $locationLat, $locationLng,
+                ]
             );
             $id = (int) self::db()->lastInsertId();
             self::execute(
@@ -219,6 +256,22 @@ final class Community extends Model
      * @return list<int>
      */
     /** @return list<int> */
+    /** @param list<int> $ids @return list<string> */
+    public static function distinctCategories(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        return array_column(
+            self::fetchAll(
+                "SELECT DISTINCT category FROM communities WHERE id IN ($marks) AND category <> ''",
+                $ids
+            ),
+            'category'
+        );
+    }
+
     public static function activeCommunityIdsForUser(int $userId): array
     {
         $rows = self::fetchAll(
@@ -534,7 +587,7 @@ final class Community extends Model
         $page = max(1, $page);
         $rows = self::fetchAll(
             'SELECT c.id, c.owner_id, c.slug, c.name, c.category, c.avatar_path, c.cover_path, c.visibility, c.status,
-                    c.members_count, c.posts_count, c.created_at, o.username AS owner_username, o.display_name AS owner_name,
+                    c.members_count, c.posts_count, c.is_verified, c.created_at, o.username AS owner_username, o.display_name AS owner_name,
                     (SELECT COUNT(*) FROM reports r WHERE r.target_type = \'community\' AND r.target_id = c.id AND r.status IN (\'open\', \'reviewing\')) AS open_reports
              FROM communities c JOIN users o ON o.id = c.owner_id
              WHERE ' . implode(' AND ', $where) . '
@@ -548,13 +601,27 @@ final class Community extends Model
     public static function findAny(int $id): ?array
     {
         return self::fetchOne(
-            "SELECT id, owner_id, slug, name, avatar_path, cover_path, visibility, status, members_count, posts_count
+            "SELECT id, owner_id, slug, name, avatar_path, cover_path, visibility, status, members_count, posts_count, is_verified
              FROM communities WHERE id = ? AND status <> 'deleted' LIMIT 1",
             [$id]
         );
     }
 
     /** Suspende (active → suspended) o reactiva (suspended → active) una comunidad. */
+    public static function setVerified(int $id, bool $verified): bool
+    {
+        return self::execute('UPDATE communities SET is_verified = ? WHERE id = ? AND status <> \'deleted\'', [$verified ? 1 : 0, $id]) > 0;
+    }
+
+    public static function recordStaffAlert(int $communityId, int $staffId, string $message): int
+    {
+        self::execute(
+            'INSERT INTO community_staff_alerts (community_id, message, created_by) VALUES (?, ?, ?)',
+            [$communityId, $message, $staffId]
+        );
+        return (int) self::db()->lastInsertId();
+    }
+
     public static function setModerationStatus(int $id, string $status): bool
     {
         $from = $status === 'suspended' ? 'active' : 'suspended';
@@ -627,12 +694,17 @@ final class Community extends Model
             'name'          => $r['name'],
             'description'   => (string) ($r['description'] ?? ''),
             'category'      => (string) ($r['category'] ?? ''),
+            'kind'          => (string) ($r['kind'] ?? 'club'),
             'avatar_path'   => $r['avatar_path'],
             'cover_path'    => $r['cover_path'],
             'visibility'    => $r['visibility'],
             'hidden'        => !empty($r['hidden']),
             'color'         => $r['color'] ?? null,
             'location'      => $r['location'] ?? null,
+            'location_city' => $r['location_city'] ?? null,
+            'location_region' => $r['location_region'] ?? null,
+            'location_lat'  => $r['location_lat'] !== null ? (float) $r['location_lat'] : null,
+            'location_lng'  => $r['location_lng'] !== null ? (float) $r['location_lng'] : null,
             'welcome_message' => $r['welcome_message'] ?? null,
             'settings'      => self::decodeSettings($r['settings'] ?? null),
             'members_count' => (int) $r['members_count'],

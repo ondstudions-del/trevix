@@ -9,7 +9,7 @@ final class ReelVideoCache {
 
   static final BaseCacheManager _cache = DefaultCacheManager();
   static final Map<String, Future<FileInfo>> _inflight = {};
-  static const _maxConcurrent = 6;
+  static const _maxConcurrent = 4;
 
   /// Archivo local listo para reproducir, si ya está en caché.
   static Future<File?> localFile(String url) async {

@@ -49,6 +49,66 @@ final class Notification extends Model
         return true;
     }
 
+    /** Sugerencia de amistad periódica (como máximo un aviso sin leer de este tipo). */
+    public static function notifySuggestUser(int $userId, int $actorId): bool
+    {
+        if ($userId === $actorId || $userId < 1 || $actorId < 1) {
+            return false;
+        }
+        $allowed = (bool) self::fetchValue(
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_suggestions = 1
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
+             LIMIT 1",
+            [$userId, $actorId, $actorId]
+        );
+        if (!$allowed) {
+            return false;
+        }
+        self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_user']);
+        self::removeRef($userId, $actorId, 'suggest_user', null);
+        $created = self::execute(
+            'INSERT INTO notifications (user_id, actor_id, type) VALUES (?, ?, ?)',
+            [$userId, $actorId, 'suggest_user']
+        );
+        if ($created < 1) {
+            return false;
+        }
+        PushNotifier::user($userId);
+        return true;
+    }
+
+    /** Sugerencia de comunidad periódica. */
+    public static function notifySuggestCommunity(int $userId, int $communityId, int $ownerId): bool
+    {
+        if ($userId < 1 || $communityId < 1 || $ownerId < 1) {
+            return false;
+        }
+        $allowed = (bool) self::fetchValue(
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_suggestions = 1
+               AND EXISTS (SELECT 1 FROM communities c WHERE c.id = ? AND c.status = 'active' AND c.visibility = 'public')
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
+             LIMIT 1",
+            [$userId, $communityId, $ownerId, $ownerId]
+        );
+        if (!$allowed) {
+            return false;
+        }
+        self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_community']);
+        self::execute(
+            'DELETE FROM notifications WHERE user_id = ? AND type = ? AND community_id = ?',
+            [$userId, 'suggest_community', $communityId]
+        );
+        $created = self::execute(
+            'INSERT INTO notifications (user_id, actor_id, type, community_id) VALUES (?, ?, ?, ?)',
+            [$userId, $ownerId, 'suggest_community', $communityId]
+        );
+        if ($created < 1) {
+            return false;
+        }
+        PushNotifier::user($userId);
+        return true;
+    }
+
     /** Crea el aviso si corresponde. Devuelve true si se creó. */
     public static function notify(
         int $userId,
@@ -84,6 +144,22 @@ final class Notification extends Model
     public const SONG_TYPES = ['song_approved', 'song_rejected', 'song_removed'];
 
     /** Aviso del equipo sobre una canción del artista. No depende de preferencias: es parte de la revisión. */
+    /** Aviso del equipo a moderadores de una comunidad (mensaje en ref_id → community_staff_alerts.id). */
+    public static function notifyCommunityStaffAlert(int $userId, int $actorId, int $communityId, int $alertId): void
+    {
+        if ($userId < 1) {
+            return;
+        }
+        $created = self::execute(
+            "INSERT INTO notifications (user_id, actor_id, type, community_id, ref_id)
+             SELECT id, ?, 'community_staff_alert', ?, ? FROM users WHERE id = ? AND status = 'active'",
+            [$actorId, $communityId, $alertId, $userId]
+        );
+        if ($created > 0) {
+            PushNotifier::user($userId);
+        }
+    }
+
     public static function notifySong(int $userId, string $type, int $songId): void
     {
         if (!in_array($type, self::SONG_TYPES, true)) {
@@ -176,6 +252,39 @@ final class Notification extends Model
         }
     }
 
+    /** Aviso con ref_id (nota, historia, etc.). Misma lógica de preferencias que notify(). */
+    public static function notifyRef(int $userId, int $actorId, string $type, ?int $refId = null): bool
+    {
+        $column = User::NOTIFY_COLUMNS[$type] ?? null;
+        if ($column === null || $userId === $actorId || $userId < 1 || $actorId < 1) {
+            return false;
+        }
+        $allowed = (bool) self::fetchValue(
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.$column = 1
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
+             LIMIT 1",
+            [$userId, $actorId, $actorId]
+        );
+        if (!$allowed) {
+            return false;
+        }
+        self::removeRef($userId, $actorId, $type, $refId);
+        self::execute(
+            'INSERT INTO notifications (user_id, actor_id, type, ref_id) VALUES (?, ?, ?, ?)',
+            [$userId, $actorId, $type, $refId]
+        );
+        PushNotifier::user($userId);
+        return true;
+    }
+
+    public static function removeRef(int $userId, int $actorId, string $type, ?int $refId = null): void
+    {
+        self::execute(
+            'DELETE FROM notifications WHERE user_id = ? AND actor_id = ? AND type = ? AND ref_id <=> ?',
+            [$userId, $actorId, $type, $refId]
+        );
+    }
+
     /** Retira el aviso de una acción que se deshizo (quitar el me gusta, dejar de seguir). */
     public static function remove(
         int $userId,
@@ -223,13 +332,14 @@ final class Notification extends Model
                     a.id AS actor_id, a.username, a.display_name, a.avatar_path, a.is_verified, a.is_private,
                     COALESCE(NULLIF(p.body, ''), sp.body) AS post_body,
                     COALESCE(NULLIF(c.body, ''), CASE c.gif_kind WHEN 'sticker' THEN 'Sticker' WHEN 'gif' THEN 'GIF' END) AS comment_body,
-                    cm.name AS community_name, cm.slug AS community_slug, sg.title AS song_title, sg.review_note AS song_note,
+                    cm.name AS community_name, cm.slug AS community_slug, cm.avatar_path AS community_avatar, sg.title AS song_title, sg.review_note AS song_note,
                     uw.reason AS warning_reason, vr.decision_note AS verification_note,
                     COALESCE(wt.credited_cents, wt.amount_cents, ww.amount_cents, ABS(wx.amount_cents)) AS wallet_amount,
                     COALESCE(wt.decision_note, ww.decision_note, wx.note) AS wallet_note, wx.amount_cents AS adjust_cents,
                     gs.gift_name, gs.earning_cents AS gift_earning, nt.body AS note_body,
                     adc.status AS ad_status, adc.review_note AS ad_note, adc.refunded_cents AS ad_refunded, adc.impressions AS ad_impressions,
                     CASE
+                        WHEN n.type = 'suggest_community' THEN cm.avatar_path
                         WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') AND n.ref_id = 2
                             THEN (SELECT cover_path FROM users ou WHERE ou.id = n.user_id LIMIT 1)
                         WHEN n.type IN ('profile_photo_like', 'profile_photo_comment')
@@ -282,6 +392,9 @@ final class Notification extends Model
             in_array($type, self::AD_TYPES, true)                 => 'ads.php',
             in_array($type, ['profile_photo_like', 'profile_photo_comment'], true)
                 => 'profile.php?photo=' . $photoKind,
+            $type === 'suggest_user'                               => 'explore.php?tab=people',
+            $type === 'suggest_community' && !empty($r['community_slug'])
+                                                                   => 'community.php?c=' . rawurlencode((string) $r['community_slug']),
             $type === 'new_story' && !empty($r['username'])       => 'stories.php?u=' . rawurlencode((string) $r['username']),
             in_array($type, self::SONG_TYPES, true), in_array($type, self::SYSTEM_TYPES, true) => 'notifications.php',
             $r['post_id'] !== null                                => 'post.php?id=' . (int) $r['post_id'],
@@ -390,6 +503,9 @@ final class Notification extends Model
         if (in_array($n['type'] ?? '', ['story_mention', 'new_story'], true) && !empty($n['username'])) {
             return url('stories.php', ['u' => $n['username']]);
         }
+        if (($n['type'] ?? '') === 'suggest_user') {
+            return url('explore.php', ['tab' => 'people']);
+        }
         if (!empty($n['community_slug'])) {
             return url('community.php', [
                 'c'   => $n['community_slug'],
@@ -415,6 +531,8 @@ final class Notification extends Model
             'song_removed'       => t('retiró tu canción «{song}» de la biblioteca.', $song),
             'like'               => t('le gustó tu publicación.'),
             'comment_like'       => t('le gustó tu comentario.'),
+            'note_like'          => t('le gustó tu nota.'),
+            'story_reaction'     => t('reaccionó a tu historia.'),
             'profile_photo_like' => ((int) ($r['ref_id'] ?? 0) === 2)
                 ? t('le gustó tu foto de portada.')
                 : t('le gustó tu foto de perfil.'),
@@ -430,6 +548,7 @@ final class Notification extends Model
             'community'          => t('publicó en «{community}».', $community),
             'community_request'  => t('solicitó unirse a {community}.', $community),
             'community_accepted' => t('te aceptó en {community}.', $community),
+            'community_staff_alert' => t('el equipo de TREVIX envió un aviso sobre {community}. Revisa el mensaje en la comunidad.', $community),
             'story_mention'      => t('te mencionó en su historia.'),
             'event_going'        => t('asistirá a tu evento.'),
             'featured'           => t('destacó tu publicación: aparece arriba en el inicio y en Destacados.'),
@@ -466,6 +585,8 @@ final class Notification extends Model
             'new_post'           => t('publicó algo nuevo.'),
             'new_note'           => t('compartió una nota.'),
             'new_story'          => t('subió una historia.'),
+            'suggest_user'       => t('podría interesarte conectar.'),
+            'suggest_community'  => t('te recomendamos unirte a «{community}».', $community),
             default              => t('tiene actividad nueva para ti.'),
         };
         $excerpt = $isComment ? $r['comment_body'] : (in_array($r['type'], ['mention', 'new_post'], true) ? $r['post_body'] : null);

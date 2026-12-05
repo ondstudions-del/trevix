@@ -291,7 +291,7 @@ class _NotificationTile extends StatelessWidget {
         'story_reaction' => CupertinoIcons.smiley_fill,
         'share' => CupertinoIcons.arrow_2_squarepath,
         'follow' || 'follow_accepted' || 'suggest_user' => CupertinoIcons.person_fill,
-        'community_request' || 'community_accepted' || 'suggest_community' => CupertinoIcons.person_3_fill,
+        'community_request' || 'community_accepted' || 'community_staff_alert' || 'suggest_community' => CupertinoIcons.person_3_fill,
         'song_approved' => CupertinoIcons.checkmark_alt,
         'song_rejected' || 'song_removed' => CupertinoIcons.xmark,
         'warning' => CupertinoIcons.exclamationmark,
