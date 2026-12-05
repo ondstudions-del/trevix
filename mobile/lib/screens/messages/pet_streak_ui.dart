@@ -19,7 +19,7 @@ import '../../models/pet_streak.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 
-/// Chip estilo TikTok: 🔥×N en morado.
+/// Chip de racha: 🔥×N en morado.
 class PetStreakChip extends StatelessWidget {
   const PetStreakChip({super.key, required this.days, this.compact = false, this.onTap});
 
@@ -360,7 +360,7 @@ class PetInviteCard extends StatelessWidget {
           Text(tr('¿Quieres criar una mascota conmigo?'), textAlign: TextAlign.center, style: Tx.display(16, weight: FontWeight.w700)),
           const SizedBox(height: 6),
           Text(
-            tr('Si ambos aceptan, compartirán un huevo y una racha al estilo TikTok.'),
+            tr('Si ambos aceptan, compartirán un huevo y una racha a tu estilo!!'),
             textAlign: TextAlign.center,
             style: Tx.body(13, color: Tx.muted, height: 1.35),
           ),
