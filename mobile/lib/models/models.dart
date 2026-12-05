@@ -1423,6 +1423,7 @@ class Conversation {
     this.readStates = const [],
     this.petStreakDays = 0,
     this.petStreakOn = false,
+    this.petActive = false,
     this.petStage,
   });
 
@@ -1473,7 +1474,8 @@ class Conversation {
         blockedByMe: asBool(j['blocked_by_me']),
         petStreakDays: asInt(j['pet_streak_days']),
         petStreakOn: j.containsKey('pet_streak_on') ? asBool(j['pet_streak_on']) : asInt(j['pet_streak_days']) > 0,
-        petStage: asStrOrNull(j['pet_stage']),
+        petActive: asBool(j['pet_active']) || asStrOrNull(j['pet_stage']) != null,
+        petStage: asStrOrNull(j['pet_stage']) ?? (asBool(j['pet_active']) ? 'egg' : null),
       );
   }
 
@@ -1538,13 +1540,17 @@ class Conversation {
 
   /// Encendida hoy (ambos escribieron en el día local del iniciador).
   final bool petStreakOn;
+  final bool petActive;
   final String? petStage;
 
   bool get isGroup => type == 'group';
   /// Mascota activa aunque la racha aún sea 0 días.
-  bool get hasPetStreak => !isGroup && petStage != null;
+  bool get hasPetStreak => !isGroup && (petStage != null || petActive);
 
-  /// Mostrar fueguito en bandeja: mascota activa (al menos ×1 si hay stage).
+  /// Huevo ya eclosionó (baby o ≥3 días): ahí sí se muestra ×días.
+  bool get petHatched => petStage == 'baby' || petStreakDays >= 3;
+
+  /// Mostrar fueguito en bandeja mientras haya mascota activa.
   bool get showPetStreakChip => hasPetStreak;
 
   String get title => isGroup

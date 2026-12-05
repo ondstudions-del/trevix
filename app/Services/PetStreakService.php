@@ -250,11 +250,14 @@ final class PetStreakService
                 'completed' => $row !== null && $row['completed_at'] !== null,
             ];
         }
+        // Días reales en DB (tras expire); la app oculta ×N hasta eclosionar (stage baby / ≥3).
+        $rawDays = (int) $pet['streak_days'];
         return [
             'status'            => (string) $pet['status'],
             'stage'             => (string) $pet['stage'],
-            'streak_days'       => $display['days'],
+            'streak_days'       => $rawDays,
             'streak_on'         => $display['on'],
+            'streak_visible_days' => $display['days'],
             'last_streak_on'    => $pet['last_streak_on'] ?? null,
             'streak_today'      => $today,
             'pet_name'          => $pet['pet_name'],

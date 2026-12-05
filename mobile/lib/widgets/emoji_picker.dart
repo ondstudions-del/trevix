@@ -616,7 +616,9 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
             Icon(CupertinoIcons.flame_fill, color: Tx.warning, size: 22),
             const SizedBox(width: 8),
             Text(
-              tr('Racha: {n} días', {'n': '${pet.streakDays}'}),
+              pet.hatched
+                  ? tr('Racha: {n} días', {'n': '${pet.streakDays}'})
+                  : tr('Huevo incubando'),
               style: Tx.display(16, weight: FontWeight.w700),
             ),
           ]),

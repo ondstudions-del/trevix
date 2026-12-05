@@ -549,9 +549,10 @@ class _InboxScreenState extends State<InboxScreen> {
                                     Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700)),
                                     const SizedBox(height: 4),
                                     PetStreakChip(
-                                      days: c.petStreakDays <= 0 ? 1 : c.petStreakDays,
+                                      days: c.petStreakDays,
                                       compact: true,
-                                      lit: c.petStreakOn || c.petStreakDays > 0,
+                                      lit: c.petStreakOn || !c.petHatched,
+                                      showDays: c.petHatched,
                                     ),
                                   ]),
                                 ),

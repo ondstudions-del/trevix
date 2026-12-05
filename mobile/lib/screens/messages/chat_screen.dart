@@ -1773,9 +1773,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         if (_pet?.showPet == true) ...[
                           const SizedBox(width: 6),
                           PetStreakChip(
-                            days: _pet!.streakDays <= 0 ? 1 : _pet!.streakDays,
+                            days: _pet!.streakDays,
                             compact: true,
-                            lit: _pet!.streakOn,
+                            lit: _pet!.streakOn || !_pet!.hatched,
+                            showDays: _pet!.hatched,
                             onTap: _openPetPanel,
                           ),
                         ],

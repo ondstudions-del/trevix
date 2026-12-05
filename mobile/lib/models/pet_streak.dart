@@ -119,6 +119,8 @@ class PetStreak {
   bool get isDeclined => status == 'declined';
   bool get showPet => isActive && !petHidden;
   bool get bothAccepted => myAccepted && partnerAccepted;
+  /// Tras 3 días el huevo pasa a baby: ahí empieza el contador visible ×N.
+  bool get hatched => stage == 'baby' || streakDays >= 3;
   String get displayName => (petName != null && petName!.trim().isNotEmpty) ? petName!.trim() : 'Tu mascota';
 
   /// Hoy (día local del iniciador) aún no aportó mensaje → conviene mostrar tips.

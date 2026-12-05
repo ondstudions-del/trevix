@@ -115,7 +115,8 @@ final class Conversation extends Model
                     m.song_id AS last_song, m.shared_post_id AS last_shared_post, m.context AS last_context, m.e2ee_epoch AS last_e2ee, m.view_once AS last_view_once,
                     m.media_cleared_at AS last_cleared, ms.display_name AS last_sender_name, (' . self::TYPING_SQL . ') AS typing,
                     pet.streak_days AS pet_streak_days, pet.stage AS pet_stage,
-                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country
+                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country,
+                    (pet.conversation_id IS NOT NULL) AS pet_active
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
@@ -146,7 +147,8 @@ final class Conversation extends Model
                       WHERE rp.conversation_id = c.id AND rp.user_id <> cp.user_id AND rp.left_at IS NULL) AS partner_last_read,
                     NULL AS last_id, NULL AS search_match, 0 AS typing,
                     pet.streak_days AS pet_streak_days, pet.stage AS pet_stage,
-                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country
+                    pet.last_streak_on AS pet_last_streak_on, pet_inv.country AS pet_inviter_country,
+                    (pet.conversation_id IS NOT NULL) AS pet_active
              FROM conversation_participants cp
              JOIN conversations c ON c.id = cp.conversation_id
              LEFT JOIN conversation_participants op ON c.type = \'direct\' AND op.conversation_id = c.id AND op.user_id <> cp.user_id
@@ -620,15 +622,22 @@ final class Conversation extends Model
             'last_message_at'   => $r['last_message_at'],
             'pet_streak_days'   => 0,
             'pet_streak_on'     => false,
-            'pet_stage'         => (!$isGroup && !empty($r['pet_stage'])) ? (string) $r['pet_stage'] : null,
+            'pet_active'        => false,
+            'pet_stage'         => null,
         ];
-        if (!$isGroup && !empty($r['pet_stage'])) {
+        $petActive = !$isGroup && (!empty($r['pet_stage']) || !empty($r['pet_active']));
+        if ($petActive) {
+            $stage = !empty($r['pet_stage']) ? (string) $r['pet_stage'] : 'egg';
+            $rawDays = (int) ($r['pet_streak_days'] ?? 0);
             $streak = PetStreakService::streakDisplay(
                 isset($r['pet_inviter_country']) ? (string) $r['pet_inviter_country'] : null,
-                (int) ($r['pet_streak_days'] ?? 0),
+                $rawDays,
                 isset($r['pet_last_streak_on']) ? (string) $r['pet_last_streak_on'] : null
             );
-            $out['pet_streak_days'] = $streak['days'];
+            $out['pet_active'] = true;
+            $out['pet_stage'] = $stage;
+            // Días reales para eclosión; «on» = encendida hoy. La app decide si muestra ×N.
+            $out['pet_streak_days'] = $rawDays;
             $out['pet_streak_on'] = $streak['on'];
         }
         $lastId = $r['last_id'] !== null ? (int) $r['last_id'] : 0;

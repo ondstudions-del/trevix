@@ -19,13 +19,14 @@ import '../../models/pet_streak.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 
-/// Chip de racha: 🔥×N en morado.
+/// Chip de racha: 🔥 solo (huevo incubando) o 🔥×N tras eclosionar (≥3 días / baby).
 class PetStreakChip extends StatelessWidget {
   const PetStreakChip({
     super.key,
     required this.days,
     this.compact = false,
     this.lit = true,
+    this.showDays = true,
     this.onTap,
   });
 
@@ -34,14 +35,22 @@ class PetStreakChip extends StatelessWidget {
 
   /// false = racha apagada tras medianoche (aún no escribieron hoy).
   final bool lit;
+
+  /// false = solo 🔥 (periodo de eclosión del huevo).
+  final bool showDays;
   final VoidCallback? onTap;
+
+  /// Eclosión a los 3 días de racha (stage baby).
+  static bool isHatched({String? stage, int days = 0}) =>
+      stage == 'baby' || days >= 3;
 
   @override
   Widget build(BuildContext context) {
+    final count = showDays && days >= 1;
     final n = days < 1 ? 1 : days;
     final accent = lit ? Tx.purple500 : Tx.subtle;
     final child = Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: compact ? 2 : 3),
+      padding: EdgeInsets.symmetric(horizontal: compact ? (count ? 5 : 4) : (count ? 7 : 5), vertical: compact ? 2 : 3),
       decoration: BoxDecoration(
         gradient: lit
             ? LinearGradient(colors: [Tx.alpha(Tx.purple, .28), Tx.alpha(Tx.purple500, .18)])
@@ -52,14 +61,16 @@ class PetStreakChip extends StatelessWidget {
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Opacity(
-          opacity: lit ? 1 : 0.45,
-          child: Text('🔥', style: TextStyle(fontSize: compact ? 11 : 12, height: 1)),
+          opacity: lit ? 1 : 0.55,
+          child: Text('🔥', style: TextStyle(fontSize: compact ? 12 : 13, height: 1)),
         ),
-        const SizedBox(width: 2),
-        Text(
-          '×$n',
-          style: Tx.body(compact ? 11 : 12, weight: FontWeight.w800, color: accent),
-        ),
+        if (count) ...[
+          const SizedBox(width: 2),
+          Text(
+            '×$n',
+            style: Tx.body(compact ? 11 : 12, weight: FontWeight.w800, color: accent),
+          ),
+        ],
       ]),
     );
     if (onTap == null) return child;
@@ -342,7 +353,12 @@ class _PetFloatingBubbleState extends State<PetFloatingBubble> {
                           Positioned(
                             right: -4,
                             bottom: -2,
-                            child: PetStreakChip(days: pet.streakDays, compact: true),
+                            child: PetStreakChip(
+                              days: pet.streakDays,
+                              compact: true,
+                              lit: pet.streakOn || !pet.hatched,
+                              showDays: pet.hatched,
+                            ),
                           ),
                         ],
                       ),
@@ -457,10 +473,21 @@ Future<void> openPetStreakSheet(
                             const SizedBox(height: 10),
                             Row(children: [
                               Text(
-                                current.streakDays == 1 ? tr('1 día de racha') : tr('{n} días de racha', {'n': current.streakDays}),
+                                !current.hatched
+                                    ? tr('Huevo incubando')
+                                    : (current.streakDays == 1
+                                        ? tr('1 día de racha')
+                                        : tr('{n} días de racha', {'n': current.streakDays})),
                                 style: Tx.body(13, weight: FontWeight.w700, color: Tx.purple500),
                               ),
-                              if (current.streakDays > 0) ...[const SizedBox(width: 8), PetStreakChip(days: current.streakDays)],
+                              if (current.isActive) ...[
+                                const SizedBox(width: 8),
+                                PetStreakChip(
+                                  days: current.streakDays,
+                                  lit: current.streakOn || !current.hatched,
+                                  showDays: current.hatched,
+                                ),
+                              ],
                             ]),
                           ]),
                         ),
