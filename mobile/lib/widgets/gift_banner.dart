@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -176,7 +176,7 @@ class _GiftBannerOverlayState extends State<_GiftBannerOverlay> with TickerProvi
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 gradient: Tx.brandSoft,
-                                boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, 0.45), blurRadius: 22, spread: const Offset(0, 8))],
+                                boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, 0.45), blurRadius: 22, offset: const Offset(0, 8))],
                               ),
                               alignment: Alignment.center,
                               child: SizedBox(
