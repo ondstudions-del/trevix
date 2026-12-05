@@ -5,9 +5,12 @@ namespace Trevix\Api\Controllers;
 
 use Trevix\Api\Present;
 use Trevix\Api\Reply;
+use Trevix\Core\ActionError;
 use Trevix\Core\Request;
 use Trevix\Models\Follow;
 use Trevix\Models\Notification;
+use Trevix\Models\ProfileAlert;
+use Trevix\Services\PostService;
 
 /** Avisos de actividad. Las solicitudes de seguimiento van aparte, en /me/follow-requests. */
 final class NotificationController extends ApiController
@@ -74,7 +77,56 @@ final class NotificationController extends ApiController
                     ? ($notification['owner_username'] ?? null)
                     : $notification['username'],
                 'photo_kind'     => $photoKind,
+                'ref_id'         => $notification['ref_id'] !== null ? (int) $notification['ref_id'] : null,
             ],
+        ]);
+    }
+
+    /** DELETE /notifications/{id} */
+    public function destroy(string $id): never
+    {
+        $uid = $this->uid();
+        if (!Notification::deleteOne($uid, (int) $id)) {
+            $this->notFound('Esa notificación ya no está disponible.');
+        }
+        Reply::ok(['deleted' => true, 'counts' => Present::counts($this->user())]);
+    }
+
+    /** POST /notifications/{id}/not-interested — oculta el post del feed y borra el aviso. */
+    public function notInterested(string $id): never
+    {
+        $uid = $this->uid();
+        $row = Notification::rowFor($uid, (int) $id);
+        if ($row === null) {
+            $this->notFound('Esa notificación ya no está disponible.');
+        }
+        $postId = (int) ($row['post_id'] ?? 0);
+        if ($postId < 1) {
+            throw new ActionError('Esta notificación no está ligada a una publicación.', 422);
+        }
+        PostService::notInterested($uid, $postId, true);
+        Notification::deleteOne($uid, (int) $id);
+        Reply::ok(['deleted' => true, 'counts' => Present::counts($this->user())]);
+    }
+
+    /** POST /notifications/{id}/mute — apaga la campana del actor y borra sus avisos. */
+    public function mute(string $id): never
+    {
+        $uid = $this->uid();
+        $row = Notification::rowFor($uid, (int) $id);
+        if ($row === null) {
+            $this->notFound('Esa notificación ya no está disponible.');
+        }
+        $actorId = (int) ($row['actor_id'] ?? 0);
+        if ($actorId < 1) {
+            throw new ActionError('No se puede silenciar este aviso.', 422);
+        }
+        ProfileAlert::set($uid, $actorId, false);
+        $removed = Notification::deleteFromActor($uid, $actorId);
+        Reply::ok([
+            'removed' => $removed,
+            'counts'  => Present::counts($this->user()),
+            'message' => 'Desactivaste los avisos de esta persona.',
         ]);
     }
 }

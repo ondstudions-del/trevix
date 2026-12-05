@@ -146,12 +146,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   void _moreMenu(NotificationItem n) {
     final actions = <SheetAction>[
-      if (n.postId != null && n.postId! > 0) SheetAction(tr('No me importa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
+      if (n.postId != null && n.postId! > 0)
+        SheetAction(tr('No me interesa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
       if (n.actor != null)
-        SheetAction(tr('Desactivar'), CupertinoIcons.bell_slash, () => _mute(n)),
+        SheetAction(tr('Desactivar notificaciones'), CupertinoIcons.bell_slash, () => _mute(n)),
       SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => _delete(n), destructive: true),
     ];
-    if (actions.isEmpty) return;
     actionSheet(context, actions, title: tr('Más opciones'));
   }
 
@@ -511,8 +511,10 @@ class _NotificationTile extends StatelessWidget {
       decoration: BoxDecoration(gradient: LinearGradient(colors: colors), shape: BoxShape.circle, border: Border.all(color: Tx.bg, width: 2)),
       child: Icon(_icon(item.type), color: Colors.white, size: 11),
     );
+    // Opaco: si el tinte es semitransparente, se ven «Más» / «Eliminar» detrás sin deslizar.
+    final bg = item.read ? Tx.bg : Color.alphaBlend(Tx.alpha(Tx.purple, .10), Tx.bg);
     return Material(
-      color: item.read ? Tx.bg : Tx.alpha(Tx.purple, .07),
+      color: bg,
       child: InkWell(
         onTap: onTap,
         child: Padding(

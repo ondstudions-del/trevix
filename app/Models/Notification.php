@@ -340,20 +340,22 @@ final class Notification extends Model
                     adc.status AS ad_status, adc.review_note AS ad_note, adc.refunded_cents AS ad_refunded, adc.impressions AS ad_impressions,
                     CASE
                         WHEN n.type = 'suggest_community' THEN cm.avatar_path
-                        WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') AND n.ref_id = 2
-                            THEN (SELECT cover_path FROM users ou WHERE ou.id = n.user_id LIMIT 1)
-                        WHEN n.type IN ('profile_photo_like', 'profile_photo_comment')
-                            THEN (SELECT avatar_path FROM users ou WHERE ou.id = n.user_id LIMIT 1)
-                        ELSE COALESCE((SELECT pm.path FROM post_media pm WHERE pm.post_id = COALESCE(sp.id, p.id) AND pm.type = 'image'
-                          ORDER BY pm.position LIMIT 1), sg.cover_path)
+                        WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') AND n.ref_id = 2 THEN ou.cover_path
+                        WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') THEN ou.avatar_path
+                        ELSE COALESCE(pm.path, sg.cover_path)
                     END AS thumb
              FROM notifications n
              LEFT JOIN users a ON a.id = n.actor_id
+             LEFT JOIN users ou ON ou.id = n.user_id
              LEFT JOIN posts p ON p.id = n.post_id
              LEFT JOIN posts sp ON sp.id = p.shared_post_id
              LEFT JOIN comments c ON c.id = n.comment_id
              LEFT JOIN communities cm ON cm.id = n.community_id
              LEFT JOIN songs sg ON sg.id = n.song_id
+             LEFT JOIN post_media pm ON pm.post_id = COALESCE(sp.id, p.id) AND pm.type = 'image' AND pm.position = (
+                SELECT MIN(pm2.position) FROM post_media pm2
+                WHERE pm2.post_id = COALESCE(sp.id, p.id) AND pm2.type = 'image'
+             )
              LEFT JOIN user_warnings uw ON n.type = 'warning' AND uw.id = n.ref_id
              LEFT JOIN verification_requests vr ON n.type = 'verification_rejected' AND vr.id = n.ref_id
              LEFT JOIN appeals ap ON n.type IN ('appeal_accepted', 'appeal_rejected') AND ap.id = n.ref_id
@@ -458,6 +460,28 @@ final class Notification extends Model
     public static function markRead(int $userId, int $id): void
     {
         self::execute('UPDATE notifications SET read_at = NOW() WHERE id = ? AND user_id = ? AND read_at IS NULL', [$id, $userId]);
+    }
+
+    public static function deleteOne(int $userId, int $id): bool
+    {
+        return self::execute('DELETE FROM notifications WHERE id = ? AND user_id = ?', [$id, $userId]) > 0;
+    }
+
+    public static function deleteFromActor(int $userId, int $actorId): int
+    {
+        if ($actorId < 1) {
+            return 0;
+        }
+        return self::execute('DELETE FROM notifications WHERE user_id = ? AND actor_id = ?', [$userId, $actorId]);
+    }
+
+    /** Fila mínima para acciones sobre un aviso (eliminar, silenciar, no me importa). */
+    public static function rowFor(int $userId, int $id): ?array
+    {
+        return self::fetchOne(
+            'SELECT id, actor_id, post_id, type FROM notifications WHERE id = ? AND user_id = ? LIMIT 1',
+            [$id, $userId]
+        );
     }
 
     /** Devuelve cuántos avisos se marcaron. */

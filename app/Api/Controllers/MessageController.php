@@ -18,6 +18,7 @@ use Trevix\Models\User;
 use Trevix\Services\ChatStorage;
 use Trevix\Services\MediaUpload;
 use Trevix\Services\MessageService;
+use Trevix\Services\PetStreakService;
 use Trevix\Services\PrivateChatService;
 
 /**
@@ -61,12 +62,19 @@ final class MessageController extends ApiController
         $uid = $this->uid();
         $conversation = $this->conversation((int) $id);
         $partnerId = (int) $conversation['user']['id'];
+        $pet = null;
+        try {
+            $pet = PetStreakService::present((int) $conversation['id'], $uid);
+        } catch (\Throwable $e) {
+            error_log('TREVIX pet streak show: ' . $e->getMessage());
+        }
         Reply::ok(Present::conversation($conversation) + [
             'blocked_reason' => $this->blockedReason($conversation, $uid),
             'blocked_by_me'  => $partnerId > 0 && Block::exists($uid, $partnerId),
             'pinned'         => Present::messages(Message::pinned((int) $conversation['id'], $uid), $this->partnerName($conversation)),
             'read_states'    => $this->readStates($conversation, $uid),
             'options'        => self::options($uid),
+            'pet'            => $pet,
         ]);
     }
 
@@ -111,6 +119,12 @@ final class MessageController extends ApiController
                 Conversation::markRead($conversationId, $uid, $lastId);
             }
             $validSince = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $since) === 1;
+            $pet = null;
+            try {
+                $pet = PetStreakService::present($conversationId, $uid);
+            } catch (\Throwable $e) {
+                error_log('TREVIX pet streak poll: ' . $e->getMessage());
+            }
             Reply::ok(Present::messages($messages, $name), [
                 'last_id' => $lastId,
                 'deleted' => $from > 0 ? Message::deletedSince($conversationId, $from) : [],
@@ -128,6 +142,7 @@ final class MessageController extends ApiController
                 'e2ee'    => $conversation['e2ee'],
                 'key_epoch' => $conversation['key_epoch'],
                 'read_states' => $this->readStates($conversation, $uid),
+                'pet'     => $pet,
             ]);
         }
 

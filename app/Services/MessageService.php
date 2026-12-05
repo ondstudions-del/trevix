@@ -11,6 +11,8 @@ use Trevix\Models\Conversation;
 use Trevix\Models\E2ee;
 use Trevix\Models\Group;
 use Trevix\Models\Message;
+use Trevix\Models\Notification;
+use Trevix\Services\PetStreakService;
 use Trevix\Models\MessagePoll;
 use Trevix\Models\Note;
 use Trevix\Models\Post;
@@ -18,6 +20,7 @@ use Trevix\Models\PrivateChat;
 use Trevix\Models\RateLimit;
 use Trevix\Models\StickerFavorite;
 use Trevix\Models\Story;
+use Trevix\Models\MichaelAi;
 use Trevix\Models\Support;
 use Trevix\Models\User;
 
@@ -40,7 +43,7 @@ final class MessageService
     {
         $uid = (int) $user['id'];
         [$conversation, $recipient, $conversationId] = self::target($uid, $conversationId, $to);
-        if ($recipient === null || !Support::isAccount((int) $recipient['id'])) {
+        if ($recipient === null || (!Support::isAccount((int) $recipient['id']) && !MichaelAi::isAccount((int) $recipient['id']))) {
             Guard::verifiedEmail($user);
         }
         Guard::assertAllowed($user, 'messages');
@@ -134,7 +137,12 @@ final class MessageService
         }
         if ($recipient !== null) {
             Ix::afterMessage($uid, $sent[0], $sent[1]);
+            Michael::afterMessage($uid, $sent[0], $sent[1]);
         }
+        self::petSafe(static fn () => PetStreakService::onMessage($sent[0], $uid, [
+            'has_media'   => $media !== null,
+            'shared_post' => $sharedPost > 0,
+        ]));
         return $sent;
     }
 
@@ -203,7 +211,9 @@ final class MessageService
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
         [, $recipient, $conversationId] = self::target($uid, null, $to);
-        return $conversationId ?? \Trevix\Core\Database::transaction(static fn (): int => Conversation::openDirect($uid, (int) $recipient['id']));
+        $id = $conversationId ?? \Trevix\Core\Database::transaction(static fn (): int => Conversation::openDirect($uid, (int) $recipient['id']));
+        self::petSafe(static fn () => PetStreakService::touch($id, $uid));
+        return $id;
     }
 
     /**
@@ -269,7 +279,7 @@ final class MessageService
             $media['mime_type'] = 'application/octet-stream';
         }
         try {
-            return Conversation::send($uid, null, $conversationId, $ciphertext, $media, null, null, null, [
+            $sent = Conversation::send($uid, null, $conversationId, $ciphertext, $media, null, null, null, [
                 'reply_to_id'  => $replyTo > 0 ? $replyTo : null,
                 'forwarded'    => !empty($input['forwarded']),
                 'e2ee_epoch'   => $epoch,
@@ -279,6 +289,18 @@ final class MessageService
         } catch (Throwable $e) {
             MediaUpload::delete($media['path'] ?? null);
             throw $e;
+        }
+        self::petSafe(static fn () => PetStreakService::onMessage($conversationId, $uid, ['has_media' => $media !== null]));
+        return $sent;
+    }
+
+    /** La mascota de racha no debe tumbar el chat si falla la BD o falta una migración. */
+    private static function petSafe(callable $fn): void
+    {
+        try {
+            $fn();
+        } catch (Throwable $e) {
+            error_log('TREVIX pet streak: ' . $e->getMessage());
         }
     }
 
@@ -376,6 +398,12 @@ final class MessageService
         $previous = Story::reactionOf($storyId, $uid);
         Story::markViewed($story, $uid);
         Story::react($storyId, $uid, $emoji);
+
+        if ($emoji !== null) {
+            Notification::notifyRef($authorId, $uid, 'story_reaction', $storyId);
+        } else {
+            Notification::removeRef($authorId, $uid, 'story_reaction', $storyId);
+        }
 
         $messageId = null;
         if ($emoji !== null && $emoji !== $previous) {
@@ -891,6 +919,28 @@ final class MessageService
      * Borra un mensaje propio (queda como "mensaje eliminado"). En los grupos, los administradores también pueden
      * borrar los de otras personas. Devuelve el mensaje actualizado.
      */
+    public static function edit(int $uid, int $messageId, string $body): array
+    {
+        $body = trim($body);
+        if ($body === '') {
+            throw ActionError::field('body', 'Escribe un mensaje.');
+        }
+        $limit = (int) Config::get('app.limits.message_body', 2000);
+        if (mb_strlen($body) > $limit) {
+            throw ActionError::field('body', 'El mensaje es demasiado largo.');
+        }
+        $message = $messageId > 0 ? Message::find($messageId) : null;
+        $conversation = $message !== null ? Conversation::findFor((int) $message['conversation_id'], $uid) : null;
+        if ($message === null || $conversation === null) {
+            throw new ActionError('No puedes editar este mensaje.', 403);
+        }
+        if (!Message::editBody($messageId, $uid, $body)) {
+            throw new ActionError('No puedes editar este mensaje (solo texto propio durante 15 min).', 403);
+        }
+        $row = Message::find($messageId);
+        return $row ?? $message;
+    }
+
     public static function delete(int $uid, int $messageId): array
     {
         $message = $messageId > 0 ? Message::find($messageId) : null;

@@ -1,9 +1,10 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/i18n.dart';
 import '../../core/theme.dart';
 
-/// Deslizar la notificación a la **izquierda** muestra «Más» y «Eliminar» (sin ⋮ fijo en la fila).
+/// Deslizar a la **izquierda** revela «Más» y «Eliminar». El fondo opaco evita que se vean a medias.
 class NotificationSwipeTile extends StatefulWidget {
   const NotificationSwipeTile({
     super.key,
@@ -21,15 +22,18 @@ class NotificationSwipeTile extends StatefulWidget {
 }
 
 class _NotificationSwipeTileState extends State<NotificationSwipeTile> {
-  static const _actionWidth = 72.0;
+  static const _actionWidth = 76.0;
   static double get _revealWidth => _actionWidth * 2;
 
   double _offset = 0;
 
-  void _snap(double target) => setState(() => _offset = target);
+  void _snap(double target) {
+    if (!mounted) return;
+    setState(() => _offset = target);
+  }
 
   void _onDragEnd() {
-    if (_offset < -40) {
+    if (_offset < -_actionWidth * 0.45) {
       _snap(-_revealWidth);
     } else {
       _snap(0);
@@ -38,34 +42,41 @@ class _NotificationSwipeTileState extends State<NotificationSwipeTile> {
 
   @override
   Widget build(BuildContext context) {
+    final open = _offset < -1;
     return ClipRect(
       child: Stack(
         children: [
-          Positioned.fill(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                _SwipeAction(
-                  width: _actionWidth,
-                  color: Tx.surface3,
-                  icon: CupertinoIcons.ellipsis,
-                  onTap: () {
-                    _snap(0);
-                    widget.onMore();
-                  },
+          if (open)
+            Positioned.fill(
+              child: ColoredBox(
+                color: Tx.bg,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _SwipeAction(
+                      width: _actionWidth,
+                      color: Tx.surface3,
+                      icon: CupertinoIcons.ellipsis,
+                      label: tr('Más'),
+                      onTap: () {
+                        _snap(0);
+                        widget.onMore();
+                      },
+                    ),
+                    _SwipeAction(
+                      width: _actionWidth,
+                      color: Tx.danger,
+                      icon: CupertinoIcons.trash_fill,
+                      label: tr('Eliminar'),
+                      onTap: () {
+                        _snap(0);
+                        widget.onDelete();
+                      },
+                    ),
+                  ],
                 ),
-                _SwipeAction(
-                  width: _actionWidth,
-                  color: Tx.danger,
-                  icon: CupertinoIcons.trash_fill,
-                  onTap: () {
-                    _snap(0);
-                    widget.onDelete();
-                  },
-                ),
-              ],
+              ),
             ),
-          ),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onHorizontalDragUpdate: (d) {
@@ -73,7 +84,10 @@ class _NotificationSwipeTileState extends State<NotificationSwipeTile> {
             },
             onHorizontalDragEnd: (_) => _onDragEnd(),
             onHorizontalDragCancel: () => _snap(0),
-            child: Transform.translate(offset: Offset(_offset, 0), child: widget.child),
+            child: Transform.translate(
+              offset: Offset(_offset, 0),
+              child: SizedBox(width: double.infinity, child: widget.child),
+            ),
           ),
         ],
       ),
@@ -86,12 +100,14 @@ class _SwipeAction extends StatelessWidget {
     required this.width,
     required this.color,
     required this.icon,
+    required this.label,
     required this.onTap,
   });
 
   final double width;
   final Color color;
   final IconData icon;
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -102,10 +118,13 @@ class _SwipeAction extends StatelessWidget {
         color: color,
         child: InkWell(
           onTap: onTap,
-          child: SizedBox(
-            width: width,
-            height: double.infinity,
-            child: Icon(icon, color: Colors.white, size: 22),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: Colors.white, size: 22),
+              const SizedBox(height: 4),
+              Text(label, style: Tx.body(11, weight: FontWeight.w600, color: Colors.white), textAlign: TextAlign.center),
+            ],
           ),
         ),
       ),
