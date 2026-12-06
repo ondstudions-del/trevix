@@ -213,33 +213,68 @@ class ChatBubble extends StatelessWidget {
         },
         child: Column(crossAxisAlignment: CrossAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
           Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(CupertinoIcons.cube_fill, size: 14, color: soft),
+            Icon(CupertinoIcons.paw, size: 14, color: soft),
             const SizedBox(width: 5),
             Text(mine ? tr('Enviaste un emote') : tr('Emote de mascota'), style: Tx.body(12.5, weight: FontWeight.w600, color: soft)),
           ]),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(
-              width: 140,
-              height: 140,
-              child: PetEmoteModelView(
+          const SizedBox(height: 8),
+          Container(
+            width: 176,
+            height: 176,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Tx.alpha(Colors.white, .22), width: 1),
+              boxShadow: [BoxShadow(color: Tx.alpha(const Color(0xFF000000), .28), blurRadius: 16, offset: const Offset(0, 6))],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(fit: StackFit.expand, children: [
+              PetEmoteModelView(
                 emoteKey: emote.id,
-                height: 140,
+                height: 176,
                 pack: pack,
                 animationName: clip,
                 motionId: emote.motion,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.zero,
               ),
-            ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(10, 22, 10, 9),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Tx.alpha(const Color(0xFF000000), .7)],
+                      ),
+                    ),
+                    child: Text(
+                      emote.title.isNotEmpty ? emote.title : tr('Emote'),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tx.display(15, weight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(color: Tx.alpha(const Color(0xFF000000), .45), shape: BoxShape.circle),
+                    child: const Icon(CupertinoIcons.arrow_clockwise, size: 14, color: Colors.white),
+                  ),
+                ),
+              ),
+            ]),
           ),
-          const SizedBox(height: 8),
-          Text(
-            emote.title.isNotEmpty ? emote.title : tr('Toca para ver en 3D'),
-            textAlign: TextAlign.center,
-            style: Tx.body(14.5, weight: FontWeight.w700, color: fg),
-          ),
+          const SizedBox(height: 6),
           Text(tr('Toca para repetir'), style: Tx.body(11, color: soft)),
         ]),
       ));

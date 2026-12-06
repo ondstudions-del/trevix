@@ -17,7 +17,7 @@ use Trevix\Services\Guard;
 /** Catálogo, desbloqueo y envío de emotes 3D con mascota activa. */
 final class PetEmoteService
 {
-    public const ASSET_VERSION = 1;
+    public const ASSET_VERSION = 2;
 
     public static function staffUnlimited(?array $user): bool
     {

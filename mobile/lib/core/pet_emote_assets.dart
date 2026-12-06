@@ -58,12 +58,42 @@ class PetEmoteAssets {
     _downloading.add(key);
     try {
       await _downloadFile(url, await _glbFile(key));
-      if ((item?.thumbUrl ?? '').isNotEmpty) {
-        await _ensureThumb(key, item!.thumbUrl!);
-      }
     } finally {
       _downloading.remove(key);
     }
+  }
+
+  static const _posterVer = 'p3';
+  static final Map<String, Future<void>> _posters = {};
+
+  /// Imagen (póster) del emote con fondo temático; se baja sola, sin esperar al GLB.
+  static Future<void> ensurePoster(String key) {
+    if (key.isEmpty) return Future.value();
+    return _posters.putIfAbsent(key, () async {
+      try {
+        if (await localThumbPath(key) != null && await localBackdropPath(key) != null) return;
+        final cat = _catalog ?? await fetchCatalog();
+        final url = cat.emotes.where((e) => e.key == key).firstOrNull?.thumbUrl ?? '';
+        if (!url.contains('/thumbs/')) return;
+        final poster = await _posterFile(key, false);
+        if (!poster.existsSync()) await _downloadFile(url, poster);
+        final bg = await _posterFile(key, true);
+        if (!bg.existsSync()) await _downloadFile(url.replaceFirst('.webp', '.bg.webp'), bg);
+      } catch (_) {
+      } finally {
+        // Si falló, permitir reintentar la próxima vez.
+        if (await localThumbPath(key) == null) _posters.remove(key);
+      }
+    });
+  }
+
+  static Future<File> _posterFile(String key, bool backdrop) async =>
+      File('${(await _dir()).path}/$key.$_posterVer${backdrop ? '.bg' : ''}.webp');
+
+  static Future<String?> localBackdropPath(String key) async {
+    final f = await _posterFile(key, true);
+    if (!f.existsSync() || await f.length() < 32) return null;
+    return f.path;
   }
 
   static Future<String?> localPath(String key) async {
@@ -75,7 +105,7 @@ class PetEmoteAssets {
   }
 
   static Future<String?> localThumbPath(String key) async {
-    final file = File('${(await _dir()).path}/$key.thumb');
+    final file = await _posterFile(key, false);
     if (!file.existsSync() || await file.length() < 32) return null;
     return file.path;
   }
@@ -85,6 +115,7 @@ class PetEmoteAssets {
   /// Precarga en segundo plano (cola limitada, solo desde disco/red una vez por archivo).
   static void schedulePrefetch(Iterable<PetEmoteItem> items) {
     for (final e in items) {
+      unawaited(ensurePoster(e.key));
       unawaited(ensureKey(e.key));
     }
   }
@@ -112,12 +143,6 @@ class PetEmoteAssets {
       await file.writeAsString(jsonEncode(manifest));
       await prefs.setInt(_prefsAssetsVer, ver);
     } catch (_) {}
-  }
-
-  static Future<void> _ensureThumb(String key, String url) async {
-    final dest = File('${(await _dir()).path}/$key.thumb');
-    if (dest.existsSync()) return;
-    await _downloadFile(url, dest);
   }
 
   static Future<File> _glbFile(String key) async => File('${(await _dir()).path}/$key.glb');

@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.19 (compilación de Android 169)
+- Emotes de mascota: en el teclado, el chat y la hoja de movimiento ahora se ve una imagen con fondo alusivo a cada emote (ya no emojis); 3D en vivo sobre la escena temática.
+- Teclado: rejilla de 3 columnas con póster, nombre sobre velo, insignias Gratis/Navidad y candado con precio.
+- Chat: tarjeta del emote más grande con nombre superpuesto y botón de repetir.
+- Mascota: escena de fondo (noche con luna y colinas) tras el huevo/dragón, sin emoji.
+
 ## Alpha 4.3.18 (compilación de Android 168)
 - Racha: ×días solo tras eclosionar (≥3 días / baby); antes solo 🔥 (huevo incubando).
 - Bandeja: llama visible junto al nombre en chats con mascota activa.

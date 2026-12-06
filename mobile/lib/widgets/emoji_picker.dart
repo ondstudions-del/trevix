@@ -510,72 +510,70 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
   Widget _petEmoteTile(PetEmoteItem e) {
     final locked = !e.canSend;
     final price = e.price?.formatted ?? Money.local(50).formatted;
-    final previewMotion = PetEmoteMotions.defaultForPack(e.pack);
-    return InkWell(
+    return GestureDetector(
       onTap: () => unawaited(_pickPetEmote(e)),
-      borderRadius: BorderRadius.circular(14),
       child: Container(
         decoration: BoxDecoration(
-          color: Tx.surface3,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Tx.radiusMd),
           border: Border.all(color: Tx.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                PetEmoteThumb(
-                  emoteKey: e.key,
-                  pack: e.pack,
-                  thumbUrl: e.thumbUrl,
-                  seasonal: e.seasonal,
-                  height: 72,
-                  motionId: previewMotion.id,
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-                    child: Center(
-                      child: Text(
-                        e.name,
-                        style: Tx.body(10, weight: FontWeight.w600, color: Tx.muted),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+            PetEmotePoster(emoteKey: e.key, pack: e.pack, seasonal: e.seasonal),
+            // Velo inferior para que el nombre se lea sobre cualquier escena.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(6, 18, 6, 6),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Tx.alpha(const Color(0xFF000000), .72)],
                   ),
                 ),
-              ],
-            ),
-            if (e.free)
-              Positioned(
-                left: 4,
-                top: 4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  decoration: BoxDecoration(color: Tx.success.withAlpha(38), borderRadius: BorderRadius.circular(6)),
-                  child: Text(tr('Gratis'), style: Tx.body(9, weight: FontWeight.w700, color: Tx.success)),
+                child: Text(
+                  e.name,
+                  style: Tx.body(10.5, weight: FontWeight.w700, color: Colors.white, height: 1.15),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                 ),
               ),
+            ),
+            if (e.free && !locked)
+              Positioned(left: 5, top: 5, child: PetEmoteBadge(label: tr('Gratis'), color: Tx.success)),
             if (e.seasonal)
               Positioned(
-                right: 4,
-                top: 4,
-                child: Text('🎄', style: const TextStyle(fontSize: 12)),
+                right: 5,
+                top: 5,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: Tx.alpha(const Color(0xFF000000), .45),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(petEmoteSeasonIcon, size: 13, color: Colors.white),
+                ),
               ),
             if (locked)
               Container(
-                color: Tx.alpha(Tx.bg, .55),
+                color: Tx.alpha(const Color(0xFF000000), .5),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(CupertinoIcons.lock_fill, color: Tx.muted, size: 20),
-                    const SizedBox(height: 4),
-                    Text(price, style: Tx.body(10, weight: FontWeight.w700, color: Tx.text)),
+                    const Icon(CupertinoIcons.lock_fill, color: Colors.white, size: 20),
+                    const SizedBox(height: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(99)),
+                      child: Text(price, style: Tx.body(11, weight: FontWeight.w800, color: Colors.white)),
+                    ),
                   ],
                 ),
               ),
@@ -585,20 +583,37 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
     );
   }
 
-
-  Widget _petEmoteSection(String title, List<PetEmoteItem> items) {
+  Widget _petEmoteSection(String title, List<PetEmoteItem> items, {IconData? icon}) {
     if (items.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: Tx.body(12, weight: FontWeight.w700, color: Tx.subtle)),
-      const SizedBox(height: 8),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10, top: 2),
+        child: Row(children: [
+          if (icon != null) ...[
+            ShaderMask(
+              shaderCallback: (r) => Tx.brand.createShader(r),
+              child: Icon(icon, size: 16, color: Colors.white),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Text(title, style: Tx.display(15, weight: FontWeight.w700)),
+          const SizedBox(width: 8),
+          Text('${items.length}', style: Tx.body(12, weight: FontWeight.w600, color: Tx.subtle)),
+        ]),
+      ),
       GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 8, crossAxisSpacing: 8, childAspectRatio: .72),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1,
+        ),
         itemCount: items.length,
         itemBuilder: (_, i) => _petEmoteTile(items[i]),
       ),
-      const SizedBox(height: 14),
+      const SizedBox(height: 18),
     ]);
   }
 
@@ -629,11 +644,12 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
             const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Loading())
           else if (catalog != null) ...[
             if (december) ...[
-              _petEmoteSection(tr('Navidad'), catalog.emotes.where((e) => e.seasonal).toList()),
+              _petEmoteSection(tr('Navidad'), catalog.emotes.where((e) => e.seasonal).toList(), icon: CupertinoIcons.snow),
             ],
             _petEmoteSection(
               tr('Emotes 3D'),
               catalog.emotes.where((e) => december ? !e.seasonal : true).toList(),
+              icon: CupertinoIcons.cube_fill,
             ),
             if (catalog.staffUnlimited)
               Text(tr('Cuenta staff: todos los emotes desbloqueados.'), style: Tx.body(11.5, color: Tx.muted)),
@@ -715,19 +731,21 @@ class _PetEmoteMotionSheetState extends State<_PetEmoteMotionSheet> {
           const SizedBox(height: 4),
           Text(tr('Elige un movimiento'), style: Tx.body(13.5, color: Tx.muted)),
           const SizedBox(height: 14),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(Tx.radiusLg),
-            child: SizedBox(
-              height: 180,
-              width: double.infinity,
-              child: PetEmoteModelView(
-                emoteKey: e.key,
-                pack: e.pack,
-                seasonal: e.seasonal,
-                height: 180,
-                motionId: _selected.id,
-                borderRadius: BorderRadius.circular(Tx.radiusLg),
-              ),
+          Container(
+            height: 230,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(Tx.radiusLg),
+              border: Border.all(color: Tx.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: PetEmoteModelView(
+              emoteKey: e.key,
+              pack: e.pack,
+              seasonal: e.seasonal,
+              height: 230,
+              motionId: _selected.id,
+              borderRadius: BorderRadius.zero,
             ),
           ),
           const SizedBox(height: 14),

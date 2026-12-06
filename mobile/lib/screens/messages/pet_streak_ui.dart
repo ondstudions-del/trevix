@@ -87,15 +87,84 @@ class PetStagePoster extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final baby = stage == 'baby';
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: Tx.brandSoft,
-        borderRadius: BorderRadius.circular(Tx.radiusLg),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Tx.radiusLg),
+      child: CustomPaint(
+        painter: _PetSceneBackdrop(baby: baby),
+        child: const SizedBox.expand(),
       ),
-      child: Text(baby ? '🐉' : '🥚', style: TextStyle(fontSize: baby ? 42 : 38, height: 1)),
     );
   }
+}
+
+/// Escena de fondo del huevo (noche cálida con nido) o del dragón (amanecer). Sin emojis.
+class _PetSceneBackdrop extends CustomPainter {
+  _PetSceneBackdrop({required this.baby});
+
+  final bool baby;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final top = baby ? const Color(0xFF0E7490) : const Color(0xFF1E1B4B);
+    final mid = baby ? const Color(0xFF7C3AED) : const Color(0xFF4C1D95);
+    final low = baby ? const Color(0xFFF59E0B) : const Color(0xFFBE185D);
+    canvas.drawRect(
+      rect,
+      Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, mid, low]).createShader(rect),
+    );
+    // Estrellas (posiciones fijas para que no parpadee al reconstruir).
+    final star = Paint()..color = const Color(0xFFFFFFFF);
+    const stars = [
+      [.12, .10, 1.6], [.30, .22, 1.2], [.52, .08, 1.8], [.72, .18, 1.3], [.88, .09, 1.7],
+      [.20, .40, 1.1], [.82, .36, 1.4], [.62, .30, 1.0], [.08, .28, 1.3], [.94, .26, 1.0],
+    ];
+    for (final s in stars) {
+      star.color = Colors.white.withValues(alpha: .35 + (s[2] / 3));
+      canvas.drawCircle(Offset(size.width * s[0], size.height * s[1]), s[2], star);
+    }
+    // Luna / sol.
+    final moon = Offset(size.width * .84, size.height * .17);
+    canvas.drawCircle(
+      moon,
+      26,
+      Paint()
+        ..shader = RadialGradient(colors: [Colors.white.withValues(alpha: .5), Colors.white.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: moon, radius: 26)),
+    );
+    canvas.drawCircle(moon, 10, Paint()..color = const Color(0xFFFFF7ED));
+    // Colinas.
+    final hill1 = Path()
+      ..moveTo(0, size.height * .78)
+      ..quadraticBezierTo(size.width * .30, size.height * .64, size.width * .62, size.height * .76)
+      ..quadraticBezierTo(size.width * .84, size.height * .83, size.width, size.height * .72)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(hill1, Paint()..color = const Color(0xFF000000).withValues(alpha: .22));
+    final hill2 = Path()
+      ..moveTo(0, size.height * .88)
+      ..quadraticBezierTo(size.width * .35, size.height * .78, size.width * .7, size.height * .9)
+      ..quadraticBezierTo(size.width * .9, size.height * .95, size.width, size.height * .86)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(hill2, Paint()..color = const Color(0xFF000000).withValues(alpha: .35));
+    // Halo cálido y sombra bajo la mascota.
+    final center = Offset(size.width / 2, size.height * .62);
+    canvas.drawCircle(
+      center,
+      size.shortestSide * .46,
+      Paint()
+        ..shader = RadialGradient(colors: [low.withValues(alpha: .55), low.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: center, radius: size.shortestSide * .46)),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(size.width / 2, size.height * .9), width: size.width * .42, height: size.height * .06),
+      Paint()..color = Colors.black.withValues(alpha: .28),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PetSceneBackdrop old) => old.baby != baby;
 }
 
 /// Viewer 3D del huevo/dragón (HTTP local + ModelViewer).
@@ -523,28 +592,31 @@ Future<void> openPetStreakSheet(
                       height: 268,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(Tx.radiusXl),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            Tx.alpha(Tx.purple, .22),
-                            Tx.alpha(Tx.cyan, .08),
-                            Tx.alpha(Tx.bg, .4),
-                          ],
-                        ),
                         border: Border.all(color: Tx.alpha(Tx.purple500, .3)),
-                        boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .18), blurRadius: 24, offset: const Offset(0, 8))],
+                        boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .22), blurRadius: 24, offset: const Offset(0, 8))],
                       ),
                       clipBehavior: Clip.hardEdge,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Positioned(
-                            top: -40,
-                            right: -20,
-                            child: Icon(CupertinoIcons.sparkles, size: 120, color: Tx.alpha(Tx.purple500, .08)),
-                          ),
                           PetModelView(stage: current.stage, height: 268, interactive: true, autoRotate: true),
+                          Positioned(
+                            left: 12,
+                            top: 12,
+                            child: IgnorePointer(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Tx.alpha(const Color(0xFF000000), .4),
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                                child: Text(
+                                  current.stage == 'egg' ? tr('Huevo') : tr('Dragón bebé'),
+                                  style: Tx.body(11.5, weight: FontWeight.w700, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),

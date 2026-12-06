@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/pet_emote_assets.dart';
-import '../core/pet_emote_glyphs.dart';
 import '../core/pet_emote_motions.dart';
 import '../core/pet_model_cache.dart';
 import '../core/pet_model_viewer.dart';
-import '../core/theme.dart';
-import 'emoji_text.dart';
+import 'pet_emote_thumb.dart';
 
-/// GLB local vía HTTP + clip de animación del modelo (Gobkit).
+/// Emote 3D en vivo (GLB local vía HTTP + clip) sobre la escena temática del emote.
+/// Mientras carga el modelo se ve el póster (sin emojis).
 class PetEmoteModelView extends StatefulWidget {
   const PetEmoteModelView({
     super.key,
@@ -40,6 +39,8 @@ class PetEmoteModelView extends StatefulWidget {
 class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   String? _src;
   bool _loading = true;
+  bool _posterGone = false;
+  Timer? _fade;
 
   String get _clip => PetEmoteMotions.clipFor(
         pack: widget.pack,
@@ -51,6 +52,12 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   void initState() {
     super.initState();
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _fade?.cancel();
+    super.dispose();
   }
 
   @override
@@ -66,12 +73,15 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
   }
 
   Future<void> _load() async {
+    _fade?.cancel();
     if (mounted) {
       setState(() {
         _src = null;
         _loading = true;
+        _posterGone = false;
       });
     }
+    unawaited(PetEmoteAssets.ensurePoster(widget.emoteKey));
     await PetEmoteAssets.ensureKey(widget.emoteKey);
     final url = await PetModelCache.resolveEmoteUrl(widget.emoteKey);
     if (!mounted) return;
@@ -79,13 +89,16 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
       _src = url;
       _loading = false;
     });
+    // El WebView tarda en pintar el primer frame: se desvanece el póster después.
+    _fade = Timer(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _posterGone = true);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final ready = _src != null && !_loading;
     final radius = widget.borderRadius ?? const BorderRadius.vertical(top: Radius.circular(14));
-    final bg = _thumbGradient(widget.pack, widget.seasonal);
     final clip = _clip;
     return SizedBox(
       height: widget.height,
@@ -93,52 +106,33 @@ class _PetEmoteModelViewState extends State<PetEmoteModelView> {
       child: ClipRRect(
         borderRadius: radius,
         clipBehavior: Clip.hardEdge,
-        child: DecoratedBox(
-          decoration: BoxDecoration(gradient: bg),
-          child: Stack(
-            fit: StackFit.expand,
-            alignment: Alignment.center,
-            children: [
-              Text(
-                petEmoteGlyph(widget.emoteKey),
-                style: emojiGlyphStyle(fontSize: widget.height * 0.4),
-                textAlign: TextAlign.center,
-              ),
-              if (_src != null && ready)
-                IgnorePointer(
-                  child: buildPetModelViewer(
-                    key: ValueKey('emote-${widget.emoteKey}-$clip-${_src!}'),
-                    src: _src!,
-                    alt: widget.emoteKey,
-                    animationName: clip,
-                    autoPlay: true,
-                    autoRotate: widget.autoRotate,
-                    cameraControls: false,
-                  ),
+        child: Stack(
+          fit: StackFit.expand,
+          alignment: Alignment.center,
+          children: [
+            PetEmotePoster(emoteKey: widget.emoteKey, pack: widget.pack, seasonal: widget.seasonal, backdrop: true),
+            if (_src != null && ready)
+              IgnorePointer(
+                child: buildPetModelViewer(
+                  key: ValueKey('emote-${widget.emoteKey}-$clip-${_src!}'),
+                  src: _src!,
+                  alt: widget.emoteKey,
+                  animationName: clip,
+                  autoPlay: true,
+                  autoRotate: widget.autoRotate,
+                  cameraControls: false,
                 ),
-            ],
-          ),
+              ),
+            IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 380),
+                opacity: _posterGone ? 0 : 1,
+                child: PetEmotePoster(emoteKey: widget.emoteKey, pack: widget.pack, seasonal: widget.seasonal),
+              ),
+            ),
+          ],
         ),
       ),
     );
-  }
-
-  static Gradient _thumbGradient(String? pack, bool seasonal) {
-    if (seasonal) {
-      return LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Tx.alpha(const Color(0xFFB91C1C), .22), Tx.alpha(Tx.purple, .18)],
-      );
-    }
-    return switch (pack) {
-      'gobkit-dino' => LinearGradient(
-          colors: [Tx.alpha(const Color(0xFF065F46), .25), Tx.alpha(Tx.surface4, .9)],
-        ),
-      'gobkit-animal013' => LinearGradient(
-          colors: [Tx.alpha(Tx.cyan, .2), Tx.alpha(Tx.surface4, .9)],
-        ),
-      _ => Tx.brandSoft,
-    };
   }
 }
