@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <!-- Llamada en curso: el audio sigue con la app en segundo plano (CallService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Ubicación al publicar, país del perfil y ubicación enviada en un chat, solo cuando la persona lo pide. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -132,6 +134,10 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".LiveKitCallReceiver" android:exported="false" />
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- Los enlaces entran como rutas de Flutter (lib/core/deeplinks.dart). -->
         <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
         <meta-data android:name="flutterEmbedding" android:value="2" />

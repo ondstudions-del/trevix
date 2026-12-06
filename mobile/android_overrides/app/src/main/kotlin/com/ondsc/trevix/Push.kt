@@ -38,6 +38,7 @@ object Push {
     const val CHANNEL_MESSAGES = "trevix_mensajes_tono"
     const val CHANNEL_ACTIVITY = "trevix_actividad_tono"
     const val CHANNEL_CALLS = "trevix_llamadas_tono"
+    const val CHANNEL_CALL_ONGOING = "trevix_llamada_en_curso"
     private val OLD_CHANNELS = listOf("trevix_mensajes", "trevix_actividad", "trevix_llamadas")
     const val CHANNEL_SERVICE = "trevix_conexion"
     const val SERVICE_ID = 7000
@@ -224,6 +225,10 @@ object Push {
                 vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
                 setBypassDnd(true)
             },
+            NotificationChannel(CHANNEL_CALL_ONGOING, "Llamada en curso", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Aviso fijo mientras estás en una llamada (colgar y volver a la llamada)"
+                setShowBadge(false)
+            },
             NotificationChannel(CHANNEL_SERVICE, "Conexión en segundo plano", NotificationManager.IMPORTANCE_MIN).apply {
                 description = "Mantiene TREVIX atento a tus mensajes y avisos con la app cerrada"
                 setShowBadge(false)
@@ -233,67 +238,80 @@ object Push {
     }
 
     /** Llamada LiveKit entrante: notificación de alta prioridad que abre la app. */
-    fun showIncomingCall(c: Context, sessionId: String, kind: String, callerName: String, link: String) {
+    fun showIncomingCall(c: Context, sessionId: String, kind: String, callerName: String, link: String, avatarUrl: String = "") {
         if (sessionId.isEmpty()) return
         ensureChannels(c)
         val title = callerName.ifEmpty { "TREVIX" }
         val text = if (kind == "video") "Videollamada entrante" else "Llamada entrante"
         val openLink = link.ifEmpty { "livekit-call.php?id=$sessionId" }
         val content = open(c, openLink, sessionId.hashCode())
-        val wakeFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            0x00080000 or 0x00040000 // SHOW_WHEN_LOCKED | TURN_SCREEN_ON
-        } else {
-            0
-        }
+        // Pantalla completa sobre el bloqueo: MainActivity enciende la pantalla y se muestra encima (setCallWindow).
         val fullScreen = Intent(Intent.ACTION_VIEW, Uri.parse("trevix://open/$openLink"), c, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or wakeFlags)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val fullPi = PendingIntent.getActivity(
             c,
             sessionId.hashCode() + 17,
             fullScreen,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val answerExtras = android.os.Bundle().apply {
-            putString(LiveKitCallReceiver.EXTRA_SESSION, sessionId)
-            putString("kind", kind)
-            putString("caller_name", callerName)
-            putString("trevix_link", openLink)
-        }
+        // «Contestar» abre la app y contesta sola (desde un receiver Android 12+ no deja abrir pantallas).
+        val answer = Intent(Intent.ACTION_VIEW, Uri.parse("trevix://open/livekit-call.php?id=$sessionId&answer=1"), c, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val answerPi = PendingIntent.getActivity(
+            c,
+            sessionId.hashCode() + 3,
+            answer,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val declineExtras = android.os.Bundle().apply {
             putString(LiveKitCallReceiver.EXTRA_SESSION, sessionId)
         }
-        val answerPi = PendingIntent.getBroadcast(
-            c,
-            sessionId.hashCode() + 3,
-            Intent(c, LiveKitCallReceiver::class.java).setAction(LiveKitCallReceiver.ACTION_ANSWER).putExtras(answerExtras),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
         val declinePi = PendingIntent.getBroadcast(
             c,
             sessionId.hashCode() + 5,
             Intent(c, LiveKitCallReceiver::class.java).setAction(LiveKitCallReceiver.ACTION_DECLINE).putExtras(declineExtras),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val b = builder(c, CHANNEL_CALLS)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            .setAutoCancel(false)
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_CALL)
-            .setPriority(Notification.PRIORITY_MAX)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setWhen(System.currentTimeMillis())
-            .setShowWhen(true)
-            .setContentIntent(content)
-            .setFullScreenIntent(fullPi, true)
-            .setTimeoutAfter(120_000)
-            .addAction(Notification.Action.Builder(null, "Contestar", answerPi).build())
-            .addAction(Notification.Action.Builder(null, "Rechazar", declinePi).build())
-        if (Build.VERSION.SDK_INT >= 31) {
-            b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        val shownAt = System.currentTimeMillis()
+        fun post(avatar: Bitmap?) {
+            val b = builder(c, CHANNEL_CALLS)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(false)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setPriority(Notification.PRIORITY_MAX)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setWhen(shownAt)
+                .setShowWhen(true)
+                .setContentIntent(content)
+                .setFullScreenIntent(fullPi, true)
+                .setTimeoutAfter(120_000)
+            if (avatar != null) b.setLargeIcon(avatar)
+            if (Build.VERSION.SDK_INT >= 31) {
+                // Estilo de llamada del sistema: botones verde/rojo con foto de quien llama.
+                val person = Person.Builder().setName(title).setImportant(true)
+                    .apply { if (avatar != null) setIcon(Icon.createWithBitmap(avatar)) }
+                    .build()
+                b.setStyle(Notification.CallStyle.forIncomingCall(person, declinePi, answerPi))
+                b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            } else {
+                b.setStyle(Notification.BigTextStyle().bigText(text))
+                b.addAction(Notification.Action.Builder(null, "Contestar", answerPi).build())
+                b.addAction(Notification.Action.Builder(null, "Rechazar", declinePi).build())
+            }
+            manager(c).notify(TAG_CALL, sessionId.hashCode(), b.build())
         }
-        manager(c).notify(TAG_CALL, sessionId.hashCode(), b.build())
+        post(avatars.get(avatarUrl))
+        if (avatarUrl.isNotEmpty() && avatars.get(avatarUrl) == null) {
+            Thread {
+                val bmp = avatar(avatarUrl) ?: return@Thread
+                // Solo si la llamada sigue sonando.
+                val live = manager(c).activeNotifications.any { it.tag == TAG_CALL && it.id == sessionId.hashCode() }
+                if (live) post(bmp)
+            }.start()
+        }
         if (!appVisible) CallRing.start(c, sessionId)
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("pending_livekit_call", sessionId)
@@ -330,8 +348,14 @@ object Push {
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, channel) else Notification.Builder(c)
         b.setSmallIcon(R.drawable.ic_stat_trevix).setColor(COLOR)
         if (Build.VERSION.SDK_INT < 26) {
-            b.setPriority(if (channel == CHANNEL_SERVICE) Notification.PRIORITY_MIN else Notification.PRIORITY_HIGH)
-            if (channel != CHANNEL_SERVICE) {
+            b.setPriority(
+                when (channel) {
+                    CHANNEL_SERVICE -> Notification.PRIORITY_MIN
+                    CHANNEL_CALL_ONGOING -> Notification.PRIORITY_LOW
+                    else -> Notification.PRIORITY_HIGH
+                },
+            )
+            if (channel != CHANNEL_SERVICE && channel != CHANNEL_CALL_ONGOING) {
                 b.setDefaults(Notification.DEFAULT_LIGHTS or Notification.DEFAULT_VIBRATE)
                 b.setSound(tone(c, channel))
             }
@@ -507,7 +531,9 @@ object Push {
     }
 
     /** Foto de perfil redonda para la notificación (en caché; sin foto si no se puede descargar). */
-    private fun avatar(url: String): Bitmap? {
+    internal fun avatarCached(url: String): Bitmap? = if (url.isEmpty()) null else avatars.get(url)
+
+    internal fun avatar(url: String): Bitmap? {
         if (url.isEmpty()) return null
         avatars.get(url)?.let { return it }
         return try {

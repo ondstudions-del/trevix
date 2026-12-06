@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api.dart';
@@ -126,6 +127,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int _petStreakAnimAt = 0;
   bool _petStreakAnim = false;
   bool _petTipsDismissed = false;
+  // La X de la barra de ideas de la mascota la quita para siempre (se recuerda en el dispositivo).
+  static const _petTipsDismissedKey = 'pet_tips_bar_dismissed';
 
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
@@ -160,6 +163,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(SharedPreferences.getInstance().then((p) {
+      if (mounted && p.getBool(_petTipsDismissedKey) == true) setState(() => _petTipsDismissed = true);
+    }));
     _input.addListener(() {
       final typing = _input.text.trim().isNotEmpty;
       if (typing != _typing) setState(() => _typing = typing);
@@ -1848,7 +1854,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   tips: _pet!.attentionTips,
                   highlight: _pet!.needsAttentionToday,
                   onOpen: _openPetPanel,
-                  onDismiss: () => setState(() => _petTipsDismissed = true),
+                  onDismiss: () {
+                    setState(() => _petTipsDismissed = true);
+                    unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
+                  },
                 ),
               _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
             ],

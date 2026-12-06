@@ -87,6 +87,29 @@ class AndroidPush {
 
   static Future<void> openFullScreenIntentSettings() => _call('openFullScreenIntentSettings');
 
+  /// Muestra la pantalla de llamada encima del bloqueo y enciende la pantalla (solo mientras dura la llamada).
+  static Future<void> setCallWindow(bool on) => _call('setCallWindow', {'on': on});
+
+  /// Llamada en curso: aviso fijo con «Colgar» y servicio en primer plano para que el audio siga con la app en
+  /// segundo plano (y se pueda usar el teléfono mientras tanto).
+  static Future<void> callOngoingStart({
+    required String sessionId,
+    required String name,
+    String? avatarUrl,
+    required int startedAtMs,
+  }) =>
+      _call('callOngoingStart', {
+        'sessionId': sessionId,
+        'name': name,
+        'avatar': avatarUrl ?? '',
+        'startedAt': startedAtMs,
+      });
+
+  static Future<void> callOngoingStop() => _call('callOngoingStop');
+
+  /// Minimiza TREVIX (sin colgar) para usar el teléfono; la llamada sigue en el aviso.
+  static Future<void> moveToBack() => _call('moveToBack');
+
   static Future<void> _call(String method, [Map<String, Object>? args]) async {
     if (!supported) return;
     try {

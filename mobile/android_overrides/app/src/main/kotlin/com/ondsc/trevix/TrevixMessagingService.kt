@@ -43,6 +43,7 @@ class TrevixMessagingService : FirebaseMessagingService() {
                     data["kind"].orEmpty(),
                     data["caller_name"].orEmpty(),
                     data["trevix_link"].orEmpty(),
+                    data["caller_avatar"].orEmpty(),
                 )
                 val extra = android.os.Bundle().apply {
                     putString("kind", data["kind"].orEmpty())

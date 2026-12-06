@@ -4,8 +4,10 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.view.WindowManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -42,6 +44,18 @@ class MainActivity : FlutterFragmentActivity() {
             fcmChannel?.invokeMethod("livekit_call", map)
         }
 
+        /** «Colgar» desde el aviso de llamada en curso: Flutter cuelga. false si la app no está viva. */
+        fun forwardCallHangup(sessionId: String): Boolean {
+            val ch = fcmChannel ?: return false
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try {
+                    ch.invokeMethod("call_hangup", sessionId)
+                } catch (_: Exception) {
+                }
+            }
+            return true
+        }
+
         /** Actualiza contadores en Flutter (solo con motor activo; hilo principal). */
         fun forwardActivitySync() {
             val ch = fcmChannel ?: return
@@ -59,6 +73,37 @@ class MainActivity : FlutterFragmentActivity() {
         reconcileLauncherIconsFromPrefs()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) ShareIn.handle(this, intent)
+        handleCallIntent(intent)
+    }
+
+    /**
+     * Llamada entrante (pantalla completa o «Contestar» del aviso): la pantalla se enciende y TREVIX se muestra encima
+     * del bloqueo para contestar o colgar sin desbloquear. Si se contestó, se calla el tono y se quita el aviso.
+     */
+    private fun handleCallIntent(i: Intent?) {
+        val uri = i?.data ?: return
+        if (uri.toString().contains("livekit-call.php").not()) return
+        setCallWindow(true)
+        if (uri.getQueryParameter("answer") == "1") {
+            val sid = uri.getQueryParameter("id").orEmpty()
+            if (sid.isNotEmpty()) Push.cancelIncomingCall(this, sid)
+            CallRing.stop()
+            Push.consumePendingLiveKitCall(this)
+        }
+    }
+
+    /** Sobre el bloqueo + pantalla encendida mientras suena o dura la llamada; se quita al terminar. */
+    private fun setCallWindow(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        } else {
+            @Suppress("DEPRECATION")
+            val f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            if (on) window.addFlags(f) else window.clearFlags(f)
+        }
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onDestroy() {
@@ -72,6 +117,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         ShareIn.handle(this, intent)
+        handleCallIntent(intent)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -142,6 +188,31 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 "clearActivity" -> {
                     Push.cancelActivity(this)
+                    result.success(null)
+                }
+                "setCallWindow" -> {
+                    setCallWindow(call.argument<Boolean>("on") ?: false)
+                    result.success(null)
+                }
+                "callOngoingStart" -> {
+                    try {
+                        CallService.start(
+                            this,
+                            call.argument<String>("sessionId").orEmpty(),
+                            call.argument<String>("name").orEmpty(),
+                            call.argument<String>("avatar").orEmpty(),
+                            (call.argument<Number>("startedAt") ?: System.currentTimeMillis()).toLong(),
+                        )
+                    } catch (_: Exception) {
+                    }
+                    result.success(null)
+                }
+                "callOngoingStop" -> {
+                    CallService.stop(this)
+                    result.success(null)
+                }
+                "moveToBack" -> {
+                    moveTaskToBack(true)
                     result.success(null)
                 }
                 "cancelIncomingCall" -> {
@@ -354,5 +425,11 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onPause() {
         Push.appVisible = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        // Al salir de TREVIX ya no se muestra encima del bloqueo.
+        setCallWindow(false)
+        super.onStop()
     }
 }

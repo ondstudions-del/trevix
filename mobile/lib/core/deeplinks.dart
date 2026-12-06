@@ -130,7 +130,11 @@ class DeepLinks with WidgetsBindingObserver {
       case 'stories.php' when (q['u'] ?? '').isNotEmpty:
         openUserStories(context, q['u']!);
       case 'livekit-call.php' when id > 0:
-        LiveKitIncoming.instance.hint(id);
+        if (q['answer'] == '1') {
+          LiveKitIncoming.instance.requestAnswer(id);
+        } else {
+          LiveKitIncoming.instance.hint(id);
+        }
       case 'livekit-live.php' when id > 0:
         openLiveSession(context, id).catchError((e) {
           if (context.mounted) toastError(context, e);

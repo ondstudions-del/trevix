@@ -49,7 +49,27 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> with SingleTick
     super.initState();
     _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat(reverse: true);
     HapticFeedback.heavyImpact();
-    _startRingtone();
+    // Sobre el bloqueo y con la pantalla encendida para poder contestar o colgar sin desbloquear.
+    AndroidPush.setCallWindow(true);
+    LiveKitIncoming.instance.addListener(_watchRinging);
+    // «Contestar» tocado en la notificación: se contesta solo.
+    if (LiveKitIncoming.instance.consumeAutoAnswer(widget.session.id)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _accept();
+      });
+    } else {
+      _startRingtone();
+    }
+  }
+
+  /// La otra persona colgó antes de contestar: se cierra la pantalla y se calla el tono.
+  void _watchRinging() {
+    if (_busy || !mounted) return;
+    if (LiveKitIncoming.instance.ringing?.id == widget.session.id) return;
+    _stopRingtone();
+    _cancelSystemNotif();
+    AndroidPush.setCallWindow(false);
+    Navigator.of(context).maybePop();
   }
 
   Future<void> _startRingtone() async {
@@ -92,6 +112,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> with SingleTick
 
   @override
   void dispose() {
+    LiveKitIncoming.instance.removeListener(_watchRinging);
     _pulse.dispose();
     // ignore: discarded_futures
     _stopRingtone();
@@ -107,6 +128,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen> with SingleTick
       await liveKitDecline(widget.session.id);
     } catch (_) {}
     await LiveKitIncoming.instance.dismissed(widget.session.id);
+    AndroidPush.setCallWindow(false);
     if (mounted) Navigator.pop(context);
   }
 

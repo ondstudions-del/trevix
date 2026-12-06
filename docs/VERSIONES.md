@@ -9,6 +9,13 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.21 (compilación de Android 171)
+- Mascota: la X de la barra «Un emote para la mascota» la quita para siempre.
+- Llamadas (Android): aviso con estilo de llamada del sistema (foto, Contestar/Rechazar), pantalla completa sobre el bloqueo con la pantalla encendida y «Contestar» desde el aviso contesta sola.
+- Llamada en curso: aviso fijo con «Colgar» y servicio en primer plano; el chevron minimiza TREVIX sin colgar para usar el teléfono.
+- Barra de la llamada: se quitó el botón de videollamada.
+- Se cierra la pantalla de llamada entrante si quien llama cuelga antes de contestar.
+
 ## Alpha 4.3.20 (compilación de Android 170)
 - Recursos locales: pósters, fondos y modelos 3D de todos los emotes se guardan en la carpeta del dispositivo en segundo plano y se usan sin internet.
 - Catálogo de emotes: se lee primero del disco y se actualiza una vez por sesión (arregla pósters que no aparecían por catálogo viejo en caché).

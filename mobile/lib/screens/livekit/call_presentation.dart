@@ -189,13 +189,6 @@ class CallOutgoingDock extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           CallDockButton(
-            icon: video
-                ? (videoOn ? CupertinoIcons.videocam_fill : CupertinoIcons.videocam)
-                : CupertinoIcons.videocam,
-            active: video && videoOn,
-            onTap: video ? onToggleVideo : null,
-          ),
-          CallDockButton(
             icon: micOn ? CupertinoIcons.mic_fill : CupertinoIcons.mic_slash_fill,
             active: micOn,
             onTap: onToggleMic,

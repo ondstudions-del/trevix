@@ -91,6 +91,11 @@ class FcmPush {
         }
         return;
       }
+      if (call.method == 'call_hangup') {
+        final id = int.tryParse('${call.arguments}');
+        if (id != null && id > 0) LiveKitIncoming.instance.hangupRequests.add(id);
+        return;
+      }
       if (call.method == 'activity_sync') {
         Future.microtask(() => onActivitySync?.call());
         return;

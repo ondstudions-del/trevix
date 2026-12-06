@@ -11,7 +11,9 @@ import '../../core/api.dart';
 import '../../core/config.dart';
 import '../../core/i18n.dart';
 import '../../core/livekit_api.dart';
+import '../../core/livekit_incoming.dart';
 import '../../core/nav.dart';
+import '../../core/push.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -247,6 +249,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
         _attachLiveRuntime();
       } else {
         _callStartedAt ??= DateTime.now();
+        _startOngoingCallUi();
         _callStatusPoll = Timer.periodic(const Duration(seconds: 2), (_) => _pollCallSession());
         _callDurationTick = Timer.periodic(const Duration(seconds: 1), (_) {
           if (mounted) setState(() {});
@@ -695,6 +698,35 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     setState(() => _camOn = next);
   }
 
+  StreamSubscription<int>? _hangupSub;
+  bool _ongoingUi = false;
+
+  /// Llamada conectada: aviso fijo con «Colgar» + servicio en primer plano (el audio sigue al usar otras apps).
+  void _startOngoingCallUi() {
+    if (_ongoingUi) return;
+    _ongoingUi = true;
+    final remote = _remoteCallUser();
+    AndroidPush.setCallWindow(true);
+    AndroidPush.callOngoingStart(
+      sessionId: '${widget.join.session.id}',
+      name: remote?.displayName ?? widget.title,
+      avatarUrl: remote?.avatarUrl,
+      startedAtMs: (_callStartedAt ?? DateTime.now()).millisecondsSinceEpoch,
+    );
+    _hangupSub = LiveKitIncoming.instance.hangupRequests.stream.listen((id) {
+      if (id == widget.join.session.id && mounted) _hangUp();
+    });
+  }
+
+  void _stopOngoingCallUi() {
+    _hangupSub?.cancel();
+    _hangupSub = null;
+    if (!_ongoingUi) return;
+    _ongoingUi = false;
+    AndroidPush.callOngoingStop();
+    AndroidPush.setCallWindow(false);
+  }
+
   Future<void> _pollCallSession() async {
     if (_ending || _isLive) return;
     try {
@@ -741,6 +773,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       return;
     }
     _ending = true;
+    _stopOngoingCallUi();
     _callStatusPoll?.cancel();
     _callDurationTick?.cancel();
     _liveStatusPoll?.cancel();
@@ -773,6 +806,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
 
   @override
   void dispose() {
+    _stopOngoingCallUi();
     _msgPoll?.cancel();
     _giftTimer?.cancel();
     _joinToastTimer?.cancel();
@@ -808,7 +842,8 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
           SafeArea(
             child: Column(
               children: [
-                CallConnectedBar(title: name, subtitle: duration),
+                // Chevron: minimiza TREVIX sin colgar para usar el teléfono (la llamada sigue en el aviso).
+                CallConnectedBar(title: name, subtitle: duration, onMinimize: AndroidPush.moveToBack),
                 Expanded(child: _buildCallCenter(remote, name)),
                 CallOutgoingDock(
                   video: false,

@@ -19,6 +19,24 @@ class LiveKitIncoming extends ChangeNotifier {
 
   LiveKitSession? get ringing => _ringing;
 
+  /// Llamada que se contesta sola al abrir la pantalla (se tocó «Contestar» en la notificación).
+  int autoAnswerId = 0;
+
+  /// «Colgar» desde el aviso de llamada en curso (id de la sesión).
+  final hangupRequests = StreamController<int>.broadcast();
+
+  void requestAnswer(int sessionId) {
+    if (sessionId < 1) return;
+    autoAnswerId = sessionId;
+    hint(sessionId);
+  }
+
+  bool consumeAutoAnswer(int sessionId) {
+    if (autoAnswerId != sessionId) return false;
+    autoAnswerId = 0;
+    return true;
+  }
+
   void bind(AppState state) {
     _timer?.cancel();
     _ringing = null;
