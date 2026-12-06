@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.20 (compilación de Android 170)
+- Recursos locales: pósters, fondos y modelos 3D de todos los emotes se guardan en la carpeta del dispositivo en segundo plano y se usan sin internet.
+- Catálogo de emotes: se lee primero del disco y se actualiza una vez por sesión (arregla pósters que no aparecían por catálogo viejo en caché).
+
 ## Alpha 4.3.19 (compilación de Android 169)
 - Emotes de mascota: en el teclado, el chat y la hoja de movimiento ahora se ve una imagen con fondo alusivo a cada emote (ya no emojis); 3D en vivo sobre la escena temática.
 - Teclado: rejilla de 3 columnas con póster, nombre sobre velo, insignias Gratis/Navidad y candado con precio.

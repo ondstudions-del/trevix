@@ -16,34 +16,78 @@ class PetEmoteAssets {
   static const _prefsCatalogVer = 'pet_emote_catalog_version';
   static const _prefsAssetsVer = 'pet_emote_assets_version';
   static PetEmoteCatalog? _catalog;
-  static bool _loadingCatalog = false;
   static final Set<String> _downloading = {};
 
   static PetEmoteCatalog? get cachedCatalog => _catalog;
 
+  static Future<PetEmoteCatalog>? _refreshing;
+  static bool _refreshedThisRun = false;
+
+  /// Catálogo local primero (funciona sin internet); se actualiza desde el servidor una vez por sesión.
   static Future<PetEmoteCatalog> fetchCatalog({bool force = false}) async {
-    if (_catalog != null && !force) return _catalog!;
-    final disk = await _readCatalogFile();
-    if (!force && disk != null) {
-      _catalog = disk;
-      final prefs = await SharedPreferences.getInstance();
-      if (prefs.getInt(_prefsCatalogVer) == disk.version) {
-        return disk;
+    if (force) return _refreshFromNetwork();
+    if (_catalog == null) {
+      final disk = await _readCatalogFile();
+      if (disk != null) _catalog = disk;
+    }
+    if (_catalog != null) {
+      if (!_refreshedThisRun) unawaited(_refreshFromNetwork().then((_) {}, onError: (_) {}));
+      return _catalog!;
+    }
+    return _refreshFromNetwork();
+  }
+
+  static Future<PetEmoteCatalog> _refreshFromNetwork() {
+    return _refreshing ??= () async {
+      try {
+        final res = await api.get('pet-streak/emotes');
+        final cat = PetEmoteCatalog.fromJson(res.map);
+        _catalog = cat;
+        _refreshedThisRun = true;
+        await _writeCatalogFile(cat);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(_prefsCatalogVer, cat.version);
+        unawaited(_syncAssetManifest());
+        return cat;
+      } finally {
+        _refreshing = null;
+      }
+    }();
+  }
+
+  static bool _warming = false;
+  static bool _warmed = false;
+
+  /// Baja a la carpeta local del dispositivo todos los pósters y modelos de emotes (pesan pocos MB),
+  /// para verlos y reproducirlos luego sin internet. Se ejecuta en segundo plano, una vez por sesión.
+  static Future<void> warmAll() async {
+    if (_warming || _warmed) return;
+    _warming = true;
+    try {
+      final cat = await fetchCatalog();
+      final sendable = cat.emotes.where((e) => e.canSend).toList();
+      final rest = cat.emotes.where((e) => !e.canSend).toList();
+      final ordered = [...sendable, ...rest];
+      await _pool(ordered.map((e) => e.key), 4, ensurePoster);
+      await _pool(ordered.map((e) => e.key), 3, ensureKey);
+      _warmed = true;
+    } catch (_) {
+    } finally {
+      _warming = false;
+    }
+  }
+
+  static Future<void> _pool(Iterable<String> keys, int width, Future<void> Function(String) task) async {
+    final it = keys.iterator;
+    Future<void> worker() async {
+      while (it.moveNext()) {
+        try {
+          await task(it.current);
+        } catch (_) {}
       }
     }
-    if (_loadingCatalog && _catalog != null) return _catalog!;
-    _loadingCatalog = true;
-    try {
-      final res = await api.get('pet-streak/emotes');
-      _catalog = PetEmoteCatalog.fromJson(res.map);
-      await _writeCatalogFile(_catalog!);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_prefsCatalogVer, _catalog!.version);
-      unawaited(_syncAssetManifest());
-      return _catalog!;
-    } finally {
-      _loadingCatalog = false;
-    }
+
+    await Future.wait(List.generate(width, (_) => worker()));
   }
 
   /// Descarga el GLB a `Documents/pet_emotes/{key}.glb` si aún no está.
@@ -66,6 +110,15 @@ class PetEmoteAssets {
   static const _posterVer = 'p3';
   static final Map<String, Future<void>> _posters = {};
 
+  /// URL del póster: la del catálogo si apunta a `thumbs/`, o derivada del GLB (catálogos viejos en caché).
+  static String _posterUrl(PetEmoteItem? item, String key) {
+    final t = item?.thumbUrl ?? '';
+    if (t.contains('/thumbs/')) return t;
+    final g = item?.glbUrl ?? '';
+    if (g.isEmpty) return '';
+    return g.replaceFirst(RegExp(r'[^/]+\.glb(\?.*)?$'), 'thumbs/$key.webp');
+  }
+
   /// Imagen (póster) del emote con fondo temático; se baja sola, sin esperar al GLB.
   static Future<void> ensurePoster(String key) {
     if (key.isEmpty) return Future.value();
@@ -73,16 +126,16 @@ class PetEmoteAssets {
       try {
         if (await localThumbPath(key) != null && await localBackdropPath(key) != null) return;
         final cat = _catalog ?? await fetchCatalog();
-        final url = cat.emotes.where((e) => e.key == key).firstOrNull?.thumbUrl ?? '';
-        if (!url.contains('/thumbs/')) return;
+        final url = _posterUrl(cat.emotes.where((e) => e.key == key).firstOrNull, key);
+        if (url.isEmpty) return;
         final poster = await _posterFile(key, false);
         if (!poster.existsSync()) await _downloadFile(url, poster);
         final bg = await _posterFile(key, true);
         if (!bg.existsSync()) await _downloadFile(url.replaceFirst('.webp', '.bg.webp'), bg);
       } catch (_) {
       } finally {
-        // Si falló, permitir reintentar la próxima vez.
-        if (await localThumbPath(key) == null) _posters.remove(key);
+        // Si falló (sin red), permitir reintentar la próxima vez.
+        if (await localThumbPath(key) == null || await localBackdropPath(key) == null) _posters.remove(key);
       }
     });
   }

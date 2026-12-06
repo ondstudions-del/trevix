@@ -306,6 +306,7 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
         setState(() => _petCatalog = cat);
         // Solo emotes desbloqueados/gratis primero; el resto bajo demanda al tocar.
         prefetchPetEmoteModels(cat.emotes.where((e) => e.canSend).take(4));
+        unawaited(PetEmoteAssets.warmAll());
       }
     } catch (_) {
     } finally {

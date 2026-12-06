@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'pet_assets.dart';
 import 'pet_emote_assets.dart';
 import 'pet_model_server.dart';
@@ -12,6 +14,8 @@ class PetModelCache {
   static Future<void> warmAssets() async {
     if (_assetsWarmed) return;
     _assetsWarmed = true;
+    // Pósters + modelos de emotes a la carpeta local (uso posterior sin internet).
+    unawaited(PetEmoteAssets.warmAll());
     await PetAssets.ensureLatest();
     await Future.wait([
       resolveUrl('dragon_egg'),
