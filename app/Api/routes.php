@@ -22,6 +22,7 @@ use Trevix\Api\Controllers\MusicController as Music;
 use Trevix\Api\Controllers\NoteController as Notes;
 use Trevix\Api\Controllers\NotificationController as Notifications;
 use Trevix\Api\Controllers\PetStreakController as PetStreak;
+use Trevix\Api\Controllers\PetGameController as PetGame;
 use Trevix\Api\Controllers\OAuthController as OAuth;
 use Trevix\Api\Controllers\PlaylistController as Playlists;
 use Trevix\Api\Controllers\PostController as Posts;
@@ -316,6 +317,9 @@ return [
     ['GET',    'conversations/{id}',                 [Messages::class, 'show'],                    'user'],
     ['POST',   'conversations/{id}/typing',          [Messages::class, 'typing'],                  'user'],
     ['PATCH',  'conversations/{id}',                 [Messages::class, 'update'],                  'user'],
+    ['GET',    'pet-game',                           [PetGame::class, 'profile'],                  'user'],
+    ['GET',    'pet-game/assets',                    [PetGame::class, 'assets'],                   'user'],
+    ['POST',   'pet-game/runs',                      [PetGame::class, 'submit'],                   'user'],
     ['GET',    'pet-streak/assets',                  [PetStreak::class, 'assets'],                 'user'],
     ['GET',    'pet-streak/emotes',                  [PetStreak::class, 'emotes'],                 'user'],
     ['GET',    'pet-streak/emotes/assets',           [PetStreak::class, 'emoteAssets'],            'user'],

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>TREVIX DRAGON</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --top: 12px; --bottom: 12px; --brand: linear-gradient(135deg,#8B5CF6,#7C3AED,#2563EB); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; touch-action: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #09090B; color: #FAFAFA;
+    font-family: "Space Grotesk", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none; }
+  #hud.on { display: block; }
+  .row { position: absolute; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .top { top: var(--top); }
+  .sub { top: calc(var(--top) + 52px); justify-content: flex-start; }
+  .pill { background: rgba(15,15,18,.58); border: 1px solid rgba(255,255,255,.14); border-radius: 16px;
+    padding: 7px 12px; font-weight: 700; font-size: 15px; letter-spacing: -.2px; backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px); display: inline-flex; align-items: center; gap: 6px; }
+  .pill.big { font-size: 22px; padding: 6px 18px; border-radius: 18px; background: rgba(15,15,18,.66); }
+  #hearts { font-size: 18px; letter-spacing: 2px; min-width: 86px; }
+  #hearts .off { opacity: .25; filter: grayscale(1); }
+  #pauseBtn { pointer-events: auto; width: 42px; height: 42px; padding: 0; justify-content: center; }
+  #pauseBtn i { width: 4px; height: 15px; border-radius: 2px; background: #FAFAFA; margin: 0 2px; display: inline-block; }
+  #chips { position: absolute; left: 12px; right: 12px; top: calc(var(--top) + 100px); display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { position: relative; overflow: hidden; padding: 6px 10px; border-radius: 14px; font-size: 13px; font-weight: 700;
+    background: rgba(15,15,18,.62); border: 1px solid rgba(255,255,255,.18); display: inline-flex; gap: 6px; align-items: center; }
+  .chip .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--brand); width: 100%; }
+  #toast { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font-size: 26px; font-weight: 700;
+    letter-spacing: -.4px; text-shadow: 0 4px 24px rgba(124,58,237,.9); opacity: 0; transition: opacity .25s ease, transform .25s ease;
+    transform: translateY(10px) scale(.96); padding: 0 20px; }
+  #toast.show { opacity: 1; transform: none; }
+  #hint { position: absolute; left: 0; right: 0; bottom: calc(var(--bottom) + 40px); text-align: center; font-size: 15px; opacity: 0;
+    transition: opacity .4s; color: #E4E4E7; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+  #hint.show { opacity: .95; }
+  #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(244,63,94,0) 40%, rgba(244,63,94,.65)); transition: opacity .35s ease; }
+  #flash.on { opacity: 1; transition: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="flash"></div>
+<div id="hud">
+  <div class="row top">
+    <div id="hearts" class="pill"></div>
+    <div id="score" class="pill big">0</div>
+    <button id="pauseBtn" class="pill" aria-label="Pausa"><i></i><i></i></button>
+  </div>
+  <div class="row sub">
+    <div class="pill"><span>🪙</span><span id="coins">0</span></div>
+    <div class="pill"><span id="dist">0</span><span>m</span></div>
+    <div class="pill" id="lvl"></div>
+  </div>
+  <div id="chips"></div>
+  <div id="toast"></div>
+  <div id="hint">Desliza para volar</div>
+</div>
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="SkeletonUtils.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.22 (compilación de Android 172)
+- Nuevo minijuego oficial **TREVIX DRAGON**: vuelo 3D infinito con el dragón bebé (esquiva nubes, islas, montañas, arcos, aros, tormentas; recoge monedas y poderes Imán/Escudo/Impulso/Multiplicador/Energía; criaturas voladoras e insectos gigantes con dificultad progresiva).
+- Niveles del dragón (principiante a legendario) según puntos acumulados, récord personal y pantalla de resultados. Acceso desde la ficha de la mascota.
+- Los modelos 3D se descargan una vez a una carpeta del teléfono y el juego funciona sin conexión; las partidas sin red se envían al volver.
+- Servidor: tablas pet_game_profiles/pet_game_runs (migración 074), rutas pet-game, pet-game/assets, pet-game/runs.
+
 ## Alpha 4.3.21 (compilación de Android 171)
 - Mascota: la X de la barra «Un emote para la mascota» la quita para siempre.
 - Llamadas (Android): aviso con estilo de llamada del sistema (foto, Contestar/Rechazar), pantalla completa sobre el bloqueo con la pantalla encendida y «Contestar» desde el aviso contesta sola.

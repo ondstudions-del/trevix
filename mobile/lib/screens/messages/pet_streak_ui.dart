@@ -18,6 +18,7 @@ import '../../models/models.dart';
 import '../../models/pet_streak.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import '../pet_game/pet_dragon_game_screen.dart';
 
 /// Chip de racha: 🔥 solo (huevo incubando) o 🔥×N tras eclosionar (≥3 días / baby).
 class PetStreakChip extends StatelessWidget {
@@ -629,6 +630,8 @@ Future<void> openPetStreakSheet(
                       style: Tx.body(13.5, color: Tx.muted, height: 1.35),
                     ),
                     const SizedBox(height: 18),
+                    _DragonGameCard(onPlay: () => openPetDragonGame(ctx)),
+                    const SizedBox(height: 18),
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -756,6 +759,44 @@ Future<void> openPetStreakSheet(
       },
     ),
   );
+}
+
+/// Acceso a TREVIX DRAGON (minijuego oficial) desde la mascota.
+class _DragonGameCard extends StatelessWidget {
+  const _DragonGameCard({required this.onPlay});
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onPlay,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        decoration: BoxDecoration(
+          gradient: Tx.brand,
+          borderRadius: BorderRadius.circular(Tx.radiusLg),
+          boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .38), blurRadius: 22, offset: const Offset(0, 8))],
+        ),
+        child: Row(children: [
+          const Text('🐉', style: TextStyle(fontSize: 34)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('TREVIX DRAGON', style: Tx.display(17, weight: FontWeight.w800, color: Colors.white)),
+              const SizedBox(height: 2),
+              Text(tr('Vuela con tu dragón, junta monedas y sube de nivel.'), style: Tx.body(12.5, color: Colors.white.withOpacity(.88), height: 1.3)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
+            child: Text(tr('Jugar'), style: Tx.body(13, weight: FontWeight.w800, color: Tx.purple)),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 class _StreakMilestoneRow extends StatelessWidget {
