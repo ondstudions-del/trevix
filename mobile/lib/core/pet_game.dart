@@ -174,7 +174,7 @@ class PetGameStore {
   static const _prefsProfile = 'pet_game_profile';
   static const _prefsPending = 'pet_game_pending_runs';
 
-  static int? _port;
+  static HttpServer? _server;
   static Future<int>? _starting;
 
   static Future<Directory> dir() async {
@@ -316,13 +316,39 @@ class PetGameStore {
   // ───────────── servidor local ─────────────
 
   /// Sirve `Documents/pet_game` en 127.0.0.1 (la WebView no puede leer file:// de forma fiable).
-  static Future<int> serverPort() {
-    if (_port != null) return Future.value(_port);
-    return _starting ??= () async {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      _port = server.port;
-      final root = (await dir()).path;
-      server.listen((req) async {
+  /// El sistema puede cerrar el socket con la app en segundo plano: se comprueba que responda y, si no, se levanta otro.
+  static Future<int> serverPort({bool fresh = false}) async {
+    final current = _server;
+    if (current != null) {
+      if (!fresh && await _alive(current.port)) return current.port;
+      _server = null;
+      try {
+        await current.close(force: true);
+      } catch (_) {}
+    }
+    return _starting ??= _startServer().whenComplete(() => _starting = null);
+  }
+
+  static Future<bool> _alive(int port) async {
+    final client = HttpClient()..connectionTimeout = const Duration(milliseconds: 800);
+    try {
+      final req = await client.getUrl(Uri.parse('http://127.0.0.1:$port/index.html')).timeout(const Duration(seconds: 1));
+      final res = await req.close().timeout(const Duration(seconds: 1));
+      await res.drain<void>();
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<int> _startServer() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server = server;
+    final root = (await dir()).path;
+    server.listen(
+      (req) async {
         try {
           var path = req.uri.path;
           if (path == '/' || path.isEmpty) path = '/index.html';
@@ -347,9 +373,15 @@ class PetGameStore {
             await req.response.close();
           } catch (_) {}
         }
-      });
-      return server.port;
-    }();
+      },
+      onError: (_) {
+        if (identical(_server, server)) _server = null;
+      },
+      onDone: () {
+        if (identical(_server, server)) _server = null;
+      },
+    );
+    return server.port;
   }
 
   static String _mime(String name) {

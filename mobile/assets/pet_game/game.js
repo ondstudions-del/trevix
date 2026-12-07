@@ -1510,7 +1510,8 @@
     hudHearts(); hudChips(); hudLevel(); hudFire(); hudWarn(); hudSeason();
     setText('score', String(Math.floor(S.score)));
     setText('coins', String(S.coins));
-    setText('dist', String(Math.floor(S.dist)));
+    var dm = Math.floor(S.dist);
+    setText('dist', dm < 1000 ? dm + ' m' : (dm / 1000).toFixed(2).replace('.', ',') + ' km');
     var c = S.combo >= 5 ? 'Combo ×' + S.combo : '';
     if (hudCache.combo !== c) { hudCache.combo = c; var ce = $('combo'); ce.textContent = c; ce.classList.toggle('on', !!c); }
   }

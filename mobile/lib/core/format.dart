@@ -94,6 +94,23 @@ String compact(int n) {
   return _en ? '${s}M' : '$s M';
 }
 
+/// 1541 → «1.541» (en inglés «1,541»).
+String grouped(int n) {
+  final s = n.abs().toString();
+  final b = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(_en ? ',' : '.');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+/// Metros a kilómetros: 2595 → «2,60 km»; desde 100 km con un decimal.
+String km(int meters) {
+  final v = meters / 1000;
+  return '${_decimal(v.toStringAsFixed(v >= 100 ? 1 : 2))} km';
+}
+
 /// 185 → «3:05»
 String clock(num seconds) {
   final s = seconds.round().clamp(0, 359999);

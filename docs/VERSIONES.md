@@ -9,6 +9,14 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.25 (compilación de Android 175)
+- TREVIX DRAGON: arreglado «No se pudo cargar el juego» al volver desde el chat (el servidor local del juego se reinicia solo si el sistema lo cerró, con reintento automático y vigilancia de carga).
+- Inicio del juego renovado en estilo arcade: título del juego, tarjeta de nivel con emblema, pasos del nivel y barra de XP, fichas de monedas, mejor distancia en km y partidas, botón JUGAR grande en 3D.
+- Instrucciones nuevas: «Cómo jugar» resumido en el inicio y guía completa (vuelo, fuego, monedas, poderes, peligros, mundo y niveles).
+- Distancias en km (HUD y resultados), resultados, pausa y carga con el mismo estilo de juego.
+- Copyright © OND-STUDIOS en el juego.
+- Ficha de la mascota: botón Jugar rediseñado, ya no se ve recortado.
+
 ## Alpha 4.3.24 (compilación de Android 174)
 - TREVIX DRAGON: el aleteo se calcula en el procesador y ya no deforma las alas en ningún móvil (antes los brazos del ala se separaban de la membrana en GPUs con límite de textura de 4096).
 - Fuego con doble toque en cualquier parte de la pantalla (el botón 🔥 sigue disponible).

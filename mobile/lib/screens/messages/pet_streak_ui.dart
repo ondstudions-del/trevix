@@ -771,27 +771,56 @@ class _DragonGameCard extends StatelessWidget {
     return GestureDetector(
       onTap: onPlay,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           gradient: Tx.brand,
           borderRadius: BorderRadius.circular(Tx.radiusLg),
+          border: Border.all(color: Colors.white.withOpacity(.18)),
           boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .38), blurRadius: 22, offset: const Offset(0, 8))],
         ),
         child: Row(children: [
-          const Text('🐉', style: TextStyle(fontSize: 34)),
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withOpacity(.16),
+              border: Border.all(color: Colors.white.withOpacity(.3)),
+            ),
+            child: const Text('🐉', style: TextStyle(fontSize: 28)),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('TREVIX DRAGON', style: Tx.display(17, weight: FontWeight.w800, color: Colors.white)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text('TREVIX DRAGON', maxLines: 1, style: Tx.display(17, weight: FontWeight.w800, color: Colors.white)),
+              ),
               const SizedBox(height: 2),
-              Text(tr('Vuela con tu dragón, junta monedas y sube de nivel.'), style: Tx.body(12.5, color: Colors.white.withOpacity(.88), height: 1.3)),
+              Text(
+                tr('Vuela con tu dragón, junta monedas y sube de nivel.'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Tx.body(12.5, color: Colors.white.withOpacity(.88), height: 1.3),
+              ),
             ]),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-            child: Text(tr('Jugar'), style: Tx.body(13, weight: FontWeight.w800, color: Tx.purple)),
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(40 / 2.6),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(.18), blurRadius: 10, offset: const Offset(0, 4))],
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(CupertinoIcons.play_fill, size: 14, color: Tx.purple),
+              const SizedBox(width: 6),
+              Text(tr('Jugar'), maxLines: 1, style: Tx.body(14, weight: FontWeight.w800, color: Tx.purple)),
+            ]),
           ),
         ]),
       ),

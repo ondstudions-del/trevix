@@ -7,11 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/pet_game.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import 'pet_game_ui.dart';
 
 /// Abre TREVIX DRAGON (minijuego oficial) a pantalla completa.
 Future<void> openPetDragonGame(BuildContext context) {
@@ -46,7 +48,10 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   bool _savedOffline = false;
   bool _insetsSent = false;
   bool _exitAfterSave = false;
+  bool _retried = false;
+  bool _guide = false;
   Timer? _exitFallback;
+  Timer? _readyWatchdog;
 
   @override
   void initState() {
@@ -59,6 +64,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   @override
   void dispose() {
     _exitFallback?.cancel();
+    _readyWatchdog?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -70,6 +76,8 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   }
 
   Future<void> _boot() async {
+    _retried = false;
+    _gameReady = false;
     setState(() {
       _phase = _Phase.loading;
       _progress = 0;
@@ -89,21 +97,40 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       }));
       final port = await PetGameStore.serverPort();
       if (!mounted) return;
-      final c = WebViewController()
+      late final WebViewController c;
+      c = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(const Color(0xFF09090B))
         ..addJavaScriptChannel('TrevixGame', onMessageReceived: (m) => _onMessage(m.message))
         ..setNavigationDelegate(NavigationDelegate(
           onWebResourceError: (e) {
-            if ((e.isForMainFrame ?? true) && mounted) {
-              setState(() {
-                _phase = _Phase.error;
-                _error = tr('No se pudo cargar el juego.');
-              });
+            if (!(e.isForMainFrame ?? true) || !mounted || _gameReady) return;
+            if (!_retried) {
+              _retried = true;
+              unawaited(_reloadFresh(c));
+              return;
             }
+            setState(() {
+              _phase = _Phase.error;
+              _error = tr('No se pudo cargar el juego.');
+            });
           },
         ));
       await c.loadRequest(Uri.parse('http://127.0.0.1:$port/index.html'));
+      _readyWatchdog?.cancel();
+      _readyWatchdog = Timer(const Duration(seconds: 60), () {
+        if (!mounted || _gameReady || _phase == _Phase.error) return;
+        if (!_retried) {
+          _retried = true;
+          unawaited(_reloadFresh(c));
+        } else {
+          setState(() {
+            _phase = _Phase.error;
+            _error = tr('No se pudo cargar el juego.');
+          });
+        }
+      });
+      if (!mounted) return;
       setState(() {
         _web = c;
         _status = tr('Cargando el mundo de dragones…');
@@ -113,6 +140,20 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       setState(() {
         _phase = _Phase.error;
         _error = e is PetGameOfflineException ? e.toString() : tr('No se pudo preparar el juego.');
+      });
+    }
+  }
+
+  /// Primer fallo al cargar: levanta otro servidor local y recarga sin mostrar error.
+  Future<void> _reloadFresh(WebViewController c) async {
+    try {
+      final port = await PetGameStore.serverPort(fresh: true);
+      await c.loadRequest(Uri.parse('http://127.0.0.1:$port/index.html'));
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _phase = _Phase.error;
+        _error = tr('No se pudo cargar el juego.');
       });
     }
   }
@@ -243,6 +284,10 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   }
 
   Future<bool> _onBack() async {
+    if (_guide) {
+      setState(() => _guide = false);
+      return false;
+    }
     switch (_phase) {
       case _Phase.playing:
         _pause();
@@ -260,7 +305,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
     if (_gameReady && !_insetsSent) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _sendInsets() : null);
     final pad = MediaQuery.of(context).viewPadding;
     return PopScope(
-      canPop: _phase != _Phase.playing && _phase != _Phase.paused,
+      canPop: _phase != _Phase.playing && _phase != _Phase.paused && !_guide,
       onPopInvokedWithResult: (didPop, _) async {
         if (!didPop) await _onBack();
       },
@@ -273,6 +318,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
             if (_phase == _Phase.menu) _menuOverlay(pad),
             if (_phase == _Phase.paused) _pauseOverlay(),
             if (_phase == _Phase.results) _resultsOverlay(pad),
+            if (_phase == _Phase.menu && _guide) GameGuideOverlay(padding: pad, onClose: () => setState(() => _guide = false)),
             if (_phase == _Phase.loading || (_phase != _Phase.error && !_gameReady)) _loadingOverlay(),
             if (_phase == _Phase.error) _errorOverlay(),
           ]),
@@ -283,46 +329,26 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
 
   // ───────────── overlays ─────────────
 
-  Widget _glass({required Widget child, EdgeInsets padding = const EdgeInsets.all(18), double radius = Tx.radiusXl}) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: const Color(0xE60F0F12),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: Tx.alpha(Tx.purple500, .3)),
-        boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .3), blurRadius: 30, offset: const Offset(0, 10))],
-      ),
-      child: child,
-    );
-  }
-
   Widget _loadingOverlay() {
+    final pad = MediaQuery.of(context).viewPadding;
     return Container(
       color: TxDark.bg,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 40),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const TrevixLogo(size: 64, glow: true),
-        const SizedBox(height: 18),
-        GradientText('TREVIX DRAGON', style: TxDark.display(26, weight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        Text(_status, textAlign: TextAlign.center, style: TxDark.body(13.5, color: TxDark.muted)),
-        const SizedBox(height: 18),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            height: 8,
-            child: Stack(children: [
-              Container(color: TxDark.surface3),
-              FractionallySizedBox(
-                widthFactor: _progress.clamp(0.02, 1.0),
-                child: Container(decoration: BoxDecoration(gradient: Tx.brand)),
-              ),
-            ]),
-          ),
+      padding: EdgeInsets.fromLTRB(40, 0, 40, pad.bottom + 18),
+      child: Column(children: [
+        Expanded(
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            const TrevixLogo(size: 64, glow: true),
+            const SizedBox(height: 18),
+            const GameTitle(size: 28),
+            const SizedBox(height: 18),
+            Text(_status, textAlign: TextAlign.center, style: TxDark.body(13.5, color: TxDark.muted)),
+            const SizedBox(height: 14),
+            GameXpBar(value: _progress, height: 10),
+            const SizedBox(height: 10),
+            Text(tr('Los recursos se guardan en tu teléfono para jugar sin conexión.'), textAlign: TextAlign.center, style: TxDark.body(12, color: TxDark.subtle, height: 1.35)),
+          ]),
         ),
-        const SizedBox(height: 10),
-        Text(tr('Los recursos se guardan en tu teléfono para jugar sin conexión.'), textAlign: TextAlign.center, style: TxDark.body(12, color: TxDark.subtle, height: 1.35)),
+        const GameCopyright(full: true),
       ]),
     );
   }
@@ -333,110 +359,82 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 32),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Icon(CupertinoIcons.wifi_slash, size: 44, color: Tx.purple500),
+        const Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 44, color: Tx.purple500),
         const SizedBox(height: 14),
         Text(_error ?? tr('Algo salió mal.'), textAlign: TextAlign.center, style: TxDark.body(15, height: 1.4)),
         const SizedBox(height: 20),
-        GradientButton(label: tr('Reintentar'), onPressed: _boot, expand: false),
+        GamePlayButton(label: tr('Reintentar'), icon: CupertinoIcons.arrow_clockwise, pulse: false, onPressed: _boot),
         const SizedBox(height: 10),
         SoftButton(label: tr('Volver'), onPressed: () => Navigator.of(context).pop()),
       ]),
     );
   }
 
-  Widget _levelBar(PetGameProfile p, {double? value}) {
-    final next = p.next;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Row(children: [
-        Text('${tr('Nivel')} ${p.level} · ${tr(p.levelName)}', style: TxDark.body(13.5, weight: FontWeight.w800)),
+  Widget _topBar(EdgeInsets pad) {
+    BoxDecoration glass(BoxShape shape) => BoxDecoration(
+          color: const Color(0x990F0F12),
+          shape: shape,
+          borderRadius: shape == BoxShape.circle ? null : BorderRadius.circular(99),
+          border: Border.all(color: TxDark.borderStrong),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, 0),
+      child: Row(children: [
+        Container(
+          decoration: glass(BoxShape.circle),
+          child: IconButton(
+            icon: const Icon(CupertinoIcons.xmark, size: 18, color: Colors.white),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ),
         const Spacer(),
-        Text(next == null ? tr('Máximo') : '${p.totalPoints}/${next.min}', style: TxDark.body(12, weight: FontWeight.w700, color: TxDark.muted)),
-      ]),
-      const SizedBox(height: 8),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 10,
-          child: Stack(children: [
-            Container(color: TxDark.surface3),
-            FractionallySizedBox(
-              widthFactor: (value ?? p.progress).clamp(0.02, 1.0),
-              child: Container(decoration: BoxDecoration(gradient: Tx.brand)),
-            ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: glass(BoxShape.rectangle),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('🏆', style: TextStyle(fontSize: 15)),
+            const SizedBox(width: 6),
+            Text('${tr('Récord')} ${grouped(_profile.bestScore)}', style: TxDark.body(13, weight: FontWeight.w800)),
           ]),
         ),
-      ),
-      if (next != null) ...[
-        const SizedBox(height: 6),
-        Text(tr('Próximo: {name}', {'name': tr(next.name)}), style: TxDark.body(11.5, color: TxDark.subtle)),
-      ],
-    ]);
-  }
-
-  Widget _stat(String label, String value, {Color? color}) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(color: TxDark.surface3, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: TxDark.border)),
-        child: Column(children: [
-          Text(value, style: TxDark.display(18, weight: FontWeight.w800, color: color ?? TxDark.text)),
-          const SizedBox(height: 2),
-          Text(label, style: TxDark.body(11, color: TxDark.muted)),
-        ]),
-      ),
+      ]),
     );
   }
 
   Widget _menuOverlay(EdgeInsets pad) {
+    final p = _profile;
     return Positioned.fill(
       child: Column(children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, pad.top + 10, 16, 0),
-          child: Row(children: [
-            Container(
-              decoration: BoxDecoration(color: const Color(0x990F0F12), shape: BoxShape.circle, border: Border.all(color: TxDark.borderStrong)),
-              child: IconButton(
-                icon: const Icon(CupertinoIcons.xmark, size: 18, color: Colors.white),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(color: const Color(0x990F0F12), borderRadius: BorderRadius.circular(99), border: Border.all(color: TxDark.borderStrong)),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Text('🏆', style: TextStyle(fontSize: 15)),
-                const SizedBox(width: 6),
-                Text('${tr('Récord')} ${_profile.bestScore}', style: TxDark.body(13, weight: FontWeight.w800)),
+        _topBar(pad),
+        const SizedBox(height: 16),
+        const GameTitle(),
+        Expanded(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(14, 12, 14, pad.bottom + 10),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                GamePanel(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    GameLevelCard(profile: p),
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      GameStatTile(icon: '🪙', value: grouped(p.totalCoins), label: tr('Monedas'), accent: Tx.warning),
+                      const SizedBox(width: 8),
+                      GameStatTile(icon: '📍', value: km(p.bestDistance), label: tr('Mejor distancia'), accent: Tx.cyan),
+                      const SizedBox(width: 8),
+                      GameStatTile(icon: '🎮', value: grouped(p.gamesPlayed), label: tr('Partidas'), accent: Tx.purple500),
+                    ]),
+                    const SizedBox(height: 14),
+                    GameQuickTips(onMore: () => setState(() => _guide = true), compact: MediaQuery.of(context).size.height < 720),
+                    const SizedBox(height: 16),
+                    GamePlayButton(label: tr('Jugar'), onPressed: _play),
+                  ]),
+                ),
+                const SizedBox(height: 10),
+                const GameCopyright(),
               ]),
             ),
-          ]),
-        ),
-        const SizedBox(height: 14),
-        GradientText('TREVIX DRAGON', style: TxDark.display(30, weight: FontWeight.w800, height: 1.1)),
-        Text(tr('Conecta. Vuela. Descubre.'), style: TxDark.body(13.5, color: Colors.white70)),
-        const Spacer(),
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, pad.bottom + 16),
-          child: _glass(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _levelBar(_profile),
-              const SizedBox(height: 14),
-              Row(children: [
-                _stat(tr('Monedas'), '${_profile.totalCoins}'),
-                const SizedBox(width: 8),
-                _stat(tr('Mejor distancia'), '${_profile.bestDistance} m'),
-                const SizedBox(width: 8),
-                _stat(tr('Partidas'), '${_profile.gamesPlayed}'),
-              ]),
-              const SizedBox(height: 14),
-              Text(
-                tr('Desliza para volar y toca dos veces la pantalla para lanzar fuego 🔥. Recoge monedas, gemas, cofres y poderes (🧲 Imán, 🛡️ Escudo, ⚡ Impulso, ×2 Multiplicador, 💚 Energía). Esquiva rayos, rocas y criaturas que atacan mientras el mundo pasa del día a la noche y por las cuatro estaciones.'),
-                style: TxDark.body(12.5, color: TxDark.muted, height: 1.4),
-              ),
-              const SizedBox(height: 14),
-              GradientButton(label: tr('Jugar'), icon: CupertinoIcons.play_fill, onPressed: _play),
-            ]),
           ),
         ),
       ]),
@@ -448,20 +446,25 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       child: Container(
         color: const Color(0xAA000000),
         alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: _glass(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(tr('Pausa'), textAlign: TextAlign.center, style: TxDark.display(24, weight: FontWeight.w800)),
-            const SizedBox(height: 16),
-            GradientButton(label: tr('Continuar'), icon: CupertinoIcons.play_fill, onPressed: _resume),
-            const SizedBox(height: 10),
-            SoftButton(label: tr('Terminar y ver resultados'), expand: true, height: 48, onPressed: () => _endRun(exit: false)),
-            const SizedBox(height: 10),
-            SoftButton(label: tr('Salir a TREVIX'), expand: true, height: 48, onPressed: () => _endRun(exit: true)),
-            const SizedBox(height: 10),
-            Text(tr('Tus puntos de esta partida se guardan al salir.'), textAlign: TextAlign.center, style: TxDark.body(12, color: TxDark.subtle)),
-          ]),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          GamePanel(
+            padding: const EdgeInsets.all(18),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              GradientText(tr('Pausa'), align: TextAlign.center, style: TxDark.display(26, weight: FontWeight.w800)),
+              const SizedBox(height: 16),
+              GamePlayButton(label: tr('Continuar'), pulse: false, onPressed: _resume),
+              const SizedBox(height: 10),
+              SoftButton(label: tr('Terminar y ver resultados'), expand: true, height: 48, onPressed: () => _endRun(exit: false)),
+              const SizedBox(height: 10),
+              SoftButton(label: tr('Salir a TREVIX'), expand: true, height: 48, onPressed: () => _endRun(exit: true)),
+              const SizedBox(height: 10),
+              Text(tr('Tus puntos de esta partida se guardan al salir.'), textAlign: TextAlign.center, style: TxDark.body(12, color: TxDark.subtle)),
+            ]),
+          ),
+          const SizedBox(height: 12),
+          const GameCopyright(),
+        ]),
       ),
     );
   }
@@ -477,74 +480,79 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       child: Container(
         color: const Color(0xCC000000),
         alignment: Alignment.center,
-        padding: EdgeInsets.fromLTRB(20, pad.top + 12, 20, pad.bottom + 12),
+        padding: EdgeInsets.fromLTRB(16, pad.top + 12, 16, pad.bottom + 12),
         child: SingleChildScrollView(
-          child: _glass(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              GradientText(tr('¡Fin del vuelo!'), align: TextAlign.center, style: TxDark.display(26, weight: FontWeight.w800)),
-              if (_newRecord) ...[
-                const SizedBox(height: 8),
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(99)),
-                    child: Text('🏆 ${tr('¡Nuevo récord personal!')}', style: TxDark.body(12.5, weight: FontWeight.w800, color: Colors.white)),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            GamePanel(
+              padding: const EdgeInsets.all(18),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                GradientText(tr('¡Fin del vuelo!'), align: TextAlign.center, style: TxDark.display(26, weight: FontWeight.w800)),
+                if (_newRecord) ...[
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(99)),
+                      child: Text('🏆 ${tr('¡Nuevo récord personal!')}', style: TxDark.body(12.5, weight: FontWeight.w800, color: Colors.white)),
+                    ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Center(child: Text('${run.score}', style: TxDark.display(52, weight: FontWeight.w800, height: 1))),
-              Center(child: Text(tr('puntos'), style: TxDark.body(13, color: TxDark.muted))),
-              const SizedBox(height: 14),
-              Row(children: [
-                _stat(tr('Monedas'), '${run.coins}'),
-                const SizedBox(width: 8),
-                _stat(tr('Distancia'), '${run.distance} m'),
-                const SizedBox(width: 8),
-                _stat(tr('Enemigos'), '${run.enemies}'),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                _stat(tr('Derribados'), '$_lastKills'),
-                const SizedBox(width: 8),
-                _stat(tr('Tiempo'), '${run.duration ~/ 60}:${(run.duration % 60).toString().padLeft(2, '0')}'),
-              ]),
-              const SizedBox(height: 8),
-              Text('${tr('Récord personal')}: ${shown.bestScore}', textAlign: TextAlign.center, style: TxDark.body(12.5, color: TxDark.muted)),
-              if (_saving || _savedOffline) ...[
-                const SizedBox(height: 4),
-                Text(
-                  _saving ? tr('Guardando tus puntos…') : tr('Sin conexión: tus puntos se sincronizarán al volver a conectarte.'),
-                  textAlign: TextAlign.center,
-                  style: TxDark.body(11.5, color: TxDark.subtle),
-                ),
-              ],
-              const SizedBox(height: 16),
-              TweenAnimationBuilder<double>(
-                key: ValueKey(after == null ? 'a' : 'b'),
-                tween: Tween(begin: before.level == shown.level ? before.progress : 0.0, end: shown.progress),
-                duration: const Duration(milliseconds: 900),
-                curve: Curves.easeOutCubic,
-                builder: (_, v, __) => _levelBar(shown, value: v),
-              ),
-              if (leveled) ...[
+                ],
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.alpha(Tx.purple500, .4))),
-                  child: Text(
-                    '🐉 ${tr('¡Tu dragón subió de nivel!')}\n${tr(after.levelName)}',
+                Center(child: GradientText(grouped(run.score), style: TxDark.display(54, weight: FontWeight.w800, height: 1))),
+                Center(child: Text(tr('puntos'), style: TxDark.body(13, color: TxDark.muted))),
+                const SizedBox(height: 14),
+                Row(children: [
+                  GameStatTile(icon: '🪙', value: grouped(run.coins), label: tr('Monedas'), accent: Tx.warning),
+                  const SizedBox(width: 8),
+                  GameStatTile(icon: '📍', value: km(run.distance), label: tr('Distancia'), accent: Tx.cyan),
+                  const SizedBox(width: 8),
+                  GameStatTile(icon: '⏱️', value: clock(run.duration), label: tr('Tiempo'), accent: Tx.purple500),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  GameStatTile(icon: '🔥', value: grouped(_lastKills), label: tr('Derribados'), accent: Tx.danger),
+                  const SizedBox(width: 8),
+                  GameStatTile(icon: '👾', value: grouped(run.enemies), label: tr('Enemigos'), accent: Tx.success),
+                ]),
+                const SizedBox(height: 8),
+                Text('${tr('Récord personal')}: ${grouped(shown.bestScore)}', textAlign: TextAlign.center, style: TxDark.body(12.5, color: TxDark.muted)),
+                if (_saving || _savedOffline) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _saving ? tr('Guardando tus puntos…') : tr('Sin conexión: tus puntos se sincronizarán al volver a conectarte.'),
                     textAlign: TextAlign.center,
-                    style: TxDark.body(14, weight: FontWeight.w800, height: 1.35),
+                    style: TxDark.body(11.5, color: TxDark.subtle),
                   ),
+                ],
+                const SizedBox(height: 16),
+                TweenAnimationBuilder<double>(
+                  key: ValueKey(after == null ? 'a' : 'b'),
+                  tween: Tween(begin: before.level == shown.level ? before.progress : 0.0, end: shown.progress),
+                  duration: const Duration(milliseconds: 900),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, v, __) => GameLevelCard(profile: shown, value: v),
                 ),
-              ],
-              const SizedBox(height: 18),
-              GradientButton(label: tr('Jugar de nuevo'), icon: CupertinoIcons.arrow_clockwise, loading: _saving, onPressed: _saving ? null : _play),
-              const SizedBox(height: 10),
-              SoftButton(label: tr('Volver a TREVIX'), expand: true, height: 48, onPressed: () => Navigator.of(context).pop()),
-            ]),
-          ),
+                if (leveled) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.alpha(Tx.purple500, .4))),
+                    child: Text(
+                      '🐉 ${tr('¡Tu dragón subió de nivel!')}\n${tr(after.levelName)}',
+                      textAlign: TextAlign.center,
+                      style: TxDark.body(14, weight: FontWeight.w800, height: 1.35),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                GamePlayButton(label: tr('Jugar de nuevo'), icon: CupertinoIcons.arrow_clockwise, loading: _saving, pulse: false, onPressed: _saving ? null : _play),
+                const SizedBox(height: 10),
+                SoftButton(label: tr('Volver a TREVIX'), expand: true, height: 48, onPressed: () => Navigator.of(context).pop()),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            const GameCopyright(),
+          ]),
         ),
       ),
     );
