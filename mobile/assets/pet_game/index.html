@@ -16,9 +16,8 @@
   .row { position: absolute; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .top { top: var(--top); }
   .sub { top: calc(var(--top) + 52px); justify-content: flex-start; flex-wrap: wrap; }
-  .pill { background: rgba(15,15,18,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; color: #FAFAFA;
-    padding: 7px 12px; font-weight: 700; font-size: 15px; letter-spacing: -.2px; backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px); display: inline-flex; align-items: center; gap: 6px; }
+  .pill { background: rgba(15,15,18,.66); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; color: #FAFAFA;
+    padding: 7px 12px; font-weight: 700; font-size: 15px; letter-spacing: -.2px; display: inline-flex; align-items: center; gap: 6px; }
   .pill.big { font-size: 22px; padding: 6px 18px; border-radius: 18px; background: rgba(15,15,18,.62); }
   #hearts { font-size: 17px; letter-spacing: 1px; min-width: 86px; }
   #hearts .off { opacity: .25; filter: grayscale(1); }
@@ -86,7 +85,7 @@
   <div id="warn">⚠️ ¡Ataque entrante!</div>
   <div id="combo"></div>
   <div id="toast"></div>
-  <div id="hint">Desliza para volar<br>Toca 🔥 para lanzar fuego</div>
+  <div id="hint">Desliza para volar<br>Toca 2 veces la pantalla para lanzar fuego 🔥</div>
   <button id="fireBtn" aria-label="Fuego"><div id="fireRing"></div><div class="core">🔥</div><div id="firePips"></div></button>
 </div>
 <script src="three.min.js"></script>

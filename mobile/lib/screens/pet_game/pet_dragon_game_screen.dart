@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../../core/i18n.dart';
 import '../../core/pet_game.dart';
@@ -114,6 +115,18 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
         _error = e is PetGameOfflineException ? e.toString() : tr('No se pudo preparar el juego.');
       });
     }
+  }
+
+  /// En Android el modo por defecto copia cada fotograma del WebView a una textura de Flutter,
+  /// lo que da tirones con WebGL a pantalla completa; la composición híbrida lo dibuja nativo.
+  Widget _gameView(WebViewController c) {
+    final platform = c.platform;
+    if (platform is AndroidWebViewController) {
+      return WebViewWidget.fromPlatformCreationParams(
+        params: AndroidWebViewWidgetCreationParams(controller: platform, displayWithHybridComposition: true),
+      );
+    }
+    return WebViewWidget(controller: c);
   }
 
   Future<void> _js(String code) async {
@@ -256,7 +269,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
         Scaffold(
           backgroundColor: TxDark.bg,
           body: Stack(fit: StackFit.expand, children: [
-            if (_web != null) WebViewWidget(controller: _web!),
+            if (_web != null) _gameView(_web!),
             if (_phase == _Phase.menu) _menuOverlay(pad),
             if (_phase == _Phase.paused) _pauseOverlay(),
             if (_phase == _Phase.results) _resultsOverlay(pad),
@@ -418,7 +431,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
               ]),
               const SizedBox(height: 14),
               Text(
-                tr('Desliza para volar y toca 🔥 para lanzar fuego. Recoge monedas, gemas, cofres y poderes (🧲 Imán, 🛡️ Escudo, ⚡ Impulso, ×2 Multiplicador, 💚 Energía). Esquiva rayos, rocas y criaturas que atacan mientras el mundo pasa del día a la noche y por las cuatro estaciones.'),
+                tr('Desliza para volar y toca dos veces la pantalla para lanzar fuego 🔥. Recoge monedas, gemas, cofres y poderes (🧲 Imán, 🛡️ Escudo, ⚡ Impulso, ×2 Multiplicador, 💚 Energía). Esquiva rayos, rocas y criaturas que atacan mientras el mundo pasa del día a la noche y por las cuatro estaciones.'),
                 style: TxDark.body(12.5, color: TxDark.muted, height: 1.4),
               ),
               const SizedBox(height: 14),

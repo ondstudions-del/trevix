@@ -119,9 +119,28 @@
 
   // ───────────────────────── renderer / escena ─────────────────────────
   var canvas = $('c');
-  var dpr = Math.min(window.devicePixelRatio || 1, 1.75);
   var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(dpr);
+  // Calidad adaptativa: si el móvil no sostiene ~50 fps baja la resolución y luego la densidad de árboles.
+  var Q = { max: Math.min(window.devicePixelRatio || 1, 1.5), pr: 1, trees: 1, acc: 0, n: 0, good: 0, drops: 0, warm: 3, fixed: /fixq/.test(location.search) };
+  Q.pr = Q.max;
+  renderer.setPixelRatio(Q.pr);
+  function qualityTick(dt) {
+    if ((S.mode !== 'play' && S.mode !== 'menu') || Q.fixed) return;
+    if (Q.warm > 0) { Q.warm -= dt; return; }
+    Q.acc += dt; Q.n++;
+    if (Q.acc < 1.5) return;
+    var avg = Q.acc / Q.n; Q.acc = 0; Q.n = 0;
+    if (avg > 1 / 48) {
+      Q.good = 0; Q.drops++;
+      if (Q.pr > 1.0) { Q.pr = Math.max(1.0, Q.pr - 0.2); renderer.setPixelRatio(Q.pr); Q.warm = 1; }
+      else if (Q.trees > 0.5) Q.trees = Math.max(0.5, Q.trees - 0.25);
+      else if (Q.pr > 0.75) { Q.pr = Math.max(0.75, Q.pr - 0.125); renderer.setPixelRatio(Q.pr); Q.warm = 1; }
+    } else if (avg < 1 / 56 && Q.drops < 3 && ++Q.good >= 4) {
+      Q.good = 0;
+      if (Q.pr < Q.max && Q.trees >= 1) { Q.pr = Math.min(Q.max, Q.pr + 0.1); renderer.setPixelRatio(Q.pr); Q.warm = 1; }
+      else if (Q.trees < 1) Q.trees = Math.min(1, Q.trees + 0.25);
+    }
+  }
   renderer.outputEncoding = THREE.sRGBEncoding;
   var scene = new THREE.Scene();
   var camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1200);
@@ -500,14 +519,81 @@
     mx.userData.current.crossFadeTo(a, 0.15, false);
     setTimeout(function () { try { a.crossFadeTo(mx.userData.current.reset().play(), 0.25, false); } catch (e) { /* */ } }, (back || 0.8) * 1000);
   }
+  // Aleteo mezclado en CPU: los morph targets por textura se rompen en GPUs móviles con mallas grandes
+  // (la malla del dragón supera el ancho máximo de textura y las alas se separan de la membrana).
   function morphsOf(root) {
     var out = [];
-    root.traverse(function (o) { if (o.isMesh && o.morphTargetInfluences && o.morphTargetInfluences.length >= 2) out.push(o); });
+    root.traverse(function (o) {
+      var ma = o.isMesh && o.geometry.morphAttributes;
+      if (!ma || !ma.position || ma.position.length < 2) return;
+      var src = o.geometry, g = src.clone();
+      g.morphAttributes = {};
+      var dp = [ma.position[0].array, ma.position[1].array], dn = ma.normal ? [ma.normal[0].array, ma.normal[1].array] : null;
+      var lo = -1, hi = -1;
+      for (var j = 0; j < dp[0].length; j++) if (dp[0][j] !== 0 || dp[1][j] !== 0) { if (lo < 0) lo = j; hi = j; }
+      if (lo < 0) return;
+      lo -= lo % 3; hi += 3 - hi % 3;
+      o.geometry = g;
+      o.morphTargetInfluences = undefined; o.morphTargetDictionary = undefined;
+      o.frustumCulled = false;
+      var nor = g.attributes.normal;
+      out.push({ geo: g, pos: g.attributes.position, nor: dn && nor ? nor : null, p0: src.attributes.position.array, n0: nor ? src.attributes.normal.array : null, dp: dp, dn: dn, lo: lo, hi: hi, w: -1 });
+    });
     return out;
   }
+  function blendInto(attr, base, a, b, wa, wb, lo, hi) {
+    var o = attr.array;
+    for (var j = lo; j < hi; j++) o[j] = base[j] + a[j] * wa + b[j] * wb;
+    attr.updateRange.offset = lo; attr.updateRange.count = hi - lo;
+    attr.needsUpdate = true;
+  }
   function setFlap(list, s, amt) {
-    var up = 0.5 + 0.5 * s * amt;
-    for (var i = 0; i < list.length; i++) { list[i].morphTargetInfluences[0] = up; list[i].morphTargetInfluences[1] = 1 - up; }
+    var up = 0.5 + 0.5 * s * amt, dn = 1 - up;
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (Math.abs(m.w - up) < 0.002) continue;
+      m.w = up;
+      blendInto(m.pos, m.p0, m.dp[0], m.dp[1], up, dn, m.lo, m.hi);
+      if (m.nor) blendInto(m.nor, m.n0, m.dn[0], m.dn[1], up, dn, m.lo, m.hi);
+    }
+  }
+  // Lambert en vez de PBR para la vegetación: cientos de instancias por tramo, mucho más barato en móviles.
+  var lambertCache = {};
+  function lambertOf(mat) {
+    if (!mat.isMeshStandardMaterial) return mat;
+    if (lambertCache[mat.uuid]) return lambertCache[mat.uuid];
+    var l = new THREE.MeshLambertMaterial({
+      color: mat.color, map: mat.map, vertexColors: mat.vertexColors, transparent: mat.transparent, opacity: mat.opacity,
+      alphaTest: mat.alphaTest, side: mat.side, emissive: mat.emissive, emissiveMap: mat.emissiveMap
+    });
+    lambertCache[mat.uuid] = l;
+    return l;
+  }
+  // Une las piezas de un modelo sin texturas en una sola geometría con color por vértice: 1 draw call por árbol en vez de 3-4.
+  var vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  function mergeParts(parts) {
+    var chunksP = [], chunksN = [], chunksC = [], total = 0;
+    var vp = new THREE.Vector3(), nm = new THREE.Matrix3();
+    parts.forEach(function (p) {
+      // Lectura vía fromBufferAttribute: los modelos vienen cuantizados (KHR_mesh_quantization, enteros normalizados).
+      var src = p.geo, idx = src.index, pa = src.attributes.position, na = src.attributes.normal;
+      var n = idx ? idx.count : pa.count, P3 = new Float32Array(n * 3), N3 = new Float32Array(n * 3), C3 = new Float32Array(n * 3), col3 = p.mat.color;
+      nm.getNormalMatrix(p.m);
+      for (var i = 0; i < n; i++) {
+        var k = idx ? idx.getX(i) : i;
+        vp.fromBufferAttribute(pa, k).applyMatrix4(p.m); P3[i * 3] = vp.x; P3[i * 3 + 1] = vp.y; P3[i * 3 + 2] = vp.z;
+        if (na) { vp.fromBufferAttribute(na, k).applyMatrix3(nm).normalize(); N3[i * 3] = vp.x; N3[i * 3 + 1] = vp.y; N3[i * 3 + 2] = vp.z; }
+        C3[i * 3] = col3.r; C3[i * 3 + 1] = col3.g; C3[i * 3 + 2] = col3.b;
+      }
+      chunksP.push(P3); chunksN.push(N3); chunksC.push(C3);
+      total += n * 3;
+    });
+    function cat(list) { var a = new Float32Array(total), o = 0; list.forEach(function (x) { a.set(x, o); o += x.length; }); return a; }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(cat(chunksP), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(cat(chunksN), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(cat(chunksC), 3));
+    return { geo: geo, mat: vcMat, m: new THREE.Matrix4() };
   }
   // Partes de un modelo para InstancedMesh (altura 1, base en y=0)
   var partsCache = {};
@@ -517,14 +603,16 @@
     if (m) {
       var h = m.size.y || 1;
       var N = new THREE.Matrix4().makeScale(1 / h, 1 / h, 1 / h).multiply(new THREE.Matrix4().makeTranslation(-m.center.x, -m.min.y, -m.center.z));
-      m.scene.traverse(function (o) { if (o.isMesh) out.push({ geo: o.geometry, mat: o.material, m: N.clone().multiply(o.matrixWorld) }); });
+      m.scene.traverse(function (o) { if (o.isMesh) out.push({ geo: o.geometry, mat: lambertOf(o.material), m: N.clone().multiply(o.matrixWorld) }); });
+      if (out.length > 1 && out.every(function (p) { return !p.mat.map && !p.mat.transparent && !p.mat.vertexColors && p.geo.attributes.normal; })) out = [mergeParts(out)];
     }
     partsCache[key] = out;
     return out;
   }
 
   // ───────────────────────── terreno: valle con montañas boscosas y río ─────────────────────────
-  var CH_LEN = 140, CH_W = 560, NXT = 56, NZT = 18, NCH = 5, BEHIND = 190;
+  var CH_LEN = 140, CH_W = 560, NXT = 56, NZT = 18, NCH = 6, BEHIND = 190;
+  var BIN_X = [-CH_W / 2, -45, 45, CH_W / 2];
   function riverX(s) { return Math.sin(s * 0.0065) * 26 + Math.sin(s * 0.017) * 7; }
   function terrainH(x, s) {
     var ax = Math.abs(x);
@@ -550,7 +638,7 @@
     out.r *= j; out.g *= j; out.b *= j;
     return out;
   }
-  var chunks = [];
+  var chunks = [], chunkJobs = [];
   function makeChunk(i) {
     var geo = new THREE.PlaneGeometry(CH_W, CH_LEN, NXT, NZT);
     geo.rotateX(-Math.PI / 2);
@@ -558,51 +646,88 @@
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
     var mesh = new THREE.Mesh(geo, M.terrain);
     var g = new THREE.Group(); g.add(mesh);
+    var bins = [0, 1, 2].map(function () { var b = new THREE.Group(); g.add(b); return b; });
     scene.add(g);
-    var ch = { g: g, geo: geo, s0: -BEHIND + i * CH_LEN, trees: [], season: -1 };
+    var ch = { g: g, geo: geo, bins: bins, s0: -BEHIND + i * CH_LEN, pool: {}, season: -1, job: null };
     chunks.push(ch);
     return ch;
   }
   var mtx = new THREE.Matrix4(), mtx2 = new THREE.Matrix4(), qt = new THREE.Quaternion(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3(), yAxis = new THREE.Vector3(0, 1, 0);
+  // Un tramo se reconstruye por pasos (filas de terreno, tandas de árboles, instancias) para no congelar ningún fotograma.
   function buildChunk(ch, si) {
     ch.season = si;
-    var pos = ch.geo.attributes.position, colA = ch.geo.attributes.color;
-    for (var i = 0; i < pos.count; i++) {
-      var x = pos.getX(i), z = pos.getZ(i), s = ch.s0 - z;
-      var h = terrainH(x, s);
-      var slope = Math.abs(terrainH(x + 3, s) - h) + Math.abs(terrainH(x, s + 3) - h);
-      pos.setY(i, h);
-      terrainColor(h, slope, x, s, si, cA);
-      colA.setXYZ(i, cA.r, cA.g, cA.b);
+    ch.job = { row: 0, k: 0, n: Math.round(230 * Q.trees), lists: {}, step: 0 };
+    ch.g.visible = false;
+    if (chunkJobs.indexOf(ch) < 0) chunkJobs.push(ch);
+  }
+  function buildChunkNow(ch, si) {
+    buildChunk(ch, si);
+    while (!chunkStep(ch)) { /* */ }
+    chunkJobs.splice(chunkJobs.indexOf(ch), 1);
+  }
+  function runChunkJobs(budgetMs) {
+    var t0 = performance.now();
+    while (chunkJobs.length && performance.now() - t0 < budgetMs) {
+      if (chunkStep(chunkJobs[0])) chunkJobs.shift();
     }
-    pos.needsUpdate = true; colA.needsUpdate = true;
-    ch.geo.computeVertexNormals();
-    ch.geo.computeBoundingSphere();
-    ch.trees.forEach(function (t) { ch.g.remove(t); if (t.dispose) t.dispose(); });
-    ch.trees = [];
-    var se = SEASONS[si], lists = {};
-    for (var k = 0; k < 230; k++) {
-      var tx = rnd(-CH_W / 2 + 8, CH_W / 2 - 8), tz = -rnd(0, CH_LEN), ts = ch.s0 - tz;
-      var th = terrainH(tx, ts);
-      if (th > se.treeLine + 2 || th < -50.3) continue;
-      
-      var sl = Math.abs(terrainH(tx + 2, ts) - th) + Math.abs(terrainH(tx, ts + 2) - th);
-      if (sl > 3.6) continue;
-      var tdef = wpick(se.trees), hgt = rnd(tdef[2][0], tdef[2][1]) * (Math.abs(tx) > 60 ? 1.6 : 1.15);
-      qt.setFromAxisAngle(yAxis, Math.random() * 6.28);
-      mtx.compose(v3.set(tx, th - 0.4, tz), qt, sc3.set(hgt, hgt, hgt));
-      (lists[tdef[0]] = lists[tdef[0]] || []).push(mtx.clone());
+  }
+  function chunkStep(ch) {
+    var j = ch.job, si = ch.season, se = SEASONS[si];
+    if (j.step === 0) {
+      var pos = ch.geo.attributes.position, colA = ch.geo.attributes.color;
+      var i0 = j.row * (NXT + 1), i1 = Math.min(pos.count, i0 + 3 * (NXT + 1));
+      for (var i = i0; i < i1; i++) {
+        var x = pos.getX(i), z = pos.getZ(i), s = ch.s0 - z;
+        var h = terrainH(x, s);
+        var slope = Math.abs(terrainH(x + 3, s) - h) + Math.abs(terrainH(x, s + 3) - h);
+        pos.setY(i, h);
+        terrainColor(h, slope, x, s, si, cA);
+        colA.setXYZ(i, cA.r, cA.g, cA.b);
+      }
+      j.row += 3;
+      if (i1 >= pos.count) {
+        pos.needsUpdate = true; colA.needsUpdate = true;
+        ch.geo.computeVertexNormals();
+        ch.geo.computeBoundingSphere();
+        j.step = 1;
+      }
+      return false;
     }
-    Object.keys(lists).forEach(function (key) {
-      var list = lists[key];
-      partsOf(key).forEach(function (part) {
-        var im = new THREE.InstancedMesh(part.geo, part.mat, list.length);
+    if (j.step === 1) {
+      for (var end = Math.min(j.n, j.k + 40); j.k < end; j.k++) {
+        var tx = rnd(-CH_W / 2 + 8, CH_W / 2 - 8), tz = -rnd(0, CH_LEN), ts = ch.s0 - tz;
+        var th = terrainH(tx, ts);
+        if (th > se.treeLine + 2 || th < -50.3) continue;
+        var sl = Math.abs(terrainH(tx + 2, ts) - th) + Math.abs(terrainH(tx, ts + 2) - th);
+        if (sl > 3.6) continue;
+        var tdef = wpick(se.trees), hgt = rnd(tdef[2][0], tdef[2][1]) * (Math.abs(tx) > 60 ? 1.6 : 1.15);
+        qt.setFromAxisAngle(yAxis, Math.random() * 6.28);
+        mtx.compose(v3.set(tx, th - 0.4, tz), qt, sc3.set(hgt, hgt, hgt));
+        var lk = tdef[0] + '|' + (tx < BIN_X[1] ? 0 : tx <= BIN_X[2] ? 1 : 2);
+        (j.lists[lk] = j.lists[lk] || []).push(mtx.clone());
+      }
+      if (j.k >= j.n) j.step = 2;
+      return false;
+    }
+    Object.keys(ch.pool).forEach(function (id) { ch.pool[id].visible = false; });
+    Object.keys(j.lists).forEach(function (lk) {
+      var list = j.lists[lk], key = lk.split('|')[0], b = +lk.split('|')[1];
+      partsOf(key).forEach(function (part, pi) {
+        var id = lk + '#' + pi, im = ch.pool[id];
+        if (!im || im.instanceMatrix.count < list.length) {
+          if (im) { ch.bins[b].remove(im); im.dispose(); }
+          im = ch.pool[id] = new THREE.InstancedMesh(part.geo, part.mat, Math.ceil(list.length * 1.3) + 4);
+          im.frustumCulled = false;
+          ch.bins[b].add(im);
+        }
         for (var n = 0; n < list.length; n++) im.setMatrixAt(n, mtx2.multiplyMatrices(list[n], part.m));
+        im.count = list.length;
         im.instanceMatrix.needsUpdate = true;
-        im.frustumCulled = false;
-        ch.g.add(im); ch.trees.push(im);
+        im.visible = true;
       });
     });
+    ch.job = null;
+    return true;
   }
   function updateTerrain() {
     var maxS = -Infinity, i;
@@ -611,31 +736,95 @@
       var ch = chunks[i];
       if (ch.s0 + CH_LEN < W.s - BEHIND) { ch.s0 = maxS + CH_LEN; maxS = ch.s0; buildChunk(ch, S.season); }
       ch.g.position.z = W.s - ch.s0;
+      ch.g.visible = !ch.job;
+    }
+    runChunkJobs(chunkJobs.length > 1 ? 6 : 3);
+  }
+  // Árboles por franjas (izquierda / centro / derecha): solo se dibujan las que entran en cámara y antes de la niebla total.
+  var frustum = new THREE.Frustum(), projM = new THREE.Matrix4(), binBox = new THREE.Box3();
+  function cullTerrain() {
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(projM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    var far = camera.position.z - scene.fog.far - 20;
+    for (var i = 0; i < chunks.length; i++) {
+      var ch = chunks[i], z = ch.g.position.z;
+      for (var b = 0; b < 3; b++) {
+        var x0 = BIN_X[b], x1 = BIN_X[b + 1];
+        binBox.min.set(x0, -60, z - CH_LEN); binBox.max.set(x1, 150, z);
+        ch.bins[b].visible = z > far && frustum.intersectsBox(binBox);
+      }
     }
   }
 
-  // Nubes del cielo (sprites en capas)
-  var cloudMats = cloudTexs.map(function (t) { return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0.95 }); });
+  // Nubes del cielo: un solo InstancedMesh de billboards (atlas 2×2) ordenado de lejos a cerca; antes eran 64 draw calls.
+  var cloudAtlas = (function () {
+    var c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+    var x = c.getContext('2d');
+    cloudTexs.forEach(function (t, i) { x.drawImage(t.image, (i % 2) * 512, Math.floor(i / 2) * 256); });
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t;
+  })();
+  var NCL = 64;
+  var cloudU = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, color: { value: new THREE.Color(1, 1, 1) }, opacity: { value: 0.95 } }]);
+  cloudU.map.value = cloudAtlas;
+  var cloudMat = new THREE.ShaderMaterial({
+    uniforms: cloudU, transparent: true, depthWrite: false, fog: true,
+    vertexShader: [
+      'attribute vec4 iA; attribute float iT; varying vec2 vUv; varying float vFogDepth;',
+      'void main(){',
+      ' vec4 mv = modelViewMatrix * vec4(iA.xyz, 1.0);',
+      ' mv.xy += position.xy * vec2(iA.w, iA.w * 0.5);',
+      ' vUv = (uv + vec2(mod(iT, 2.0), 1.0 - floor(iT / 2.0))) * 0.5;',
+      ' vFogDepth = -mv.z;',
+      ' gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D map; uniform vec3 color; uniform float opacity; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar;',
+      'varying vec2 vUv; varying float vFogDepth;',
+      'void main(){',
+      ' vec4 t = texture2D(map, vUv);',
+      ' gl_FragColor = linearToOutputTexel(vec4(color * t.rgb, t.a * opacity));',
+      ' gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));',
+      '}'
+    ].join('\n')
+  });
+  var cloudGeo = new THREE.InstancedBufferGeometry();
+  var cq = new THREE.PlaneGeometry(1, 1);
+  cloudGeo.setIndex(cq.index); cloudGeo.setAttribute('position', cq.attributes.position); cloudGeo.setAttribute('uv', cq.attributes.uv);
+  var cloudA = new THREE.InstancedBufferAttribute(new Float32Array(NCL * 4), 4), cloudT = new THREE.InstancedBufferAttribute(new Float32Array(NCL), 1);
+  cloudA.setUsage(THREE.DynamicDrawUsage); cloudT.setUsage(THREE.DynamicDrawUsage);
+  cloudGeo.setAttribute('iA', cloudA); cloudGeo.setAttribute('iT', cloudT);
+  cloudGeo.instanceCount = NCL;
+  var cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+  cloudMesh.frustumCulled = false; cloudMesh.renderOrder = -1;
+  scene.add(cloudMesh);
   var skyClouds = [];
   function placeSkyCloud(c, z) {
-    var w;
-    if (c.layer === 0) { w = rnd(50, 120); var lx = rnd(12, 260) * (Math.random() < 0.5 ? -1 : 1); c.s.position.set(lx, rnd(-34, -16), z); }
-    else if (c.layer === 1) { w = rnd(40, 95); var sx = Math.random() < 0.5 ? -1 : 1; c.s.position.set(sx * rnd(26, 200), rnd(5, 28), z); }
-    else { w = rnd(90, 200); c.s.position.set(rnd(-400, 400), rnd(55, 140), z); }
-    c.s.scale.set(w, w * 0.5, 1);
+    if (c.layer === 0) { c.w = rnd(50, 120); c.x = rnd(12, 260) * (Math.random() < 0.5 ? -1 : 1); c.y = rnd(-34, -16); }
+    else if (c.layer === 1) { c.w = rnd(40, 95); c.x = (Math.random() < 0.5 ? -1 : 1) * rnd(26, 200); c.y = rnd(5, 28); }
+    else { c.w = rnd(90, 200); c.x = rnd(-400, 400); c.y = rnd(55, 140); }
+    c.z = z;
   }
-  for (var ci = 0; ci < 64; ci++) {
-    var cs = new THREE.Sprite(cloudMats[ci % 4]);
-    var cl = { s: cs, layer: ci < 20 ? 0 : ci < 52 ? 1 : 2 };
+  for (var ci = 0; ci < NCL; ci++) {
+    var cl = { layer: ci < 20 ? 0 : ci < 52 ? 1 : 2, tile: ci % 4, x: 0, y: 0, z: 0, w: 1, d: 0 };
     placeSkyCloud(cl, rnd(-760, 20));
-    scene.add(cs); skyClouds.push(cl);
+    skyClouds.push(cl);
   }
+  function byDepth(a, b) { return b.d - a.d; }
   function updateSkyClouds(dt, v) {
-    for (var i = 0; i < skyClouds.length; i++) {
+    var cp = camera.position;
+    for (var i = 0; i < NCL; i++) {
       var c = skyClouds[i];
-      c.s.position.z += v * dt * (c.layer === 2 ? 0.35 : 1) + dt * 0.6;
-      if (c.s.position.z > 60) placeSkyCloud(c, rnd(-800, -700));
+      c.z += v * dt * (c.layer === 2 ? 0.35 : 1) + dt * 0.6;
+      if (c.z > 60) placeSkyCloud(c, rnd(-800, -700));
+      c.d = (c.x - cp.x) * (c.x - cp.x) + (c.y - cp.y) * (c.y - cp.y) + (c.z - cp.z) * (c.z - cp.z);
     }
+    var list = skyClouds.slice().sort(byDepth), a = cloudA.array, t = cloudT.array;
+    for (var j = 0; j < NCL; j++) {
+      var q = list[j];
+      a[j * 4] = q.x; a[j * 4 + 1] = q.y; a[j * 4 + 2] = q.z; a[j * 4 + 3] = q.w; t[j] = q.tile;
+    }
+    cloudA.needsUpdate = true; cloudT.needsUpdate = true;
   }
 
   // ───────────────────────── ciclo de día y estaciones ─────────────────────────
@@ -663,7 +852,7 @@
     sunLight.color.copy(todC.light).convertSRGBToLinear(); sunLight.intensity = todV.li;
     hemi.color.copy(todC.hs).convertSRGBToLinear(); hemi.groundColor.copy(todC.hg).convertSRGBToLinear(); hemi.intensity = todV.hi;
     starsMat.opacity = todV.stars;
-    for (var i = 0; i < cloudMats.length; i++) { cloudMats[i].color.copy(todC.cloud).convertSRGBToLinear(); cloudMats[i].opacity = 0.95 - todV.stars * 0.5; }
+    cloudU.color.value.copy(todC.cloud).convertSRGBToLinear(); cloudU.opacity.value = 0.95 - todV.stars * 0.5;
     M.cloud.emissive.copy(todC.cloud).multiplyScalar(0.14).convertSRGBToLinear();
     // estrella fugaz
     shootS.next -= dt;
@@ -712,6 +901,7 @@
   function remove(o) {
     scene.remove(o.g);
     if (o.geos) o.geos.forEach(function (g) { g.dispose(); });
+    if (o.morphs) o.morphs.forEach(function (m) { m.geo.dispose(); });
     var i = world.indexOf(o); if (i >= 0) world.splice(i, 1);
   }
 
@@ -1293,8 +1483,8 @@
     if (hudCache.fire !== s) { hudCache.fire = s; $('firePips').innerHTML = s; }
     var ready = S.fire >= 1;
     if (hudCache.fireReady !== ready) { hudCache.fireReady = ready; $('fireBtn').classList.toggle('off', !ready); }
-    var part = (S.fire % 1);
-    $('fireRing').style.background = 'conic-gradient(rgba(250,204,21,.95) ' + Math.round(part * 360) + 'deg, rgba(255,255,255,.12) 0deg)';
+    var deg = S.fire >= S.fireMax ? 360 : Math.round((S.fire % 1) * 24) * 15;
+    if (hudCache.ring !== deg) { hudCache.ring = deg; $('fireRing').style.background = 'conic-gradient(rgba(250,204,21,.95) ' + deg + 'deg, rgba(255,255,255,.12) 0deg)'; }
   }
   function hudWarn() {
     var w = false;
@@ -1468,7 +1658,7 @@
   }
 
   // ───────────────────────── bucle ─────────────────────────
-  var lastT = 0, hudT = 0;
+  var lastT = 0, hudT = 0, dtS = 1 / 60, pausedDrawn = false;
   function updateWorld(dt, speed) {
     for (var i = world.length - 1; i >= 0; i--) {
       var o = world[i], g = o.g;
@@ -1577,9 +1767,14 @@
 
   function tick(now) {
     requestAnimationFrame(tick);
-    var dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+    var raw = Math.min(0.1, (now - lastT) / 1000 || 0.016);
     lastT = now;
-    if (S.mode === 'paused') { renderer.render(scene, camera); return; }
+    if (S.mode === 'paused') { if (!pausedDrawn) { renderer.render(scene, camera); pausedDrawn = true; } return; }
+    pausedDrawn = false;
+    qualityTick(raw);
+    // Paso suavizado: los timestamps de rAF en WebView llegan con saltos y eso se nota como tirones.
+    dtS += (Math.min(raw, 0.05) - dtS) * 0.3;
+    var dt = dtS;
     S.t += dt;
     var menuLike = S.mode === 'menu' || S.mode === 'boot';
     var speed = 0;
@@ -1646,16 +1841,30 @@
     seasonTick();
     applyTod(dt);
     updateCamera(dt);
+    cullTerrain();
     renderer.render(scene, camera);
   }
 
   // ───────────────────────── entrada táctil / teclado ─────────────────────────
   var drag = null, keys = {};
   function tdx() { return BX * 2.7; }
+  // Doble toque en cualquier parte de la pantalla = bola de fuego (el segundo toque dispara al instante).
+  var lastTap = { t: 0, x: 0, y: 0 }, downAt = { t: 0, x: 0, y: 0 };
   canvas.addEventListener('pointerdown', function (e) {
+    var t = performance.now();
+    if (S.mode === 'play' && t - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 60) {
+      lastTap.t = 0;
+      playerFire();
+    }
+    downAt = { t: t, x: e.clientX, y: e.clientY };
     drag = { x: e.clientX, y: e.clientY, tx: P.tx, ty: P.ty };
     try { canvas.setPointerCapture(e.pointerId); } catch (er) { /* */ }
     audio();
+  });
+  canvas.addEventListener('pointerup', function (e) {
+    var t = performance.now();
+    if (t - downAt.t < 240 && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 16) lastTap = { t: t, x: e.clientX, y: e.clientY };
+    else lastTap.t = 0;
   });
   canvas.addEventListener('pointermove', function (e) {
     if (!drag || S.mode !== 'play') return;
@@ -1701,6 +1910,7 @@
     S.slow = 1; S.shake = 0; S.spawnCursor = 30; S.puTimer = 12; S.portalTimer = 55; S.overT = 0;
     S.fire = S.fireMax; S.fireCd = 0; S.combo = 0; S.comboT = 0;
     S.tod = 0.04; S.todFixed = null; S.season = 0;
+    Q.warm = 2; Q.acc = 0; Q.n = 0;
     P.x = P.tx = 0; P.y = P.ty = 0.6; P.vx = P.vy = 0;
     dragon.pivot.rotation.set(0, 0, 0); dragon.pivot.visible = true;
     hudCache = {};
@@ -1734,8 +1944,13 @@
   TG.world = function () { return world; };
   TG.fire = playerFire;
   TG.terrain = function () { return { s: W.s, h: terrainH, chunks: chunks.map(function (c) { return [c.s0, c.g.position.z, c.geo.boundingSphere && c.geo.boundingSphere.center.y]; }), cam: camera.position.toArray() }; };
+  TG.perf = function () {
+    var tris = {};
+    Object.keys(models).forEach(function (k) { var n = 0; models[k].scene.traverse(function (o) { if (o.isMesh) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); tris[k] = n; });
+    return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geos: renderer.info.memory.geometries, programs: renderer.info.programs.length, pr: renderer.getPixelRatio(), trees: Q.trees, models: tris };
+  };
   TG.setTime = function (t) { S.todFixed = t; };
-  TG.setSeason = function (i) { S.dist = i * SEASON_M; S.season = i; weatherColors(i); chunks.forEach(function (c) { buildChunk(c, i); }); };
+  TG.setSeason = function (i) { S.dist = i * SEASON_M; S.season = i; weatherColors(i); chunks.forEach(function (c) { buildChunkNow(c, i); }); };
   TG.debug = {
     enemy: function (key, x, y, z) { var d = ENEMIES.filter(function (e) { return e.key === key; })[0]; return d.mode === 'thrower' ? spawnTitan(d, x < 0 ? -1 : 1, z) : spawnEnemy(d, x, y, z); },
     obstacle: function (kind, x, y, z) {
@@ -1750,13 +1965,29 @@
   };
   TG.snapshot = function () { return { mode: S.mode, score: S.score, dist: S.dist, coins: S.coins, hearts: S.hearts, enemies: S.enemies, kills: S.kills, objects: world.length, shots: shots.length, season: S.season, tod: S.tod }; };
 
+  // Compila todos los shaders durante la carga: si no, el primer enemigo/objeto de cada tipo congela un fotograma.
+  function warmShaders() {
+    var g = new THREE.Group();
+    FILES.forEach(function (k, i) { var m = fit(k, 1); m.position.set((i % 8) - 4, Math.floor(i / 8) - 2, -12); g.add(m); });
+    Object.keys(M).forEach(function (k, i) { var m = new THREE.Mesh(G.puff, M[k]); m.position.set(i - 5, 4, -14); g.add(m); });
+    var cm = new THREE.Mesh(G.coin, coinMats); cm.position.set(0, -4, -12); g.add(cm);
+    [TX.fire, TX.fireBlue, TX.enemyFire, TX.sting, TX.halo, TX.warn].forEach(function (t, i) {
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      sp.position.set(i - 3, 3, -12); g.add(sp);
+    });
+    scene.add(g);
+    try { renderer.compile(scene, camera); renderer.render(scene, camera); } catch (e) { /* */ }
+    scene.remove(g);
+  }
+
   // ───────────────────────── arranque ─────────────────────────
   S.mode = 'boot';
   S.todFixed = 0.44;
   weatherColors(0);
   loadAll(function () {
     buildDragon();
-    for (var i = 0; i < NCH; i++) buildChunk(makeChunk(i), 0);
+    for (var i = 0; i < NCH; i++) buildChunkNow(makeChunk(i), 0);
+    warmShaders();
     applyLevel();
     S.mode = 'menu';
     post({ t: 'ready' });

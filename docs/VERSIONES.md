@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.24 (compilación de Android 174)
+- TREVIX DRAGON: el aleteo se calcula en el procesador y ya no deforma las alas en ningún móvil (antes los brazos del ala se separaban de la membrana en GPUs con límite de textura de 4096).
+- Fuego con doble toque en cualquier parte de la pantalla (el botón 🔥 sigue disponible).
+- Juego más fluido: el terreno se genera por partes sin congelar fotogramas, árboles unidos en una sola pieza y dibujados solo si entran en cámara, vegetación con material más ligero, nubes en un solo lote (de ~140 a ~60-90 draw calls y ~35 % menos triángulos), shaders precompilados durante la carga, paso de tiempo suavizado, sin desenfoque en el HUD, resolución adaptativa según los FPS y WebView en composición híbrida en Android.
+
 ## Alpha 4.3.23 (compilación de Android 173)
 - TREVIX DRAGON renovado: nuevo dragón de juego (dragón occidental) que bate las alas sin deformarse, centrado y mirando al frente; la mascota no cambia.
 - Mundo nuevo: valle con río y montañas boscosas, sol, ciclo día → atardecer → noche con luna, estrellas y estrellas fugaces, nubes tipo cúmulo en capas y cuatro estaciones (primavera, verano, otoño, invierno) con árboles, pétalos, hojas y nieve.
