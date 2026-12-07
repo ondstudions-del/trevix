@@ -15,26 +15,54 @@
   #hud.on { display: block; }
   .row { position: absolute; left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .top { top: var(--top); }
-  .sub { top: calc(var(--top) + 52px); justify-content: flex-start; }
-  .pill { background: rgba(15,15,18,.58); border: 1px solid rgba(255,255,255,.14); border-radius: 16px;
+  .sub { top: calc(var(--top) + 52px); justify-content: flex-start; flex-wrap: wrap; }
+  .pill { background: rgba(15,15,18,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 16px; color: #FAFAFA;
     padding: 7px 12px; font-weight: 700; font-size: 15px; letter-spacing: -.2px; backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px); display: inline-flex; align-items: center; gap: 6px; }
-  .pill.big { font-size: 22px; padding: 6px 18px; border-radius: 18px; background: rgba(15,15,18,.66); }
-  #hearts { font-size: 18px; letter-spacing: 2px; min-width: 86px; }
+  .pill.big { font-size: 22px; padding: 6px 18px; border-radius: 18px; background: rgba(15,15,18,.62); }
+  #hearts { font-size: 17px; letter-spacing: 1px; min-width: 86px; }
   #hearts .off { opacity: .25; filter: grayscale(1); }
   #pauseBtn { pointer-events: auto; width: 42px; height: 42px; padding: 0; justify-content: center; }
   #pauseBtn i { width: 4px; height: 15px; border-radius: 2px; background: #FAFAFA; margin: 0 2px; display: inline-block; }
-  #chips { position: absolute; left: 12px; right: 12px; top: calc(var(--top) + 100px); display: flex; gap: 8px; flex-wrap: wrap; }
+  #lvPill { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 12px 7px; min-width: 96px; }
+  #lvPill .lt { font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+  #lvPill .lb { height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
+  #lvFill { display: block; height: 100%; width: 0; background: var(--brand); border-radius: 3px; transition: width .4s ease; }
+  #lvPill.up { border-color: #22D3EE; box-shadow: 0 0 18px rgba(34,211,238,.45); }
+  #season { font-size: 13px; padding: 6px 10px; }
+  #chips { position: absolute; left: 12px; right: 12px; top: calc(var(--top) + 104px); display: flex; gap: 8px; flex-wrap: wrap; }
   .chip { position: relative; overflow: hidden; padding: 6px 10px; border-radius: 14px; font-size: 13px; font-weight: 700;
-    background: rgba(15,15,18,.62); border: 1px solid rgba(255,255,255,.18); display: inline-flex; gap: 6px; align-items: center; }
+    background: rgba(15,15,18,.6); border: 1px solid rgba(255,255,255,.18); display: inline-flex; gap: 6px; align-items: center; }
   .chip .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--brand); width: 100%; }
-  #toast { position: absolute; left: 0; right: 0; top: 36%; text-align: center; font-size: 26px; font-weight: 700;
+  #combo { position: absolute; left: 0; right: 0; top: calc(var(--top) + 146px); text-align: center; font-size: 20px; font-weight: 700;
+    letter-spacing: -.3px; opacity: 0; transform: scale(.9); transition: opacity .2s, transform .2s;
+    background: linear-gradient(135deg,#FDE68A,#F59E0B); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #combo.on { opacity: 1; transform: none; }
+  #toast { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 26px; font-weight: 700;
     letter-spacing: -.4px; text-shadow: 0 4px 24px rgba(124,58,237,.9); opacity: 0; transition: opacity .25s ease, transform .25s ease;
     transform: translateY(10px) scale(.96); padding: 0 20px; }
   #toast.show { opacity: 1; transform: none; }
-  #hint { position: absolute; left: 0; right: 0; bottom: calc(var(--bottom) + 40px); text-align: center; font-size: 15px; opacity: 0;
-    transition: opacity .4s; color: #E4E4E7; text-shadow: 0 2px 10px rgba(0,0,0,.6); }
+  .float { position: absolute; top: 44%; font-size: 20px; font-weight: 700; text-shadow: 0 2px 10px rgba(0,0,0,.55);
+    animation: up .9s ease-out forwards; }
+  @keyframes up { from { opacity: 1; transform: translateY(0) scale(1.1); } to { opacity: 0; transform: translateY(-60px) scale(.9); } }
+  #hint { position: absolute; left: 0; right: 0; bottom: calc(var(--bottom) + 120px); text-align: center; font-size: 15px; opacity: 0;
+    transition: opacity .4s; color: #E4E4E7; text-shadow: 0 2px 10px rgba(0,0,0,.6); line-height: 1.5; }
   #hint.show { opacity: .95; }
+  #fireBtn { pointer-events: auto; position: absolute; right: 18px; bottom: calc(var(--bottom) + 26px); width: 78px; height: 78px;
+    border-radius: 50%; border: 0; padding: 4px; background: transparent; touch-action: none; }
+  #fireRing { position: absolute; inset: 0; border-radius: 50%; }
+  #fireBtn .core { position: absolute; inset: 5px; border-radius: 50%; background: linear-gradient(135deg,#F97316,#EF4444 55%,#7C3AED);
+    box-shadow: 0 8px 22px rgba(239,68,68,.45); display: flex; align-items: center; justify-content: center; font-size: 32px; }
+  #fireBtn.off .core { filter: grayscale(.85) brightness(.7); box-shadow: none; }
+  #fireBtn.pop .core { animation: pop .22s ease-out; }
+  @keyframes pop { 50% { transform: scale(.86); } }
+  #firePips { position: absolute; left: 0; right: 0; bottom: -14px; display: flex; justify-content: center; gap: 4px; }
+  #firePips i { width: 9px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); }
+  #firePips i.on { background: #FACC15; }
+  #warn { position: absolute; left: 50%; top: calc(var(--top) + 104px); transform: translateX(-50%); padding: 5px 12px; border-radius: 12px;
+    background: rgba(244,63,94,.85); font-weight: 700; font-size: 13px; opacity: 0; transition: opacity .15s; }
+  #warn.on { opacity: 1; animation: blink .5s infinite alternate; }
+  @keyframes blink { to { opacity: .55; } }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(244,63,94,0) 40%, rgba(244,63,94,.65)); transition: opacity .35s ease; }
   #flash.on { opacity: 1; transition: none; }
 </style>
@@ -51,11 +79,15 @@
   <div class="row sub">
     <div class="pill"><span>🪙</span><span id="coins">0</span></div>
     <div class="pill"><span id="dist">0</span><span>m</span></div>
-    <div class="pill" id="lvl"></div>
+    <div class="pill" id="lvPill"><div class="lt"><span>🐉</span><span id="lvl">Nv. 1</span></div><div class="lb"><i id="lvFill"></i></div></div>
+    <div class="pill" id="season"></div>
   </div>
   <div id="chips"></div>
+  <div id="warn">⚠️ ¡Ataque entrante!</div>
+  <div id="combo"></div>
   <div id="toast"></div>
-  <div id="hint">Desliza para volar</div>
+  <div id="hint">Desliza para volar<br>Toca 🔥 para lanzar fuego</div>
+  <button id="fireBtn" aria-label="Fuego"><div id="fireRing"></div><div class="core">🔥</div><div id="firePips"></div></button>
 </div>
 <script src="three.min.js"></script>
 <script src="GLTFLoader.js"></script>

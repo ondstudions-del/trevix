@@ -169,6 +169,8 @@ class PetGameStore {
   PetGameStore._();
 
   static const _bundleFiles = ['index.html', 'game.js', 'three.min.js', 'GLTFLoader.js', 'SkeletonUtils.js'];
+  /// Versión mínima de los modelos que necesita este `game.js` (PetGameService::ASSET_VERSION).
+  static const _assetVersion = 2;
   static const _prefsProfile = 'pet_game_profile';
   static const _prefsPending = 'pet_game_pending_runs';
 
@@ -203,7 +205,7 @@ class PetGameStore {
       final f = File('${(await dir()).path}/manifest.json');
       if (!f.existsSync()) return [];
       final j = jsonDecode(await f.readAsString());
-      if (j is! Map || j['assets'] is! List) return [];
+      if (j is! Map || j['assets'] is! List || asInt(j['version']) < _assetVersion) return [];
       return (j['assets'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
     } catch (_) {
       return [];
@@ -252,7 +254,19 @@ class PetGameStore {
       done += bytes;
       onProgress?.call((done / total).clamp(0.0, 1.0));
     }
+    _prune(assets, d);
     onProgress?.call(1);
+  }
+
+  /// Borra modelos de versiones anteriores que ya no están en el manifiesto.
+  static void _prune(List<Map<String, dynamic>> assets, Directory d) {
+    final keep = assets.map((a) => asStr(a['file'])).toSet();
+    try {
+      for (final f in Directory('${d.path}/models').listSync().whereType<File>()) {
+        final name = f.uri.pathSegments.last;
+        if (!keep.contains(name)) f.deleteSync();
+      }
+    } catch (_) {}
   }
 
   static Future<List<Map<String, dynamic>>> _fetchManifest() async {
@@ -397,6 +411,8 @@ class PetGameStore {
     final p = await SharedPreferences.getInstance();
     await p.setString(_prefsPending, jsonEncode(runs.map((r) => r.toJson()).toList()));
   }
+
+  static Future<bool> hasPending() async => (await _pending()).isNotEmpty;
 
   /// Envía las partidas jugadas sin conexión.
   static Future<void> flushPending() async {

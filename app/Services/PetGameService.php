@@ -12,7 +12,7 @@ use Trevix\Models\PetGame;
 final class PetGameService
 {
     /** Subir al cambiar modelos: la app vuelve a descargar lo modificado. */
-    public const ASSET_VERSION = 1;
+    public const ASSET_VERSION = 2;
 
     /** Puntos acumulados necesarios para cada nivel del dragón. */
     private const LEVELS = [
@@ -25,7 +25,12 @@ final class PetGameService
     ];
 
     private const FILES = [
-        'dragon.glb', 'Pterodactylus.glb', 'Oviraptor.glb', 'Plesiosaurus.glb', 'Carnotaurus.glb', 'Trex.glb', 'Spinosaurus.glb',
+        'dragon_fly.glb', 'wyvern_fly.glb', 'eagle.glb', 'bat.glb', 'bee.glb', 'dragonfly.glb', 'gem.glb', 'gem_ruby.glb', 'chest.glb',
+        'pu_magnet.glb', 'pu_shield.glb', 'pu_boost.glb', 'pu_mult.glb', 'pu_energy.glb',
+        'tree_spring.glb', 'tree_summer.glb', 'tree_autumn.glb', 'tree_winter.glb', 'fir_snow.glb', 'pine_tall.glb', 'pine_wide.glb',
+        'oak.glb', 'birch.glb', 'boulder.glb', 'snowman.glb', 'pumpkin.glb', 'tulips.glb',
+        'balloon_red.glb', 'balloon_blue.glb', 'balloon_sun.glb', 'balloon_basket.glb',
+        'Pterodactylus.glb', 'Oviraptor.glb', 'Plesiosaurus.glb', 'Carnotaurus.glb', 'Trex.glb', 'Spinosaurus.glb',
         'GolofaBeetle.glb', 'AtlasBeetle.glb', 'RainbowScarab.glb', 'TitanBeetle.glb', 'HarlequinBeetle.glb',
         'Manticora.glb', 'Asianladybeetle.glb', 'RoseChafer.glb',
     ];
@@ -70,7 +75,7 @@ final class PetGameService
             throw ActionError::field('run_id', 'Partida no válida.');
         }
         $duration = max(1, min(3600, $duration));
-        $score = max(0, min($score, $duration * 450 + 600));
+        $score = max(0, min($score, $duration * 700 + 1000));
         $coins = max(0, min($coins, $duration * 5 + 10));
         $distance = max(0, min($distance, $duration * 80 + 120));
         $enemies = max(0, min($enemies, $duration * 2 + 5));

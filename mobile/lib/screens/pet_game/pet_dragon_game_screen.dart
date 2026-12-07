@@ -39,9 +39,13 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   PetGameProfile? _before;
   PetGameProfile? _after;
   PetGameRun? _lastRun;
+  int _lastKills = 0;
   bool _newRecord = false;
   bool _saving = false;
+  bool _savedOffline = false;
   bool _insetsSent = false;
+  bool _exitAfterSave = false;
+  Timer? _exitFallback;
 
   @override
   void initState() {
@@ -53,6 +57,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
 
   @override
   void dispose() {
+    _exitFallback?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
@@ -155,8 +160,21 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
   }
 
   void _play() {
-    _js('TG.start({level:${_profile.level}, best:${_profile.bestScore}})');
+    final p = _profile;
+    _js('TG.start({level:${p.level}, best:${p.bestScore}, points:${p.totalPoints}, levelMin:${p.current.min}, levelNext:${p.next?.min ?? 0}})');
     setState(() => _phase = _Phase.playing);
+  }
+
+  /// Termina la partida en curso; se guarda igual que al perder.
+  void _endRun({required bool exit}) {
+    _exitAfterSave = exit;
+    _js('TG.quit()');
+    _exitFallback?.cancel();
+    if (exit) {
+      _exitFallback = Timer(const Duration(milliseconds: 900), () {
+        if (mounted) Navigator.of(context).pop();
+      });
+    }
   }
 
   void _pause() {
@@ -180,21 +198,34 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       enemies: n('enemies'),
       duration: n('duration'),
     );
+    final quit = j['quit'] == true;
+    final worthSaving = run.score > 0 || run.duration >= 3;
+    if (quit && _exitAfterSave) {
+      _exitFallback?.cancel();
+      if (worthSaving) unawaited(PetGameStore.submitRun(run));
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     final before = _profile;
     setState(() {
       _lastRun = run;
+      _lastKills = n('kills');
       _before = before;
       _after = null;
       _newRecord = run.score > before.bestScore && run.score > 0;
-      _saving = true;
+      _saving = worthSaving;
+      _savedOffline = false;
       _phase = _Phase.results;
     });
+    if (!worthSaving) return;
     final after = await PetGameStore.submitRun(run);
+    final pending = await PetGameStore.hasPending();
     if (!mounted) return;
     setState(() {
       _after = after;
       _profile = after;
       _saving = false;
+      _savedOffline = pending;
     });
   }
 
@@ -387,7 +418,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
               ]),
               const SizedBox(height: 14),
               Text(
-                tr('Desliza para volar en cualquier dirección. Recoge monedas y poderes (🧲 Imán, 🛡️ Escudo, ⚡ Impulso, ×2 Multiplicador, 💚 Energía) y esquiva nubes, islas, tormentas y criaturas.'),
+                tr('Desliza para volar y toca 🔥 para lanzar fuego. Recoge monedas, gemas, cofres y poderes (🧲 Imán, 🛡️ Escudo, ⚡ Impulso, ×2 Multiplicador, 💚 Energía). Esquiva rayos, rocas y criaturas que atacan mientras el mundo pasa del día a la noche y por las cuatro estaciones.'),
                 style: TxDark.body(12.5, color: TxDark.muted, height: 1.4),
               ),
               const SizedBox(height: 14),
@@ -411,12 +442,11 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
             const SizedBox(height: 16),
             GradientButton(label: tr('Continuar'), icon: CupertinoIcons.play_fill, onPressed: _resume),
             const SizedBox(height: 10),
-            SoftButton(
-              label: tr('Salir a TREVIX'),
-              expand: true,
-              height: 48,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
+            SoftButton(label: tr('Terminar y ver resultados'), expand: true, height: 48, onPressed: () => _endRun(exit: false)),
+            const SizedBox(height: 10),
+            SoftButton(label: tr('Salir a TREVIX'), expand: true, height: 48, onPressed: () => _endRun(exit: true)),
+            const SizedBox(height: 10),
+            Text(tr('Tus puntos de esta partida se guardan al salir.'), textAlign: TextAlign.center, style: TxDark.body(12, color: TxDark.subtle)),
           ]),
         ),
       ),
@@ -461,7 +491,21 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
                 _stat(tr('Enemigos'), '${run.enemies}'),
               ]),
               const SizedBox(height: 8),
+              Row(children: [
+                _stat(tr('Derribados'), '$_lastKills'),
+                const SizedBox(width: 8),
+                _stat(tr('Tiempo'), '${run.duration ~/ 60}:${(run.duration % 60).toString().padLeft(2, '0')}'),
+              ]),
+              const SizedBox(height: 8),
               Text('${tr('Récord personal')}: ${shown.bestScore}', textAlign: TextAlign.center, style: TxDark.body(12.5, color: TxDark.muted)),
+              if (_saving || _savedOffline) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _saving ? tr('Guardando tus puntos…') : tr('Sin conexión: tus puntos se sincronizarán al volver a conectarte.'),
+                  textAlign: TextAlign.center,
+                  style: TxDark.body(11.5, color: TxDark.subtle),
+                ),
+              ],
               const SizedBox(height: 16),
               TweenAnimationBuilder<double>(
                 key: ValueKey(after == null ? 'a' : 'b'),

@@ -9,6 +9,15 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.23 (compilación de Android 173)
+- TREVIX DRAGON renovado: nuevo dragón de juego (dragón occidental) que bate las alas sin deformarse, centrado y mirando al frente; la mascota no cambia.
+- Mundo nuevo: valle con río y montañas boscosas, sol, ciclo día → atardecer → noche con luna, estrellas y estrellas fugaces, nubes tipo cúmulo en capas y cuatro estaciones (primavera, verano, otoño, invierno) con árboles, pétalos, hojas y nieve.
+- Más objetos (3dassets.dev, CC0): globos aerostáticos, islas flotantes con árboles y decoración de temporada, picos boscosos, gemas, cofres del tesoro y poderes con modelo 3D.
+- Enemigos que atacan: águilas y pterodáctilos en picada, abejas que lanzan aguijones, guivernos que escupen fuego, escarabajos que embisten, murciélagos de noche y dinosaurios titanes que lanzan rocas desde islas; tormentas con rayos con aviso previo.
+- Botón 🔥 para lanzar fuego (derriba enemigos y proyectiles), combos de monedas, cadenas de aros perfectas.
+- Barra de nivel en vivo durante la partida; al salir o terminar desde la pausa los puntos se guardan; resultados con derribados y tiempo.
+- Servidor: lista de modelos del juego v2 (PetGameService).
+
 ## Alpha 4.3.22 (compilación de Android 172)
 - Nuevo minijuego oficial **TREVIX DRAGON**: vuelo 3D infinito con el dragón bebé (esquiva nubes, islas, montañas, arcos, aros, tormentas; recoge monedas y poderes Imán/Escudo/Impulso/Multiplicador/Energía; criaturas voladoras e insectos gigantes con dificultad progresiva).
 - Niveles del dragón (principiante a legendario) según puntos acumulados, récord personal y pantalla de resultados. Acceso desde la ficha de la mascota.

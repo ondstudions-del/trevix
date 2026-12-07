@@ -1,0 +1,422 @@
+{
+ "_dragon_spread": {
+  "slug": "dragons-and-wyverns-western-dragon-wings-spread-8d633362",
+  "title": "Western Dragon With Wings Spread (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   13.326,
+   4.464,
+   6.609
+  ],
+  "anims": []
+ },
+ "_dragon_up": {
+  "slug": "dragons-and-wyverns-western-dragon-flying-wings-up-58ba034c",
+  "title": "Western Dragon Flying, Wings Up (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   9.394,
+   6.311,
+   6.578
+  ],
+  "anims": []
+ },
+ "_dragon_down": {
+  "slug": "dragons-and-wyverns-western-dragon-flying-wings-down-c07c1bc1",
+  "title": "Western Dragon Flying, Wings Down (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   12.77,
+   4.908,
+   6.37
+  ],
+  "anims": []
+ },
+ "_wyvern_spread": {
+  "slug": "dragons-and-wyverns-wyvern-wings-spread-a6d1b274",
+  "title": "Wyvern With Wings Spread (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   12.87,
+   4.799,
+   6.405
+  ],
+  "anims": []
+ },
+ "_wyvern_up": {
+  "slug": "dragons-and-wyverns-wyvern-flying-wings-up-56c1b6fc",
+  "title": "Wyvern Flying, Wings Up (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   9.033,
+   6.107,
+   6.453
+  ],
+  "anims": []
+ },
+ "_wyvern_down": {
+  "slug": "dragons-and-wyverns-wyvern-flying-wings-down-1fe20ea3",
+  "title": "Wyvern Flying, Wings Down (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   12.328,
+   4.618,
+   6.253
+  ],
+  "anims": []
+ },
+ "eastern_dragon": {
+  "slug": "dragons-and-wyverns-eastern-dragon-flying-bc200fcb",
+  "title": "Eastern Dragon Flying (Dragons and Wyverns)",
+  "license": "cc0-1.0",
+  "size": [
+   4.96,
+   3.116,
+   6.628
+  ],
+  "anims": []
+ },
+ "eagle": {
+  "slug": "birds-and-flying-creatures-bald-eagle-wings-spread-5055cc5f",
+  "title": "bald eagle wings spread (Birds and Flying Creatures)",
+  "license": "cc0-1.0",
+  "size": [
+   1.791,
+   0.868,
+   0.792
+  ],
+  "anims": []
+ },
+ "bat": {
+  "slug": "birds-and-flying-creatures-pipistrelle-flying-6c30ea1f",
+  "title": "pipistrelle flying (Birds and Flying Creatures)",
+  "license": "cc0-1.0",
+  "size": [
+   0.379,
+   0.149,
+   0.125
+  ],
+  "anims": []
+ },
+ "bee": {
+  "slug": "birds-and-flying-creatures-bumblebee-002bfbf1",
+  "title": "bumblebee (Birds and Flying Creatures)",
+  "license": "cc0-1.0",
+  "size": [
+   0.071,
+   0.027,
+   0.06
+  ],
+  "anims": []
+ },
+ "dragonfly": {
+  "slug": "birds-and-flying-creatures-emperor-dragonfly-d777b7b5",
+  "title": "emperor dragonfly (Birds and Flying Creatures)",
+  "license": "cc0-1.0",
+  "size": [
+   0.182,
+   0.027,
+   0.102
+  ],
+  "anims": []
+ },
+ "gem": {
+  "slug": "pickups-and-collectibles-gem-spinning-709da790",
+  "title": "Spinning gem, blue (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.31,
+   0.258,
+   0.31
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "gem_ruby": {
+  "slug": "pickups-and-collectibles-gem-spinning-ruby-2a3877d0",
+  "title": "Spinning gem, red (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.31,
+   0.258,
+   0.31
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "chest": {
+  "slug": "pickups-and-collectibles-treasure-chest-4d0f6bc2",
+  "title": "Treasure chest (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.88,
+   0.692,
+   0.581
+  ],
+  "anims": [
+   "open",
+   "close"
+  ]
+ },
+ "pu_magnet": {
+  "slug": "pickups-and-collectibles-magnet-orb-111c9c34",
+  "title": "Magnet orb (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.379,
+   0.491,
+   0.124
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "pu_shield": {
+  "slug": "pickups-and-collectibles-shield-bubble-2b8cd684",
+  "title": "Shield bubble pickup (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.541,
+   0.497,
+   0.311
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "pu_boost": {
+  "slug": "pickups-and-collectibles-invincibility-star-485cc6af",
+  "title": "Invincibility star (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.432,
+   0.415,
+   0.115
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "pu_mult": {
+  "slug": "pickups-and-collectibles-quest-token-arcane-fa0ddbf8",
+  "title": "Arcane quest token (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.322,
+   0.295,
+   0.087
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "pu_energy": {
+  "slug": "pickups-and-collectibles-heart-pickup-eb879634",
+  "title": "Heart pickup (Pickups and Collectibles)",
+  "license": "cc0-1.0",
+  "size": [
+   0.377,
+   0.359,
+   0.17
+  ],
+  "anims": [
+   "bob",
+   "spin"
+  ]
+ },
+ "tree_spring": {
+  "slug": "turning-seasons-spring-orchard-tree-4f507ab0",
+  "title": "Spring orchard tree (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   2.828,
+   3.305,
+   1.912
+  ],
+  "anims": []
+ },
+ "tree_summer": {
+  "slug": "turning-seasons-summer-orchard-tree-bb06a0f0",
+  "title": "Summer orchard tree (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   2.828,
+   3.305,
+   1.912
+  ],
+  "anims": []
+ },
+ "tree_autumn": {
+  "slug": "turning-seasons-autumn-orchard-tree-d7adbbe2",
+  "title": "Autumn orchard tree (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   2.828,
+   3.305,
+   2.015
+  ],
+  "anims": []
+ },
+ "tree_winter": {
+  "slug": "turning-seasons-winter-orchard-tree-3910bc71",
+  "title": "Winter orchard tree (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   1.9,
+   2.755,
+   1.171
+  ],
+  "anims": []
+ },
+ "fir_snow": {
+  "slug": "turning-seasons-snowy-fir-d1545982",
+  "title": "Snow-laden fir (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   1.44,
+   2.44,
+   1.44
+  ],
+  "anims": []
+ },
+ "pine_tall": {
+  "slug": "stylized-trees-and-rocks-kit-pine-columnar-55ce0610",
+  "title": "Stylized Pine Tree Tall (Stylized Trees and Rocks Kit)",
+  "license": "cc0-1.0",
+  "size": [
+   2.3,
+   4.454,
+   2.187
+  ],
+  "anims": []
+ },
+ "pine_wide": {
+  "slug": "stylized-trees-and-rocks-kit-pine-spreading-2b39aa69",
+  "title": "Stylized Pine Tree Wide (Stylized Trees and Rocks Kit)",
+  "license": "cc0-1.0",
+  "size": [
+   3.4,
+   3.77,
+   3.234
+  ],
+  "anims": []
+ },
+ "oak": {
+  "slug": "stylized-trees-and-rocks-kit-oak-mature-658d06b2",
+  "title": "Stylized Oak Tree Mature (Stylized Trees and Rocks Kit)",
+  "license": "cc0-1.0",
+  "size": [
+   4.451,
+   5.076,
+   3.426
+  ],
+  "anims": []
+ },
+ "birch": {
+  "slug": "stylized-trees-and-rocks-kit-birch-mature-7f9524d1",
+  "title": "Stylized Birch Tree Mature (Stylized Trees and Rocks Kit)",
+  "license": "cc0-1.0",
+  "size": [
+   3.72,
+   6.765,
+   3.679
+  ],
+  "anims": []
+ },
+ "boulder": {
+  "slug": "stylized-trees-and-rocks-kit-boulder-large-a97dd24d",
+  "title": "Stylized Boulder Large (Stylized Trees and Rocks Kit)",
+  "license": "cc0-1.0",
+  "size": [
+   2.356,
+   1.753,
+   1.784
+  ],
+  "anims": []
+ },
+ "snowman": {
+  "slug": "turning-seasons-snowman-ed66bce3",
+  "title": "Scarfed snowman (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   1.382,
+   1.54,
+   0.844
+  ],
+  "anims": []
+ },
+ "pumpkin": {
+  "slug": "turning-seasons-pumpkin-f49cf0ec",
+  "title": "Ribbed harvest pumpkin (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   0.514,
+   0.547,
+   0.522
+  ],
+  "anims": []
+ },
+ "tulips": {
+  "slug": "turning-seasons-tulip-clump-e6a56b00",
+  "title": "Tulip clump (Turning Seasons: Four Season Garden)",
+  "license": "cc0-1.0",
+  "size": [
+   0.575,
+   0.71,
+   0.177
+  ],
+  "anims": []
+ },
+ "balloon_red": {
+  "slug": "hot-air-balloon-festival-balloon-envelope-inflated-5e8c3c4d",
+  "title": "Hot Air Balloon Envelope, Inflated (Hot Air Balloon Festival)",
+  "license": "cc0-1.0",
+  "size": [
+   17.213,
+   21.24,
+   17.213
+  ],
+  "anims": []
+ },
+ "balloon_blue": {
+  "slug": "hot-air-balloon-festival-balloon-envelope-inflated-blu-ee8115fe",
+  "title": "Hot Air Balloon Envelope, Inflated, Blue Livery (Hot Air Balloon Festival)",
+  "license": "cc0-1.0",
+  "size": [
+   17.213,
+   21.24,
+   17.213
+  ],
+  "anims": []
+ },
+ "balloon_sun": {
+  "slug": "hot-air-balloon-festival-balloon-envelope-inflated-sun-017faee0",
+  "title": "Hot Air Balloon Envelope, Inflated, Sunrise Livery (Hot Air Balloon Festival)",
+  "license": "cc0-1.0",
+  "size": [
+   17.213,
+   21.24,
+   17.213
+  ],
+  "anims": []
+ },
+ "balloon_basket": {
+  "slug": "hot-air-balloon-festival-balloon-basket-two-person-69246438",
+  "title": "Wicker Balloon Basket, Two Person (Hot Air Balloon Festival)",
+  "license": "cc0-1.0",
+  "size": [
+   1.156,
+   0.85,
+   1.14
+  ],
+  "anims": []
+ }
+}
