@@ -32,6 +32,7 @@ import '../../widgets/media.dart';
 import '../../widgets/mention_field.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/song_chip.dart';
+import '../../widgets/styled_body_controller.dart';
 import '../../widgets/story_layers.dart' show filtered;
 import '../music/music_picker.dart';
 import '../playlists/playlist_screens.dart';
@@ -94,7 +95,7 @@ class ComposerScreen extends StatefulWidget {
 }
 
 class _ComposerScreenState extends State<ComposerScreen> {
-  late final TextEditingController _body = TextEditingController(text: widget.edit?.body ?? '');
+  late final StyledBodyController _body = StyledBodyController(markdown: widget.edit?.body ?? '');
   late String _format = widget.edit?.format ?? widget.format;
   late String _visibility = widget.edit?.visibility ?? 'public';
   late Community? _community = widget.community;
@@ -203,7 +204,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     } else if ((widget.sharedImages.isNotEmpty || widget.sharedText != null) && !_editing && !_sharing) {
       _format = 'post';
       _images.addAll(widget.sharedImages.take(_maxFiles).map(XFile.new));
-      if (widget.sharedText != null) _body.text = widget.sharedText!;
+      if (widget.sharedText != null) _body.loadMarkdown(widget.sharedText!);
     } else if (widget.startWithEvent && !_editing && !_sharing) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _editEvent();
@@ -243,7 +244,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   void _restore(Draft d) {
     final data = d.data;
     _format = asStr(data['format'], 'post');
-    _body.text = asStr(data['body']);
+    _body.loadMarkdown(asStr(data['body']));
     _visibility = asStr(data['visibility'], 'public');
     _background = asStrOrNull(data['background']);
     _lifeEvent = asStrOrNull(data['life_event']);
@@ -284,7 +285,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
         userId: me.user.id,
         data: {
           'format': _format,
-          'body': _body.text,
+          'body': _body.toMarkdown(),
           'visibility': _visibility,
           if (_background != null) 'background': _background,
           if (_lifeEvent != null) 'life_event': _lifeEvent,
@@ -693,7 +694,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    final body = _salesCommunity ? _salesBodyText() : _body.text.trim();
+    final body = _salesCommunity ? _salesBodyText() : _body.toMarkdown().trim();
     final song = _song;
     if (_salesCommunity) {
       if (_images.isEmpty) {
@@ -906,7 +907,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     final userId = context.read<AppState>().me?.user.id;
     final draftData = <String, dynamic>{
       'format': _format,
-      'body': _body.text,
+      'body': _body.toMarkdown(),
       'visibility': _visibility,
       if (_background != null) 'background': _background,
       if (_lifeEvent != null) 'life_event': _lifeEvent,

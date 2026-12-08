@@ -28,7 +28,7 @@ class PetGameLevel {
   ];
 }
 
-/// Perfil de TREVIX DRAGON: puntos acumulados, nivel y récords.
+/// Perfil de THE BATTLE DRAGONS: puntos acumulados, nivel y récords.
 class PetGameProfile {
   const PetGameProfile({
     this.totalPoints = 0,
@@ -162,7 +162,7 @@ class PetGameOfflineException implements Exception {
   String toString() => 'Conéctate a internet una vez para descargar los recursos del juego.';
 }
 
-/// Recursos de TREVIX DRAGON en una carpeta del teléfono (`Documents/pet_game`):
+/// Recursos de THE BATTLE DRAGONS en una carpeta del teléfono (`Documents/pet_game`):
 /// código del juego y librerías (vienen con la app) + modelos 3D (se descargan una vez).
 /// Después se juega sin conexión; el servidor local solo sirve esa carpeta a la WebView.
 class PetGameStore {

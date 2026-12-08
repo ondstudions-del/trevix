@@ -15,7 +15,7 @@ import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import 'pet_game_ui.dart';
 
-/// Abre TREVIX DRAGON (minijuego oficial) a pantalla completa.
+/// Abre THE BATTLE DRAGONS (minijuego oficial) a pantalla completa.
 Future<void> openPetDragonGame(BuildContext context) {
   return Navigator.of(context, rootNavigator: true).push(
     CupertinoPageRoute<void>(fullscreenDialog: true, builder: (_) => const PetDragonGameScreen()),
@@ -82,7 +82,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
       _phase = _Phase.loading;
       _progress = 0;
       _error = null;
-      _status = tr('Preparando TREVIX DRAGON…');
+      _status = tr('Preparando THE BATTLE DRAGONS…');
     });
     try {
       await PetGameStore.installBundle();

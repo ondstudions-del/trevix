@@ -7,7 +7,10 @@ import '../../core/pet_game.dart';
 import '../../core/theme.dart';
 import '../../widgets/logo.dart';
 
-/// Panel oscuro con borde de marca: base de los menús de TREVIX DRAGON.
+/// Nombre visible del minijuego.
+const kBattleDragonsName = 'THE BATTLE DRAGONS';
+
+/// Panel oscuro con borde de marca: base de los menús de THE BATTLE DRAGONS.
 class GamePanel extends StatelessWidget {
   const GamePanel({super.key, required this.child, this.padding = const EdgeInsets.all(16)});
 
@@ -33,34 +36,67 @@ class GamePanel extends StatelessWidget {
   }
 }
 
-/// Logotipo del juego: letras de marca con contorno oscuro para leerse sobre el cielo.
+/// Logotipo del juego: emblema + tipografía de batalla con degradado de marca.
 class GameTitle extends StatelessWidget {
-  const GameTitle({super.key, this.size = 34});
+  const GameTitle({super.key, this.size = 34, this.showMark = true});
 
   final double size;
+  final bool showMark;
 
   @override
   Widget build(BuildContext context) {
-    final style = TxDark.display(size, weight: FontWeight.w800, height: 1);
+    final line = size * .72;
+    final style = TxDark.display(line, weight: FontWeight.w800, height: .95).copyWith(letterSpacing: size * .02);
+    Widget word(String text) => Stack(alignment: Alignment.center, children: [
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: style.copyWith(
+              foreground: Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = line * .14
+                ..strokeJoin = StrokeJoin.round
+                ..color = const Color(0xE009090B),
+              shadows: [
+                Shadow(color: Tx.alpha(Tx.purple, .55), blurRadius: 20),
+                Shadow(color: Tx.alpha(const Color(0xFFF97316), .25), blurRadius: 28, offset: const Offset(0, 4)),
+              ],
+            ),
+          ),
+          GradientText(text, style: style, align: TextAlign.center),
+        ]);
     return Column(mainAxisSize: MainAxisSize.min, children: [
-      Stack(alignment: Alignment.center, children: [
-        Text(
-          'TREVIX DRAGON',
-          style: style.copyWith(
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = size * .16
-              ..strokeJoin = StrokeJoin.round
-              ..color = const Color(0xCC09090B),
-            shadows: [Shadow(color: Tx.alpha(Tx.purple, .6), blurRadius: 18)],
+      if (showMark) ...[
+        Container(
+          width: size * 1.55,
+          height: size * 1.55,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: Tx.brand,
+            boxShadow: [
+              BoxShadow(color: Tx.alpha(Tx.purple, .55), blurRadius: 22, offset: const Offset(0, 8)),
+              BoxShadow(color: Tx.alpha(const Color(0xFFF97316), .28), blurRadius: 18, offset: const Offset(0, 2)),
+            ],
+            border: Border.all(color: Colors.white.withOpacity(.22), width: 1.5),
+          ),
+          padding: EdgeInsets.all(size * .12),
+          child: ClipOval(
+            child: Image.asset('assets/pet_game/battle_dragons_mark.jpg', fit: BoxFit.cover),
           ),
         ),
-        GradientText('TREVIX DRAGON', style: style),
-      ]),
-      const SizedBox(height: 8),
+        SizedBox(height: size * .28),
+      ],
+      word('THE BATTLE'),
+      SizedBox(height: size * .04),
+      word('DRAGONS'),
+      const SizedBox(height: 10),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(color: const Color(0x8C09090B), borderRadius: BorderRadius.circular(99), border: Border.all(color: TxDark.borderStrong)),
+        decoration: BoxDecoration(
+          color: const Color(0x8C09090B),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: TxDark.borderStrong),
+        ),
         child: Text(tr('Conecta. Vuela. Descubre.'), style: TxDark.body(12, weight: FontWeight.w600, color: Colors.white.withOpacity(.85))),
       ),
     ]);
@@ -518,7 +554,7 @@ class GameCopyright extends StatelessWidget {
   Widget build(BuildContext context) {
     final year = DateTime.now().year;
     return Text(
-      full ? '© $year OND-STUDIOS · ${tr('Todos los derechos reservados.')}' : '© $year OND-STUDIOS · TREVIX DRAGON',
+      full ? '© $year OND-STUDIOS · ${tr('Todos los derechos reservados.')}' : '© $year OND-STUDIOS · $kBattleDragonsName',
       textAlign: TextAlign.center,
       style: TxDark.body(10.5, weight: FontWeight.w600, color: Colors.white.withOpacity(.55)).copyWith(letterSpacing: .3),
     );

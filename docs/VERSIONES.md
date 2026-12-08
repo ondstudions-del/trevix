@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.27 (compilación de Android 177)
+- Publicaciones: negrita, cursiva y viñetas se ven al instante en el texto (sin asteriscos ni caja de vista previa).
+- El minijuego pasa a llamarse **THE BATTLE DRAGONS**, con emblema y tipografía nuevos.
+
 ## Alpha 4.3.26 (compilación de Android 176)
 - Publicaciones: negrita, cursiva y viñetas se aplican al tocar (con vista previa); al editar se pueden añadir y quitar fotos.
 - Antes de publicar un video, editor para recortar la duración (el usuario elige el tramo).

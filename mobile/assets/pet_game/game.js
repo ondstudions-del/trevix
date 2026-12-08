@@ -1,4 +1,4 @@
-/* TREVIX DRAGON — vuelo infinito 3D.
+/* THE BATTLE DRAGONS — vuelo infinito 3D.
  * Three.js r147 + modelos GLB descargados en el teléfono (carpeta local).
  * Flutter ⇄ JS: canal `TrevixGame` (JS→Flutter) y objeto global `TG` (Flutter→JS). */
 (function () {

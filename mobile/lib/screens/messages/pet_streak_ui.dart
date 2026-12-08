@@ -761,7 +761,7 @@ Future<void> openPetStreakSheet(
   );
 }
 
-/// Acceso a TREVIX DRAGON (minijuego oficial) desde la mascota.
+/// Acceso a THE BATTLE DRAGONS (minijuego oficial) desde la mascota.
 class _DragonGameCard extends StatelessWidget {
   const _DragonGameCard({required this.onPlay});
   final VoidCallback onPlay;
@@ -782,13 +782,14 @@ class _DragonGameCard extends StatelessWidget {
           Container(
             width: 52,
             height: 52,
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: Colors.white.withOpacity(.16),
               border: Border.all(color: Colors.white.withOpacity(.3)),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(.2), blurRadius: 8)],
             ),
-            child: const Text('🐉', style: TextStyle(fontSize: 28)),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset('assets/pet_game/battle_dragons_mark.jpg', fit: BoxFit.cover),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -796,7 +797,7 @@ class _DragonGameCard extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Text('TREVIX DRAGON', maxLines: 1, style: Tx.display(17, weight: FontWeight.w800, color: Colors.white)),
+                child: Text('THE BATTLE DRAGONS', maxLines: 1, style: Tx.display(15.5, weight: FontWeight.w800, color: Colors.white).copyWith(letterSpacing: .4)),
               ),
               const SizedBox(height: 2),
               Text(
