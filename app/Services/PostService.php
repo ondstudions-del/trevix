@@ -497,12 +497,18 @@ final class PostService
      *
      * @param array{id:int, start?:int}|null $song
      */
-    public static function update(array $post, string $body, string $visibility, ?array $song = null): bool
+    /**
+     * @param list<int> $removeMediaIds ids de post_media a quitar
+     * @param list<array> $addMedia resultado de MediaUpload::storeAll (solo imágenes)
+     */
+    public static function update(array $post, string $body, string $visibility, ?array $song = null, array $removeMediaIds = [], array $addMedia = []): bool
     {
         $body = Guard::cleanText($body);
         $visibility = $post['community'] !== null ? 'public' : $visibility;
         $maxBody = (int) Config::get('app.limits.post_body');
+        $maxFiles = (int) Config::get('app.uploads.max_files_per_post', 10);
         $current = $post['song'] ?? null;
+        $postId = (int) $post['id'];
 
         $songChanged = false;
         $newSong = null;
@@ -524,6 +530,35 @@ final class PostService
         }
         $hasSong = $songChanged ? $newSong !== null : $current !== null;
 
+        $removeMediaIds = array_values(array_unique(array_filter(array_map('intval', $removeMediaIds), static fn (int $id): bool => $id > 0)));
+        $hasVideo = Post::hasVideoMedia($postId);
+        if ($addMedia !== []) {
+            foreach ($addMedia as $m) {
+                if (($m['type'] ?? '') === 'video') {
+                    throw ActionError::field('media', 'Al editar solo puedes añadir fotos, no videos.');
+                }
+            }
+            if ($hasVideo) {
+                throw ActionError::field('media', 'Una publicación con video no admite fotos adicionales.');
+            }
+        }
+
+        $currentCount = Post::mediaCount($postId);
+        $removeCount = 0;
+        if ($removeMediaIds !== []) {
+            $owned = array_column($post['media'] ?? [], 'id');
+            foreach ($removeMediaIds as $id) {
+                if (!in_array($id, $owned, true)) {
+                    throw ActionError::field('remove_media_ids', 'Una de las fotos ya no está en la publicación.');
+                }
+            }
+            $removeCount = count($removeMediaIds);
+        }
+        $finalCount = $currentCount - $removeCount + count($addMedia);
+        if ($finalCount > $maxFiles) {
+            throw ActionError::field('media', t('Puedes adjuntar hasta {n} archivos.', ['n' => $maxFiles]));
+        }
+
         $errors = [];
         if (!isset(Post::VISIBILITIES[$visibility])) {
             $errors['visibility'] = 'Elige una visibilidad válida.';
@@ -538,22 +573,32 @@ final class PostService
             $errors['body'] = t('El texto no puede superar los {n} caracteres.', ['n' => $maxBody]);
         } elseif ($body === '' && $post['format'] === 'thread') {
             $errors['body'] = 'Un hilo necesita texto.';
-        } elseif ($body === '' && $post['media'] === [] && $post['shared'] === null && !$post['shared_missing'] && !$hasSong) {
+        } elseif ($body === '' && $finalCount === 0 && $post['shared'] === null && !$post['shared_missing'] && !$hasSong) {
             $errors['body'] = 'Escribe algo: la publicación no tiene archivos adjuntos ni música.';
         }
         if ($errors !== []) {
             throw ActionError::fields($errors);
         }
 
-        if ($body === $post['body'] && $visibility === $post['visibility'] && !$songChanged) {
+        $mediaChanged = $removeMediaIds !== [] || $addMedia !== [];
+        if ($body === $post['body'] && $visibility === $post['visibility'] && !$songChanged && !$mediaChanged) {
             return false;
         }
         $isNewUse = $newSong !== null && ($current === null || $newSong['id'] !== (int) $current['id']);
-        Post::update((int) $post['id'], $body !== '' ? $body : null, $visibility, $songChanged, $newSong, $isNewUse);
-        if ($body !== $post['body']) {
-            ContentAi::analyzeLater((int) $post['id'], true);
+        Post::update($postId, $body !== '' ? $body : null, $visibility, $songChanged, $newSong, $isNewUse);
+        if ($removeMediaIds !== []) {
+            foreach (Post::removeMedia($postId, $removeMediaIds) as $file) {
+                MediaUpload::delete($file['path'] ?? null);
+                MediaUpload::delete($file['poster'] ?? null);
+            }
         }
-        Notification::notifyMentions((int) $post['user']['id'], $body, (int) $post['id'], null, [], Mentions::extract($post['body']));
+        if ($addMedia !== []) {
+            Post::appendMedia($postId, $addMedia);
+        }
+        if ($body !== $post['body'] || $mediaChanged) {
+            ContentAi::analyzeLater($postId, true);
+        }
+        Notification::notifyMentions((int) $post['user']['id'], $body, $postId, null, [], Mentions::extract($post['body']));
         return true;
     }
 

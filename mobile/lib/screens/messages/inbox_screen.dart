@@ -255,7 +255,11 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     setState(() => _busy = true);
     try {
-      final res = await api.post('conversations/bulk', {'ids': chosen.map((c) => c.id).toList(), 'action': action});
+      final ids = chosen.map((c) => c.id).toList();
+      final res = await api.post('conversations/bulk', {'ids': ids, 'action': action});
+      if (action == 'clear' || action == 'delete') {
+        await ChatCache.invalidateMany(ids);
+      }
       if (!mounted) return;
       toast(
         context,

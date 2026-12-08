@@ -37,6 +37,7 @@ import '../music/music_picker.dart';
 import '../playlists/playlist_screens.dart';
 import '../reels/reel_draft.dart';
 import 'event_form_screen.dart';
+import 'video_trim_screen.dart';
 
 const _lifeEventsFallback = {
   'job': 'Nuevo trabajo',
@@ -98,6 +99,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
   late String _visibility = widget.edit?.visibility ?? 'public';
   late Community? _community = widget.community;
   final List<XFile> _images = [];
+  /// Medios ya publicados al editar (se pueden quitar; solo se permiten añadir fotos nuevas).
+  late final List<Media> _existingMedia = List<Media>.from(widget.edit?.media ?? const []);
+  final Set<int> _removedMediaIds = {};
   XFile? _video;
   /// Miniatura del video (primer segundo), generada en el teléfono y subida junto al video.
   String? _poster;
@@ -145,7 +149,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
   bool get _editing => widget.edit != null;
   bool get _sharing => widget.share != null;
   int get _maxFiles => context.read<AppState>().limit('max_files_per_post', 10);
-  bool get _hasFiles => _images.isNotEmpty || _video != null;
+  List<Media> get _keptMedia => _existingMedia.where((m) => m.id == null || !_removedMediaIds.contains(m.id)).toList();
+  bool get _hasExistingVideo => _keptMedia.any((m) => m.isVideo);
+  bool get _hasFiles => _images.isNotEmpty || _video != null || _keptMedia.isNotEmpty;
+  int get _mediaSlotsUsed => _keptMedia.length + _images.length + (_video != null ? 1 : 0);
 
   bool get _hasVisualMedia => _hasFiles || _gif != null;
 
@@ -482,7 +489,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   Future<void> _addImages() async {
     if (_blockFiles()) return;
-    final remaining = _maxFiles - _images.length;
+    if (_hasExistingVideo) {
+      toast(context, tr('Una publicación con video no admite más archivos.'), error: true);
+      return;
+    }
+    final remaining = _maxFiles - _mediaSlotsUsed;
     if (_video != null || remaining <= 0) {
       toast(context, _video != null ? tr('Una publicación con video no admite más archivos.') : tr('Puedes adjuntar hasta {max} archivos.', {'max': _maxFiles}), error: true);
       return;
@@ -498,7 +509,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   }
 
   Future<void> _addCamera() async {
-    if (_blockFiles() || _video != null || _images.length >= _maxFiles) return;
+    if (_blockFiles() || _video != null || _hasExistingVideo || _mediaSlotsUsed >= _maxFiles) return;
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 90, maxWidth: 2560);
       if (file != null) setState(() => _images.add(file));
@@ -557,15 +568,25 @@ class _ComposerScreenState extends State<ComposerScreen> {
         }
         return;
       }
-      final seconds = await _videoLength(file.path);
-      if (seconds != null && seconds > maxSeconds + 0.5) {
-        if (mounted) toast(context, tr('El video dura {length}. Los videos pueden durar como máximo {max} minutos.', {'length': clockText(seconds.round()), 'max': clockText(maxSeconds)}), error: true);
+      var seconds = await _videoLength(file.path);
+      var path = file.path;
+      if (seconds != null && seconds > 0.5 && mounted) {
+        setState(() => _preparingVideo = false);
+        final trimmed = await trimVideoForPublish(context, path, seconds: seconds, maxSeconds: maxSeconds);
+        if (trimmed == null || !mounted) return;
+        setState(() => _preparingVideo = true);
+        path = trimmed.path;
+        seconds = trimmed.seconds;
+      } else if (seconds != null && seconds > maxSeconds + 0.5) {
+        if (mounted) {
+          toast(context, tr('El video dura {length}. Los videos pueden durar como máximo {max} minutos.', {'length': clockText(seconds.round()), 'max': clockText(maxSeconds)}), error: true);
+        }
         return;
       }
-      final poster = await _makePoster(file.path, seconds);
+      final poster = await _makePoster(path, seconds);
       if (!mounted) return;
       setState(() {
-        _video = file;
+        _video = XFile(path);
         _poster = poster;
         _videoSeconds = seconds?.round();
       });
@@ -764,13 +785,32 @@ class _ComposerScreenState extends State<ComposerScreen> {
       final ApiResponse res;
       if (_editing) {
         final original = widget.edit!.song;
-        res = await api.patch('posts/${widget.edit!.id}', {
+        final removeIds = _removedMediaIds.toList();
+        final fields = <String, String>{
           'body': body,
           if (widget.edit!.community == null) 'visibility': _visibility,
-          if (_songRemoved) 'song_id': 0,
-          if (song != null && song.song.id != original?.id) 'song_id': song.song.id,
-          if (song != null) 'song_start': song.start,
-        });
+          if (_songRemoved) 'song_id': '0',
+          if (song != null && song.song.id != original?.id) 'song_id': '${song.song.id}',
+          if (song != null) 'song_start': '${song.start}',
+          if (removeIds.isNotEmpty) 'remove_media_ids': removeIds.join(','),
+        };
+        if (_images.isNotEmpty || removeIds.isNotEmpty) {
+          res = await api.upload(
+            'posts/${widget.edit!.id}/edit',
+            fields: fields,
+            files: [
+              for (var i = 0; i < _images.length; i++) Upload('media[$i]', _images[i].path, filename: _images[i].name),
+            ],
+          );
+        } else {
+          res = await api.patch('posts/${widget.edit!.id}', {
+            'body': body,
+            if (widget.edit!.community == null) 'visibility': _visibility,
+            if (_songRemoved) 'song_id': 0,
+            if (song != null && song.song.id != original?.id) 'song_id': song.song.id,
+            if (song != null) 'song_start': song.start,
+          });
+        }
       } else {
         final fields = _uploadFields(body: body, song: song, poll: poll);
         final files = _postFiles();
@@ -949,8 +989,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
             : _salesCommunity
                 ? tr('Publicar producto')
                 : (_format == 'thread' ? tr('Nuevo hilo') : tr('Nueva publicación'));
-    final canMedia = !_editing && !_sharing;
+    final canMedia = !_sharing && (!_editing || !_hasExistingVideo);
     final canSong = !_sharing;
+    final canAddPhotos = canMedia && _video == null && !_hasExistingVideo;
 
     return PopScope(
       canPop: _editing || _sharing || _busy || !_hasContent,
@@ -1036,7 +1077,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
             if (!_salesCommunity) ...[
               _bodyField(maxBody),
               MentionSuggestions(controller: _body),
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: FormatBar(controller: _body)),
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: FormatBar(controller: _body, focusNode: _focus)),
             ],
             if (_salesCommunity && (_place != null || _locating)) _placePreview(),
             if (_error != null)
@@ -1116,10 +1157,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
               const SizedBox(height: 12),
               _SharePreview(post: widget.share!),
             ],
-            if (_editing && widget.edit!.media.isNotEmpty)
+            if (_editing && _hasExistingVideo)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(tr('Las fotos y videos no se pueden cambiar al editar.'), style: Tx.body(12.5, color: Tx.subtle)),
+                child: Text(tr('El video no se puede cambiar al editar. Puedes editar el texto.'), style: Tx.body(12.5, color: Tx.subtle)),
               ),
             if (!_salesCommunity && !_editing && !_sharing) _adultSwitch(),
           ]),
@@ -1131,15 +1172,17 @@ class _ComposerScreenState extends State<ComposerScreen> {
             child: Row(children: [
               Expanded(
                 child: Row(children: [
-                  _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
-                  _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
+                  if (canAddPhotos) ...[
+                    _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
+                    _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
+                  ],
                   _Tool(icon: CupertinoIcons.location_solid, onTap: _chooseLocation, active: _place != null, tooltip: tr('Ubicación precisa')),
                 ]),
               ),
-              if (_images.isNotEmpty)
+              if (_mediaSlotsUsed > 0)
                 Padding(
                   padding: const EdgeInsets.only(left: 6, right: 8),
-                  child: Text('${_images.length}/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
+                  child: Text('$_mediaSlotsUsed/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
                 ),
             ]),
           )
@@ -1152,11 +1195,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
-                    if (canMedia) ...[
+                    if (canAddPhotos) ...[
                       _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
                       _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
                     ],
-                    if (canMedia && !_isThread) ...[
+                    if (canMedia && !_editing && !_isThread) ...[
                       _Tool(icon: CupertinoIcons.film, onTap: _addVideo, active: _video != null, tooltip: tr('Video')),
                       if (context.read<AppState>().feature('gifs')) _Tool(label: 'GIF', onTap: _chooseGif, active: _gif != null, tooltip: 'GIF'),
                     ],
@@ -1178,10 +1221,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
                   ]),
                 ),
               ),
-              if (canMedia && _hasFiles)
+              if (canMedia && _mediaSlotsUsed > 0)
                 Padding(
                   padding: const EdgeInsets.only(left: 6, right: 8),
-                  child: Text('${_video != null ? 1 : _images.length}/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
+                  child: Text('$_mediaSlotsUsed/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
                 ),
             ]),
           ),
@@ -1495,7 +1538,23 @@ class _ComposerScreenState extends State<ComposerScreen> {
   }
 
   Widget _attachments() {
+    final kept = _keptMedia;
     final items = <Widget>[
+      for (final m in kept)
+        _Thumb(
+          child: m.isVideo
+              ? Stack(fit: StackFit.expand, children: [
+                  ColoredBox(color: Tx.surface3),
+                  if (m.posterUrl != null || m.url.isNotEmpty) NetImage(m.posterUrl ?? m.url, fit: BoxFit.cover),
+                  const Center(child: Icon(CupertinoIcons.play_circle_fill, color: Colors.white, size: 40)),
+                ])
+              : NetImage(m.url, fit: BoxFit.cover),
+          onRemove: m.id == null
+              ? null
+              : () => setState(() {
+                    _removedMediaIds.add(m.id!);
+                  }),
+        ),
       for (var i = 0; i < _images.length; i++)
         _Thumb(
           child: Image.file(File(_images[i].path), fit: BoxFit.cover),
@@ -1537,14 +1596,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
         scrollDirection: Axis.horizontal,
         buildDefaultDragHandles: true,
         onReorderItem: (from, to) {
-          if (_video != null) return;
+          if (_video != null || kept.isNotEmpty) return;
           setState(() {
             final item = _images.removeAt(from);
             _images.insert(to, item);
           });
         },
         children: [
-          for (var i = 0; i < items.length; i++) KeyedSubtree(key: ValueKey('att-$i-${_images.length}'), child: items[i]),
+          for (var i = 0; i < items.length; i++) KeyedSubtree(key: ValueKey('att-$i-${_images.length}-${kept.length}-${_removedMediaIds.length}'), child: items[i]),
         ],
       ),
     );
@@ -1663,10 +1722,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.child, required this.onRemove});
+  const _Thumb({required this.child, this.onRemove});
 
   final Widget child;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -1674,18 +1733,19 @@ class _Thumb extends StatelessWidget {
       padding: const EdgeInsets.only(right: 10),
       child: Stack(children: [
         ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(width: 120, height: 150, child: child)),
-        Positioned(
-          top: 6,
-          right: 6,
-          child: GestureDetector(
-            onTap: onRemove,
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(color: Colors.black.withAlpha(160), shape: BoxShape.circle),
-              child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 14),
+        if (onRemove != null)
+          Positioned(
+            top: 6,
+            right: 6,
+            child: GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: Colors.black.withAlpha(160), shape: BoxShape.circle),
+                child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 14),
+              ),
             ),
           ),
-        ),
       ]),
     );
   }

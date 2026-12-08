@@ -303,14 +303,28 @@ public class TrevixVideoPlugin implements FlutterPlugin, MethodChannel.MethodCal
         String audio = call.argument("audio");
         Boolean keep = call.argument("keepAudio");
         boolean keepAudio = keep == null || keep;
+        Number startMsArg = call.argument("startMs");
+        Number endMsArg = call.argument("endMs");
+        long clipStart = startMsArg == null ? 0 : Math.max(0, startMsArg.longValue());
+        Long clipEnd = endMsArg == null ? null : Math.max(clipStart + 100, endMsArg.longValue());
         List<EditedMediaItem> items = new ArrayList<>();
-        MediaItem source = imageMs > 0
-                ? new MediaItem.Builder()
-                        .setUri(Uri.fromFile(new File(input)))
-                        .setMimeType(input.toLowerCase().endsWith(".png") ? MimeTypes.IMAGE_PNG : MimeTypes.IMAGE_JPEG)
-                        .setImageDurationMs(imageMs)
-                        .build()
-                : MediaItem.fromUri(Uri.fromFile(new File(input)));
+        MediaItem source;
+        if (imageMs > 0) {
+            source = new MediaItem.Builder()
+                    .setUri(Uri.fromFile(new File(input)))
+                    .setMimeType(input.toLowerCase().endsWith(".png") ? MimeTypes.IMAGE_PNG : MimeTypes.IMAGE_JPEG)
+                    .setImageDurationMs(imageMs)
+                    .build();
+        } else {
+            MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.fromFile(new File(input)));
+            if (clipStart > 0 || clipEnd != null) {
+                MediaItem.ClippingConfiguration.Builder clip = new MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clipStart);
+                if (clipEnd != null) clip.setEndPositionMs(clipEnd);
+                b.setClippingConfiguration(clip.build());
+            }
+            source = b.build();
+        }
         EditedMediaItem.Builder main = new EditedMediaItem.Builder(source)
                 .setEffects(new Effects(ImmutableList.<AudioProcessor>of(), effects));
         if (imageMs > 0) main.setFrameRate(30);

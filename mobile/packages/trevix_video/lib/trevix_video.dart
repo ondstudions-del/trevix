@@ -67,6 +67,8 @@ class VideoRenderJob {
     required this.input,
     required this.output,
     this.imageMs = 0,
+    this.startMs = 0,
+    this.endMs,
     this.aspect,
     this.contain = false,
     this.maxWidth = 1080,
@@ -84,6 +86,12 @@ class VideoRenderJob {
 
   /// Mayor que 0: [input] es una imagen (PNG o JPEG) que se convierte en un video de esa duración.
   final int imageMs;
+
+  /// Inicio del recorte en milisegundos (0 = desde el principio).
+  final int startMs;
+
+  /// Fin del recorte en milisegundos (null = hasta el final del original).
+  final int? endMs;
 
   /// Proporción ancho/alto del video final. Sin ella se conserva la del original.
   final double? aspect;
@@ -114,6 +122,8 @@ class VideoRenderJob {
         'input': input,
         'output': output,
         'imageMs': imageMs,
+        'startMs': startMs,
+        'endMs': endMs,
         'aspect': aspect,
         'contain': contain,
         'maxWidth': maxWidth,

@@ -511,9 +511,21 @@ class Me {
 }
 
 class Media {
-  Media({required this.type, required this.url, this.alt = '', this.width, this.height, this.posterUrl, this.duration, this.filter, this.songSync = false});
+  Media({
+    this.id,
+    required this.type,
+    required this.url,
+    this.alt = '',
+    this.width,
+    this.height,
+    this.posterUrl,
+    this.duration,
+    this.filter,
+    this.songSync = false,
+  });
 
   factory Media.fromJson(Json j) => Media(
+        id: asIntOrNull(j['id']),
         type: asStr(j['type'], 'image'),
         url: asStr(j['url']),
         alt: asStr(j['alt']),
@@ -524,6 +536,9 @@ class Media {
         filter: asStrOrNull(j['filter']),
         songSync: asBool(j['song_sync']),
       );
+
+  /// Id en post_media (para quitar la foto al editar).
+  final int? id;
 
   /// Filtro de color con el que se muestra (cámara de reels y fotos con filtro).
   final String? filter;

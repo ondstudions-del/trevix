@@ -16,6 +16,28 @@ class ChatCache {
 
   static ChatCacheEntry? peek(int conversationId) => _store[conversationId];
 
+  /// Quita el chat de memoria y disco (tras vaciar o eliminar la conversación).
+  static Future<void> invalidate(int conversationId) async {
+    _store.remove(conversationId);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final s = prefs.getString(_diskKey);
+      if (s == null || s.isEmpty) return;
+      final decoded = jsonDecode(s);
+      if (decoded is! Map) return;
+      final root = Map<String, dynamic>.from(decoded.map((k, v) => MapEntry('$k', v)));
+      if (root.remove('$conversationId') == null) return;
+      await prefs.setString(_diskKey, jsonEncode(root));
+    } catch (_) {}
+  }
+
+  /// Vacía varios chats a la vez (acción masiva de la bandeja).
+  static Future<void> invalidateMany(Iterable<int> ids) async {
+    for (final id in ids) {
+      await invalidate(id);
+    }
+  }
+
   /// Precarga disco/memoria antes de abrir el chat (p. ej. al tocar la bandeja).
   static Future<void> prefetchDisk(int conversationId) async {
     if (peek(conversationId) != null) return;

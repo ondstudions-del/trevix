@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.26 (compilación de Android 176)
+- Publicaciones: negrita, cursiva y viñetas se aplican al tocar (con vista previa); al editar se pueden añadir y quitar fotos.
+- Antes de publicar un video, editor para recortar la duración (el usuario elige el tramo).
+- Chats: «Vaciar» borra de verdad la conversación (caché local + info del chat); ya no reaparecen los mensajes viejos.
+- Foto de perfil y portada: los GIF animados se suben sin convertirlos a JPEG y se reproducen en la app.
+
 ## Alpha 4.3.25 (compilación de Android 175)
 - TREVIX DRAGON: arreglado «No se pudo cargar el juego» al volver desde el chat (el servidor local del juego se reinicia solo si el sistema lo cerró, con reintento automático y vigilancia de carga).
 - Inicio del juego renovado en estilo arcade: título del juego, tarjeta de nivel con emblema, pasos del nivel y barra de XP, fichas de monedas, mejor distancia en km y partidas, botón JUGAR grande en 3D.

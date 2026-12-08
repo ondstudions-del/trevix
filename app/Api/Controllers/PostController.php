@@ -187,7 +187,11 @@ final class PostController extends ApiController
         Reply::ok(Translator::comment($this->uid(), (int) $id, $lang));
     }
 
-    /** PATCH /posts/{id} {body?, visibility?, song_id?, song_start?} — solo la propia publicación; song_id 0 quita la canción. */
+    /**
+     * PATCH /posts/{id} (JSON) o POST /posts/{id}/edit (multipart con media[]).
+     * {body?, visibility?, song_id?, song_start?, remove_media_ids?} — song_id 0 quita la canción;
+     * remove_media_ids quita fotos; en POST se pueden añadir fotos nuevas.
+     */
     public function update(string $id): never
     {
         $uid = $this->uid();
@@ -198,11 +202,26 @@ final class PostController extends ApiController
         } elseif (Input::has('song_start') && $post['song'] !== null) {
             $song = ['id' => (int) $post['song']['id'], 'start' => Input::int('song_start')];
         }
+        $remove = Input::raw('remove_media_ids');
+        if (is_string($remove)) {
+            $remove = array_filter(array_map('intval', explode(',', $remove)));
+        } elseif (!is_array($remove)) {
+            $remove = [];
+        }
+        $addMedia = [];
+        if (Request::method() === 'POST' || !empty($_FILES)) {
+            $files = MediaUpload::collect('media');
+            if ($files !== []) {
+                $addMedia = MediaUpload::storeAll($files, null, true);
+            }
+        }
         PostService::update(
             $post,
             Input::has('body') ? Input::str('body', false) : $post['body'],
             Input::has('visibility') ? Input::str('visibility') : $post['visibility'],
-            $song
+            $song,
+            is_array($remove) ? array_filter($remove, 'is_scalar') : [],
+            $addMedia
         );
         Reply::ok(Present::post(Post::findVisible((int) $id, $uid) ?? $post));
     }

@@ -232,7 +232,14 @@ public class TrevixVideoPlugin: NSObject, FlutterPlugin {
     guard let src = asset.tracks(withMediaType: .video).first else {
       return fail("input", "No se pudo leer el video.")
     }
-    let videoDur = src.timeRange.duration
+    let fullDur = src.timeRange.duration
+    let startMs = max(0, (a["startMs"] as? NSNumber)?.intValue ?? 0)
+    let endMsRaw = (a["endMs"] as? NSNumber)?.intValue
+    let fullMs = Int((fullDur.seconds * 1000).rounded())
+    let endMs = min(fullMs, max(startMs + 100, endMsRaw ?? fullMs))
+    let clipStart = CMTime(value: CMTimeValue(startMs), timescale: 1000)
+    let clipDur = CMTime(value: CMTimeValue(endMs - startMs), timescale: 1000)
+    let videoDur = clipDur
     let transform = src.preferredTransform
     let box = CGRect(origin: .zero, size: src.naturalSize).applying(transform)
     let srcW = abs(box.width)
@@ -265,7 +272,7 @@ public class TrevixVideoPlugin: NSObject, FlutterPlugin {
       return fail("render", "No se pudo preparar el video.")
     }
     do {
-      try cv.insertTimeRange(CMTimeRange(start: src.timeRange.start, duration: videoDur), of: src, at: .zero)
+      try cv.insertTimeRange(CMTimeRange(start: src.timeRange.start + clipStart, duration: videoDur), of: src, at: .zero)
     } catch {
       return fail("render", error.localizedDescription)
     }
@@ -279,7 +286,7 @@ public class TrevixVideoPlugin: NSObject, FlutterPlugin {
       let tail = CMTimeMinimum(CMTime(value: 1, timescale: 10), videoDur)
       let outroDur = CMTime(value: CMTimeValue(outroMs), timescale: 1000)
       do {
-        try cv.insertTimeRange(CMTimeRange(start: src.timeRange.start + videoDur - tail, duration: tail), of: src, at: videoDur)
+        try cv.insertTimeRange(CMTimeRange(start: src.timeRange.start + clipStart + videoDur - tail, duration: tail), of: src, at: videoDur)
         cv.scaleTimeRange(CMTimeRange(start: videoDur, duration: tail), toDuration: outroDur)
         total = videoDur + outroDur
         outro = contain ? Self.contain(image, outW, outH) : Self.cover(image, outW, outH)
@@ -299,7 +306,7 @@ public class TrevixVideoPlugin: NSObject, FlutterPlugin {
       }
     } else if (a["keepAudio"] as? Bool) ?? true, let sa = asset.tracks(withMediaType: .audio).first,
               let ca = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-      try? ca.insertTimeRange(CMTimeRange(start: sa.timeRange.start, duration: CMTimeMinimum(sa.timeRange.duration, videoDur)), of: sa, at: .zero)
+      try? ca.insertTimeRange(CMTimeRange(start: sa.timeRange.start + clipStart, duration: CMTimeMinimum(sa.timeRange.duration - clipStart, videoDur)), of: sa, at: .zero)
     }
 
     var matrix: [String: CIVector]?

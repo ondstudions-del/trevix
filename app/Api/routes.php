@@ -255,6 +255,7 @@ return [
     ['GET',    'posts/featured',                     [Posts::class, 'featured'],                   'user'],
     ['GET',    'posts/{id}',                         [Posts::class, 'show'],                       'user'],
     ['PATCH',  'posts/{id}',                         [Posts::class, 'update'],                     'user'],
+    ['POST',   'posts/{id}/edit',                    [Posts::class, 'update'],                     'user'],
     ['DELETE', 'posts/{id}',                         [Posts::class, 'destroy'],                    'user'],
     ['POST',   'posts/{id}/translation',             [Posts::class, 'translate'],                  'user'],
     ['POST',   'posts/{id}/like',                    [Posts::class, 'interact', 'like'],           'user'],

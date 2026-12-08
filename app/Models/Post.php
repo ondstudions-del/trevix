@@ -536,13 +536,14 @@ final class Post extends Model
     {
         $marks = implode(',', array_fill(0, count($postIds), '?'));
         $rows = self::fetchAll(
-            "SELECT post_id, type, path, poster_path, alt_text, width, height, duration_seconds, filter, song_sync
+            "SELECT id, post_id, type, path, poster_path, alt_text, width, height, duration_seconds, filter, song_sync
              FROM post_media WHERE post_id IN ($marks) ORDER BY post_id, position",
             $postIds
         );
         $out = [];
         foreach ($rows as $m) {
             $out[(int) $m['post_id']][] = [
+                'id'       => (int) $m['id'],
                 'type'     => $m['type'],
                 'src'      => $m['path'],
                 'poster'   => $m['poster_path'],
@@ -655,6 +656,88 @@ final class Post extends Model
             }
             Hashtag::sync($postId, (string) $body);
         });
+    }
+
+    /**
+     * Quita fotos/videos propios de la publicación (solo para el autor). Devuelve las rutas a borrar del disco.
+     *
+     * @param list<int> $mediaIds
+     * @return list<array{path:?string,poster:?string}>
+     */
+    public static function removeMedia(int $postId, array $mediaIds): array
+    {
+        $mediaIds = array_values(array_unique(array_filter(array_map('intval', $mediaIds), static fn (int $id): bool => $id > 0)));
+        if ($mediaIds === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($mediaIds), '?'));
+        $rows = self::fetchAll(
+            "SELECT id, path, poster_path FROM post_media WHERE post_id = ? AND id IN ($marks)",
+            array_merge([$postId], $mediaIds)
+        );
+        if ($rows === []) {
+            return [];
+        }
+        $ids = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+        $idMarks = implode(',', array_fill(0, count($ids), '?'));
+        self::execute("DELETE FROM post_media WHERE post_id = ? AND id IN ($idMarks)", array_merge([$postId], $ids));
+        self::renumberMedia($postId);
+        return array_map(static fn (array $r): array => [
+            'path' => $r['path'] ?? null,
+            'poster' => $r['poster_path'] ?? null,
+        ], $rows);
+    }
+
+    /**
+     * Añade imágenes al final de la publicación (ya validadas por MediaUpload::storeAll).
+     *
+     * @param list<array{type:string,path:string,poster_path?:?string,mime_type?:?string,size_bytes?:?int,width?:?int,height?:?int,duration_seconds?:?int,filter?:?string,song_sync?:bool}> $media
+     */
+    public static function appendMedia(int $postId, array $media): void
+    {
+        if ($media === []) {
+            return;
+        }
+        $position = (int) self::fetchValue('SELECT COALESCE(MAX(position), -1) FROM post_media WHERE post_id = ?', [$postId]) + 1;
+        foreach (array_values($media) as $m) {
+            self::execute(
+                'INSERT INTO post_media (post_id, type, path, poster_path, mime_type, size_bytes, width, height, duration_seconds, filter, song_sync, position)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $postId,
+                    $m['type'],
+                    $m['path'],
+                    $m['poster_path'] ?? null,
+                    $m['mime_type'] ?? null,
+                    $m['size_bytes'] ?? null,
+                    $m['width'] ?? null,
+                    $m['height'] ?? null,
+                    $m['duration_seconds'] ?? null,
+                    $m['filter'] ?? null,
+                    !empty($m['song_sync']) ? 1 : 0,
+                    $position++,
+                ]
+            );
+        }
+        self::execute('UPDATE posts SET is_edited = 1, edited_at = NOW() WHERE id = ?', [$postId]);
+    }
+
+    public static function renumberMedia(int $postId): void
+    {
+        $rows = self::fetchAll('SELECT id FROM post_media WHERE post_id = ? ORDER BY position, id', [$postId]);
+        foreach ($rows as $i => $row) {
+            self::execute('UPDATE post_media SET position = ? WHERE id = ?', [$i, (int) $row['id']]);
+        }
+    }
+
+    public static function mediaCount(int $postId): int
+    {
+        return (int) self::fetchValue('SELECT COUNT(*) FROM post_media WHERE post_id = ?', [$postId]);
+    }
+
+    public static function hasVideoMedia(int $postId): bool
+    {
+        return (int) self::fetchValue("SELECT COUNT(*) FROM post_media WHERE post_id = ? AND type = 'video'", [$postId]) > 0;
     }
 
     /** El sonido original del video pasa a ser la canción de la publicación (desde el inicio) y cuenta como su primer uso. */

@@ -222,6 +222,7 @@ final class Present
             // Sin suscripción: solo miniatura/poster para el desenfoque; no se entrega el archivo original.
             $url = $locked ? ($poster ?? $src) : $src;
             return [
+                'id'     => isset($m['id']) ? (int) $m['id'] : null,
                 'type'   => $m['type'],
                 'url'    => $url,
                 'poster_url' => $poster,

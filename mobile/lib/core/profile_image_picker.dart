@@ -6,19 +6,25 @@ import 'package:image_picker/image_picker.dart';
 import 'api.dart';
 import 'i18n.dart';
 
-/// Galería sin recomprimir calidad (mantiene GIF); cámara con JPEG optimizado.
+bool _looksLikeGif(XFile? file) {
+  if (file == null) return false;
+  final mime = (file.mimeType ?? '').toLowerCase();
+  final path = file.path.toLowerCase();
+  final name = file.name.toLowerCase();
+  return mime.contains('gif') || path.endsWith('.gif') || name.endsWith('.gif');
+}
+
+/// Galería sin recomprimir (mantiene GIF animado); cámara con JPEG optimizado.
+/// No pasar imageQuality/maxWidth en galería: en iOS convierte a JPEG y congela el GIF.
 Future<XFile?> pickProfileImage(
   ImageSource source, {
   required double maxWidthCamera,
 }) {
   final picker = ImagePicker();
   if (source == ImageSource.gallery) {
-    // imageQuality convierte HEIC (iOS) a JPEG; en Android suele respetar PNG/GIF.
     return picker.pickImage(
       source: ImageSource.gallery,
       requestFullMetadata: true,
-      maxWidth: maxWidthCamera,
-      imageQuality: 88,
     );
   }
   return picker.pickImage(
@@ -29,7 +35,12 @@ Future<XFile?> pickProfileImage(
 }
 
 String _profileImageFilename(XFile file) {
-  if (file.name.isNotEmpty) return file.name;
+  if (file.name.isNotEmpty) {
+    final name = file.name.toLowerCase();
+    if (name.endsWith('.gif') || name.endsWith('.png') || name.endsWith('.webp') || name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+      return file.name;
+    }
+  }
   final mime = (file.mimeType ?? '').toLowerCase();
   final path = file.path.toLowerCase();
   if (mime.contains('gif') || path.endsWith('.gif')) return 'photo.gif';
@@ -54,7 +65,12 @@ Future<Upload> profileImageUpload(String field, XFile file) async {
   if (bytes.isEmpty) {
     throw ApiException(0, 'empty_file', tr('No se pudo leer la imagen. Prueba otra foto.'));
   }
-  final filename = _profileImageFilename(file);
+  // Cabecera GIF: si el picker perdió la extensión, forzar .gif para que el servidor no lo congele a WebP.
+  var filename = _profileImageFilename(file);
+  if (!filename.toLowerCase().endsWith('.gif') && bytes.length >= 6) {
+    final head = String.fromCharCodes(bytes.take(6));
+    if (head.startsWith('GIF8')) filename = 'photo.gif';
+  }
   return Upload(field, file.path, filename: filename, bytes: bytes);
 }
 
@@ -71,3 +87,12 @@ String profileImageFileSuffix({required String url, String? contentType}) {
   if (path.endsWith('.png')) return '.png';
   return '.jpg';
 }
+
+/// true si la URL o el archivo parece un GIF animado.
+bool isAnimatedImageUrl(String? url) {
+  if (url == null || url.isEmpty) return false;
+  final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+  return path.contains('.gif');
+}
+
+bool isGifFile(XFile? file) => _looksLikeGif(file);

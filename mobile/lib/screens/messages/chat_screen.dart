@@ -328,15 +328,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _mergePetState(results[0].map['pet']);
         _conversation = conv;
         _applyPartnerPresence(conv);
-        if (!revalidate) {
-          _messages
-            ..clear()
-            ..addAll(list);
-        } else if (list.length >= _messages.length) {
-          _messages
-            ..clear()
-            ..addAll(list);
-        }
+        // Siempre sustituir con lo del servidor: tras «Vaciar» la lista puede quedar vacía
+        // y no debe conservarse la caché local (antes solo actualizaba si llegaban ≥ mensajes).
+        _messages
+          ..clear()
+          ..addAll(list);
         _older = history.next;
         _seenId = asInt(history.meta['seen_id'], conv.partnerLastReadId);
         _since = asStr(history.meta['now']);
@@ -1628,6 +1624,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     if (result?.left == true) {
       Navigator.of(context).pop();
+      return;
+    }
+    if (result?.cleared == true) {
+      setState(() {
+        _messages.clear();
+        _older = null;
+      });
+      await _load();
       return;
     }
     if (result?.search == true) {

@@ -13,7 +13,14 @@ import 'tx_icon.dart';
 
 export 'tx_icon.dart';
 
+bool _isGifUrl(String? url) {
+  if (url == null || url.isEmpty) return false;
+  final path = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+  return path.endsWith('.gif') || path.contains('.gif?') || path.contains('.gif&');
+}
+
 /// Imagen de red con caché, marcador animado y error discreto.
+/// Los GIF no usan memCacheWidth/Height: eso congela la animación en el primer fotograma.
 class NetImage extends StatelessWidget {
   const NetImage(this.url, {super.key, this.fit = BoxFit.cover, this.width, this.height, this.radius = 0});
 
@@ -26,16 +33,37 @@ class NetImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = url;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    var memW = memCachePixels(width, dpr);
-    final memH = memCachePixels(height, dpr);
-    if (memW == null && memH == null) {
-      memW = memCachePixels(MediaQuery.sizeOf(context).width, dpr);
-    }
     Widget child;
     if (u == null || u.isEmpty) {
       child = Container(width: width, height: height, color: Tx.surface3);
+    } else if (_isGifUrl(u)) {
+      // Image.network anima GIF; CachedNetworkImage + resize de memoria no.
+      child = Image.network(
+        u,
+        fit: fit,
+        width: width,
+        height: height,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        frameBuilder: (context, image, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return image;
+          return Container(width: width, height: height, color: Tx.surface3);
+        },
+        errorBuilder: (_, __, ___) => Container(
+          width: width,
+          height: height,
+          color: Tx.surface3,
+          alignment: Alignment.center,
+          child: Icon(CupertinoIcons.photo, color: Tx.subtle),
+        ),
+      );
     } else {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      var memW = memCachePixels(width, dpr);
+      final memH = memCachePixels(height, dpr);
+      if (memW == null && memH == null) {
+        memW = memCachePixels(MediaQuery.sizeOf(context).width, dpr);
+      }
       child = CachedNetworkImage(
         imageUrl: u,
         fit: fit,

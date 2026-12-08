@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
+import '../../core/chat_cache.dart';
 import '../../core/e2ee.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
@@ -23,11 +24,12 @@ import 'group_screens.dart';
 
 /// Lo que el chat debe hacer al volver de la información.
 class ChatInfoResult {
-  const ChatInfoResult({this.search = false, this.jumpTo, this.left = false});
+  const ChatInfoResult({this.search = false, this.jumpTo, this.left = false, this.cleared = false});
 
   final bool search;
   final int? jumpTo;
   final bool left;
+  final bool cleared;
 }
 
 /// Información del chat (como en Messenger): personalizar, mensajes temporales, cifrado, contenido,
@@ -311,6 +313,30 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     }
   }
 
+  Future<void> _clearChat() async {
+    if (!await confirm(
+      context,
+      tr('¿Vaciar este chat?'),
+      tr('Se borrarán los mensajes solo para ti; los demás los seguirán viendo.'),
+      action: tr('Vaciar'),
+      destructive: true,
+    )) {
+      return;
+    }
+    try {
+      final res = await api.post('conversations/bulk', {
+        'ids': [_c.id],
+        'action': 'clear',
+      });
+      await ChatCache.invalidate(_c.id);
+      if (!mounted) return;
+      toast(context, '${res.map['message'] ?? tr('Vaciaste el chat.')}');
+      Navigator.of(context).pop(const ChatInfoResult(cleared: true));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   // ---- Interfaz ----
 
   Widget _quick(IconData icon, String label, VoidCallback onTap) => Expanded(
@@ -505,6 +531,14 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                 ),
               ]),
               SettingsGroup(children: [
+                SettingsRow(
+                  icon: CupertinoIcons.text_badge_xmark,
+                  color: Tx.warning,
+                  label: tr('Vaciar conversación'),
+                  subtitle: tr('Borra los mensajes solo para ti'),
+                  destructive: true,
+                  onTap: _clearChat,
+                ),
                 if (c.isGroup)
                   SettingsRow(icon: CupertinoIcons.square_arrow_left, color: Tx.danger, label: tr('Salir del grupo'), destructive: true, onTap: _leave)
                 else if (c.available) ...[
