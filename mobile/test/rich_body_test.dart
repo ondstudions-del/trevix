@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trevix/widgets/format_bar.dart';
 import 'package:trevix/widgets/rich_body.dart';
+import 'package:trevix/widgets/styled_body_controller.dart';
 
 void main() {
   test('negrita, cursiva y viñetas como las muestra la web', () {
@@ -27,14 +28,23 @@ void main() {
     expect(plainText('@ana_maria escribe'), '@ana_maria escribe');
   });
 
-  testWidgets('la barra envuelve la selección y continúa las viñetas', (tester) async {
-    final c = TextEditingController(text: 'hola mundo');
+  test('encodeMarks vuelve a markdown', () {
+    expect(encodeMarks('hola mundo', [const TextMark(5, 10, bold: true)]), 'hola **mundo**');
+    expect(encodeMarks('hola todos', [const TextMark(5, 10, bold: false)]), 'hola *todos*');
+    expect(encodeMarks('• uno', const []), '- uno');
+  });
+
+  testWidgets('la barra aplica negrita en el texto y continúa las viñetas', (tester) async {
+    final c = StyledBodyController(markdown: 'hola mundo');
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: FormatBar(controller: c))));
     c.selection = const TextSelection(baseOffset: 5, extentOffset: 10);
     await tester.tap(find.text('B'));
-    expect(c.text, 'hola **mundo**');
-    await tester.tap(find.text('B'));
+    await tester.pump();
     expect(c.text, 'hola mundo');
+    expect(c.toMarkdown(), 'hola **mundo**');
+    await tester.tap(find.text('B'));
+    await tester.pump();
+    expect(c.toMarkdown(), 'hola mundo');
 
     c.value = const TextEditingValue(text: '• uno', selection: TextSelection.collapsed(offset: 5));
     c.value = const TextEditingValue(text: '• uno\n', selection: TextSelection.collapsed(offset: 6));
