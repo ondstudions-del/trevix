@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
+import '../../core/chat_cache.dart';
 import '../../core/e2ee.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
@@ -313,7 +314,11 @@ class _PrivateChatsScreenState extends State<PrivateChatsScreen> {
     }
     setState(() => _busy = true);
     try {
-      final res = await api.post('conversations/bulk', {'ids': chosen.map((c) => c.id).toList(), 'action': action});
+      final ids = chosen.map((c) => c.id).toList();
+      final res = await api.post('conversations/bulk', {'ids': ids, 'action': action});
+      if (action == 'clear' || action == 'delete') {
+        await ChatCache.invalidateMany(ids);
+      }
       if (!mounted) return;
       toast(context, '${res.map['message'] ?? tr('Listo.')}');
       setState(_selected.clear);
