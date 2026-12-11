@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.30 (compilación de Android 180)
+- Chats cifrados: cifrar y descifrar fotos y videos ocurre en segundo plano (ya no congela la app ni provoca ANR).
+- Android 15+: diseño de borde a borde habilitado en toda la app.
+
 ## Alpha 4.3.29 (compilación de Android 179)
 - GIF de perfil y portada: caché en disco + memoria, deduplicación y reintento automático para que carguen al instante y sin errores.
 - Publicaciones con video: previsualización en pantalla completa al tocar la miniatura antes de publicar.

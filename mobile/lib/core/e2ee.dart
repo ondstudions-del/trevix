@@ -462,19 +462,30 @@ class E2ee {
   // ---- Archivos ----
 
   /// Cifra un archivo con una clave propia (nonce ‖ cifrado ‖ etiqueta) en un temporal.
+  /// Se ejecuta en un Isolate secundario para no bloquear el hilo de UI (evita ANR en DartAesGcm._ghash).
   Future<SealedFile> sealFile(String path) async {
-    final clear = await File(path).readAsBytes();
-    final key = _bytes(32);
-    final box = await _aes.encrypt(clear, secretKey: SecretKey(key), nonce: _bytes(12));
     final dir = await getTemporaryDirectory();
-    final out = File('${dir.path}/e2ee_${DateTime.now().microsecondsSinceEpoch}.bin');
-    await out.writeAsBytes(box.concatenation(), flush: true);
-    return SealedFile(out.path, base64Encode(key), clear.length);
+    final outPath = '${dir.path}/e2ee_${DateTime.now().microsecondsSinceEpoch}.bin';
+    final key = _bytes(32);
+    final nonce = _bytes(12);
+    final length = await Isolate.run(() async {
+      final clear = await File(path).readAsBytes();
+      final aes = AesGcm.with256bits();
+      final box = await aes.encrypt(clear, secretKey: SecretKey(key), nonce: nonce);
+      await File(outPath).writeAsBytes(box.concatenation(), flush: true);
+      return clear.length;
+    });
+    return SealedFile(outPath, base64Encode(key), length);
   }
 
-  Future<Uint8List> openFile(Uint8List data, String key) async {
-    final box = SecretBox.fromConcatenation(data, nonceLength: 12, macLength: 16);
-    return Uint8List.fromList(await _aes.decrypt(box, secretKey: SecretKey(base64Decode(key))));
+  /// Descifra un archivo en un Isolate secundario para no bloquear el hilo de UI (evita ANR en DartAesGcm._ghash).
+  Future<Uint8List> openFile(Uint8List data, String key) {
+    final keyBytes = base64Decode(key);
+    return Isolate.run(() async {
+      final aes = AesGcm.with256bits();
+      final box = SecretBox.fromConcatenation(data, nonceLength: 12, macLength: 16);
+      return Uint8List.fromList(await aes.decrypt(box, secretKey: SecretKey(keyBytes)));
+    });
   }
 }
 

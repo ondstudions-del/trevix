@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
 import android.provider.Settings
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -72,6 +73,7 @@ class MainActivity : FlutterFragmentActivity() {
         captureSessionLaunchAlias()
         reconcileLauncherIconsFromPrefs()
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         if (savedInstanceState == null) ShareIn.handle(this, intent)
         handleCallIntent(intent)
     }
