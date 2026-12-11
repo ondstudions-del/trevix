@@ -210,11 +210,29 @@ class Tx {
 
   static Color alpha(Color c, double opacity) => c.withAlpha((opacity * 255).round().clamp(0, 255));
 
-  static TextStyle display(double size, {FontWeight weight = FontWeight.w700, Color? color, double? height}) =>
-      GoogleFonts.spaceGrotesk(fontSize: size, fontWeight: weight, color: color ?? text, letterSpacing: -0.4, height: height);
+  static final Map<FontWeight, TextStyle> _displayBase = {};
+  static final Map<FontWeight, TextStyle> _bodyBase = {};
+  static final Map<(bool, double, FontWeight, Color, double?), TextStyle> _styleCache = {};
 
-  static TextStyle body(double size, {FontWeight weight = FontWeight.w400, Color? color, double? height}) =>
-      GoogleFonts.inter(fontSize: size, fontWeight: weight, color: color ?? text, height: height);
+  static TextStyle display(double size, {FontWeight weight = FontWeight.w700, Color? color, double? height}) {
+    final c = color ?? text;
+    final key = (true, size, weight, c, height);
+    final hit = _styleCache[key];
+    if (hit != null) return hit;
+    if (_styleCache.length >= 512) _styleCache.clear();
+    final base = _displayBase.putIfAbsent(weight, () => GoogleFonts.spaceGrotesk(fontWeight: weight));
+    return _styleCache[key] = base.copyWith(fontSize: size, color: c, letterSpacing: -0.4, height: height);
+  }
+
+  static TextStyle body(double size, {FontWeight weight = FontWeight.w400, Color? color, double? height}) {
+    final c = color ?? text;
+    final key = (false, size, weight, c, height);
+    final hit = _styleCache[key];
+    if (hit != null) return hit;
+    if (_styleCache.length >= 512) _styleCache.clear();
+    final base = _bodyBase.putIfAbsent(weight, () => GoogleFonts.inter(fontWeight: weight));
+    return _styleCache[key] = base.copyWith(fontSize: size, color: c, height: height);
+  }
 
   /// Barras del sistema transparentes con iconos según el fondo activo. Los estilos predefinidos de Flutter pintan
   /// de negro la barra de navegación de Android (antes de Android 15), incluso en el tema claro.

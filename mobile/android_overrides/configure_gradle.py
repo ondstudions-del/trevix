@@ -4,6 +4,8 @@
 - desugaring de Java 8+ (lo exige flutter_local_notifications);
 - firma de release con la clave de TREVIX (variables TREVIX_KEYSTORE y TREVIX_KEYSTORE_PASSWORD), para que cada
   APK nuevo se instale encima del anterior sin perder la sesión;
+- R8 (isMinifyEnabled + isShrinkResources) y exclusión de extensiones opcionales no usadas de Agora (~36 MB menos
+  por ABI sin afectar la reproducción de lives OBS);
 - Firebase Cloud Messaging para los avisos push (sin el plugin de google-services: los datos llegan del servidor).
 
 Falla con un mensaje claro si la plantilla cambió y no encuentra lo que debe ajustar.
@@ -26,17 +28,60 @@ def sub(pattern: str, repl: str, text: str, what: str, flags: int = 0) -> str:
     return new
 
 
+PACKAGING_BLOCK = """packaging {
+        jniLibs {
+            useLegacyPackaging = false
+            // Extensiones opcionales de Agora que TREVIX no usa (solo audiencia live OBS: audio/video básico).
+            // Ninguna biblioteca base depende de ellas (verificado con llvm-readelf). Ahorra ~36 MB por ABI.
+            excludes += setOf(
+                "**/libagora_ai_echo_cancellation_extension.so",
+                "**/libagora_ai_noise_suppression_extension.so",
+                "**/libagora_audio_beauty_extension.so",
+                "**/libagora_clear_vision_extension.so",
+                "**/libagora_content_inspect_extension.so",
+                "**/libagora_face_capture_extension.so",
+                "**/libagora_face_detection_extension.so",
+                "**/libagora_lip_sync_extension.so",
+                "**/libagora_screen_capture_extension.so",
+                "**/libagora_segmentation_extension.so",
+                "**/libagora_spatial_audio_extension.so",
+                "**/libagora_video_av1_encoder_extension.so",
+                "**/libagora_video_encoder_extension.so",
+                "**/libagora_video_quality_analyzer_extension.so",
+            )
+        }
+        resources {
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.kotlin_module",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+            )
+        }
+    }"""
+
+RELEASE_BLOCK = """release {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }"""
+
 if re.search(r"minSdk\s*=\s*flutter\.minSdkVersion", src):
     src = sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = maxOf(flutter.minSdkVersion, 23)", src, "minSdk")
 elif "maxOf(flutter.minSdkVersion, 23)" not in src:
     sys.exit("build.gradle.kts: no se pudo ajustar minSdk.")
-# Los APK por ABI los genera build-android.ps1 (--split-per-abi); ndk.abiFilters aquí choque con esos splits.
+
+# Los APK por ABI los genera build-android.ps1 (--split-per-abi); ndk.abiFilters aquí choca con esos splits.
 src = re.sub(
     r"\n        ndk \{\n            abiFilters \+= listOf\(\"armeabi-v7a\", \"arm64-v8a\"\)\n        \}",
     "",
     src,
     count=1,
 )
+
 # NDK r28+: bibliotecas nativas alineadas a 16 KB (requisito de Google Play en dispositivos Android 15+).
 if re.search(r"ndkVersion\s*=", src):
     src = re.sub(r'ndkVersion\s*=\s*[^\n]+', 'ndkVersion = "28.2.13676358"', src, count=1)
@@ -47,31 +92,37 @@ else:
         src,
         "ndkVersion",
     )
-if "useLegacyPackaging" not in src and "signingConfigs" in src:
-    src = src.replace(
-        "signingConfigs {",
-        """packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
-    }
 
-    signingConfigs {""",
-        1,
-    )
 if "isCoreLibraryDesugaringEnabled = true" not in src:
     src = sub(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", src, "compileOptions")
 
+# Actualiza o inserta el bloque packaging (idempotente).
+if re.search(r"packaging\s*\{", src):
+    # Reemplaza bloque packaging completo hasta justo antes de signingConfigs {
+    src = sub(
+        r"packaging\s*\{[\s\S]*?(?=\n\s*signingConfigs\s*\{)",
+        PACKAGING_BLOCK + "\n",
+        src,
+        "packaging existente",
+    )
+
 already_signed = 'signingConfigs.getByName("release")' in src and "TREVIX_KEYSTORE" in src
 if already_signed:
+    if "packaging {" not in src and "signingConfigs {" in src:
+        src = src.replace("signingConfigs {", PACKAGING_BLOCK + "\n\n    signingConfigs {", 1)
+    if "isMinifyEnabled = true" not in src:
+        src = sub(
+            r'release\s*\{[\s\S]*?signingConfig\s*=\s*signingConfigs\.getByName\("release"\)[\s\S]*?\}',
+            RELEASE_BLOCK,
+            src,
+            "R8 en release",
+        )
     kts.write_text(src.rstrip() + ("\n" if not src.endswith("\n") else ""), encoding="utf-8")
     print(src)
 else:
-    signing = '''packaging {
-        jniLibs {
-            useLegacyPackaging = false
-        }
-    }
+    signing = (
+        PACKAGING_BLOCK
+        + '''
 
     signingConfigs {
         create("release") {
@@ -87,12 +138,13 @@ else:
     }
 
     buildTypes {'''
+    )
     src = sub(r"buildTypes\s*\{", signing, src, "la firma y packaging 16KB")
     src = sub(
-        r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
-        'signingConfig = signingConfigs.getByName("release")',
+        r'release\s*\{[\s\S]*?signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)[\s\S]*?\}',
+        RELEASE_BLOCK,
         src,
-        "la firma de release",
+        "la firma y R8 de release",
     )
 
     src = src.rstrip() + '''
@@ -134,16 +186,27 @@ force = '''subprojects {
 }
 
 '''
-idx = root_src.find("subprojects {")
-if idx < 0:
-    sys.exit("android/build.gradle.kts: no se encontró el bloque subprojects.")
-root_src = root_src[:idx] + force + root_src[idx:]
-root.write_text(root_src, encoding="utf-8")
+if 'if (name == "screen_protector")' not in root_src:
+    idx = root_src.find("subprojects {")
+    if idx < 0:
+        sys.exit("android/build.gradle.kts: no se encontró el bloque subprojects.")
+    root_src = root_src[:idx] + force + root_src[idx:]
+    root.write_text(root_src, encoding="utf-8")
 print(root_src)
 
 # La plantilla reserva 8 GB para Gradle; con el demonio de Kotlin y R8 el runner de GitHub se queda sin memoria.
 props = pathlib.Path("android/gradle.properties")
-lines = [l for l in props.read_text(encoding="utf-8").splitlines() if not l.startswith(("org.gradle.jvmargs", "kotlin.daemon.jvmargs"))]
+lines = [
+    l
+    for l in props.read_text(encoding="utf-8").splitlines()
+    if not l.startswith((
+        "org.gradle.jvmargs",
+        "kotlin.daemon.jvmargs",
+        "android.bundle.enableUncompressedNativeLibs",
+        "android.lint.checkReleaseBuilds",
+        "android.experimental.disableLintVital",
+    ))
+]
 lines += [
     "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError",
     "kotlin.daemon.jvmargs=-Xmx2g",

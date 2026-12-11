@@ -25,9 +25,11 @@ Future<void> main() async {
   ShareIn.install();
   privateChats.install();
   AppLock.instance.install();
-  await Appearance.instance.load();
-  await AppLock.instance.load();
-  await Lang.instance.load();
+  await Future.wait([
+    Appearance.instance.load(),
+    AppLock.instance.load(),
+    Lang.instance.load(),
+  ]);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   if (Platform.isAndroid) {
     // De borde a borde como en el iPhone: barras del sistema transparentes sobre el fondo de la app.

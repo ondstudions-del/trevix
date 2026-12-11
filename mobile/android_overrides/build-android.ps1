@@ -99,8 +99,9 @@ Step 'Revisar el código' {
   if ($analyze -match '(?m)^\s*error\s*-') { throw "flutter analyze encontró errores." }
 }
 $plat = '--target-platform=android-arm,android-arm64'
-Step 'APK (por ABI)' { flutter build apk --release --build-number=$BuildNumber --split-per-abi $plat }
-Step 'AAB' { flutter build appbundle --release --build-number=$BuildNumber $plat }
+$symbols = 'build\app\outputs\symbols'
+Step 'APK (por ABI)' { flutter build apk --release --build-number=$BuildNumber --split-per-abi --split-debug-info=$symbols $plat }
+Step 'AAB' { flutter build appbundle --release --build-number=$BuildNumber --split-debug-info=$symbols $plat }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $apkName = "APK $appVersion.apk"

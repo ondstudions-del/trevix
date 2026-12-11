@@ -46,6 +46,7 @@ class SettingsRow extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.label,
+    this.leading,
     this.subtitle,
     this.value,
     this.trailing,
@@ -56,6 +57,7 @@ class SettingsRow extends StatelessWidget {
   final IconData icon;
   final Color color;
   final String label;
+  final Widget? leading;
   final String? subtitle;
   final String? value;
   final Widget? trailing;
@@ -71,12 +73,13 @@ class SettingsRow extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(color: Tx.alpha(color, .16), borderRadius: BorderRadius.circular(9)),
-              child: Icon(icon, size: 17, color: color),
-            ),
+            leading ??
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(color: Tx.alpha(color, .16), borderRadius: BorderRadius.circular(9)),
+                  child: Icon(icon, size: 17, color: color),
+                ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

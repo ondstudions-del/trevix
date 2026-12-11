@@ -15,10 +15,12 @@ import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/private_chats.dart';
+import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 import '../../widgets/message_receipt.dart';
 import 'chat_screen.dart';
 import 'chat_style.dart';
@@ -316,7 +318,7 @@ class _InboxScreenState extends State<InboxScreen> {
     );
   }
 
-  bool _canSeePresence(BuildContext context) => context.watch<AppState>().me?.setting('show_activity') ?? true;
+  bool _canSeePresence(BuildContext context) => context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
 
   @override
   Widget build(BuildContext context) {
@@ -461,6 +463,12 @@ class _InboxScreenState extends State<InboxScreen> {
                           ),
                           child: Icon(CupertinoIcons.add, color: Tx.text, size: 26),
                         ),
+                      ),
+                      _ActiveItem(
+                        label: context.read<AppState>().supportName,
+                        subtitle: tr('IA'),
+                        onTap: () => openSupportChat(context),
+                        avatar: const IxLogo(size: 58, circular: true, glow: true),
                       ),
                       for (final c in recent)
                         TweenAnimationBuilder<double>(
@@ -753,6 +761,8 @@ class ConversationTile extends StatelessWidget {
       partnerLastDeliveredId: c.partnerLastDeliveredId,
     );
     final showReceipt = receipt != OutgoingReceipt.none && match == null && !c.typing;
+    final canSeePresence = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
+    final isIx = !c.isGroup && isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername);
     final cardBg = selected
         ? Tx.alpha(Tx.accent, .14)
         : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
@@ -784,7 +794,7 @@ class ConversationTile extends StatelessWidget {
               ChatAvatar(
                 conversation: c,
                 size: 56,
-                online: (context.watch<AppState>().me?.setting('show_activity') ?? true) && c.online,
+                online: canSeePresence && c.online,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -795,6 +805,7 @@ class ConversationTile extends StatelessWidget {
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
                     if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                    if (isIx) ...[const SizedBox(width: 5), const IxBadge(compact: true)],
                     if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
                     if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],
                   ]),

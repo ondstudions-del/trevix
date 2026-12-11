@@ -63,6 +63,7 @@ class _PagedViewState<T> extends State<PagedView<T>> {
       },
       child: CustomScrollView(
         controller: widget.controller,
+        cacheExtent: 600,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           CupertinoSliverRefreshControl(onRefresh: _refresh),
@@ -120,6 +121,7 @@ class PagedSliver<T> extends StatelessWidget {
           return paged.hasMore ? const Loading(padding: 24) : const _EndMark();
         },
         childCount: count + 1,
+        addAutomaticKeepAlives: false,
       ),
     );
   }

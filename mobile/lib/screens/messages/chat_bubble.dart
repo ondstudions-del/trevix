@@ -15,6 +15,7 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/emoji_text.dart';
 import '../../widgets/gif_picker.dart';
@@ -54,6 +55,7 @@ class ChatBubble extends StatelessWidget {
     this.showTime = false,
     this.timeColor,
     this.onWallpaper = false,
+    this.isIx = false,
   });
 
   final Message message;
@@ -84,6 +86,7 @@ class ChatBubble extends StatelessWidget {
   final bool showTime;
   final Color? timeColor;
   final bool onWallpaper;
+  final bool isIx;
 
   static const _big = Radius.circular(18);
   static const _small = Radius.circular(5);
@@ -96,12 +99,16 @@ class ChatBubble extends StatelessWidget {
         ? BorderRadius.only(topLeft: _big, bottomLeft: _big, topRight: first ? _big : _small, bottomRight: last ? _big : _small)
         : BorderRadius.only(topRight: _big, bottomRight: _big, topLeft: first ? _big : _small, bottomLeft: last ? _big : _small);
     final outBg = ChatPalette.outgoingBubble(palette);
-    final bubbleFg = mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground();
+    final ixMine = isIx && mine;
+    final ixReply = isIx && !mine;
+    final bubbleFg = ixMine ? Colors.white : (mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground());
     final fg = bubbleFg;
-    final soft = bubbleFg.withAlpha(mine && !ChatPalette.lightBubble(outBg) ? 205 : 165);
-    final bubbleLink = mine
-        ? (ChatPalette.lightBubble(outBg) ? palette.end : Colors.white)
-        : Tx.accent;
+    final soft = bubbleFg.withAlpha((ixMine || (mine && !ChatPalette.lightBubble(outBg))) ? 210 : 165);
+    final bubbleLink = ixMine
+        ? Colors.white
+        : (mine
+            ? (ChatPalette.lightBubble(outBg) ? palette.end : Colors.white)
+            : Tx.accent);
     final p = m.payload;
     final text = m.text;
     final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null;
@@ -354,11 +361,26 @@ class ChatBubble extends StatelessWidget {
             ? ChatBigEmoji(text: caption)
             : m.isStoryReaction
                 ? Text(caption, style: const TextStyle(fontSize: 44, height: 1.1))
-                : RichBody(caption, onlyLinks: true, style: Tx.body(15.5, color: fg, height: 1.33), linkColor: bubbleLink));
+                : RichBody(caption, onlyLinks: true, style: Tx.body(15.5, color: fg, height: ixReply ? 1.42 : 1.33), linkColor: bubbleLink));
       }
       mediaOnly = caption.isEmpty && poll == null && (hasImage || gif != null) && story == null;
       bare = (mediaOnly && gif != null && gif.isSticker) || emojiOnly || m.isStoryReaction && caption.isNotEmpty && story == null;
       if (mediaOnly && hasImage) bare = true;
+    }
+    if (ixReply && first && !m.deleted && !bare) {
+      content.insert(
+        0,
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const IxLogo(size: 16, circular: true),
+            const SizedBox(width: 6),
+            Text('IX', style: Tx.display(12, weight: FontWeight.w700, color: Tx.accent)),
+            const SizedBox(width: 5),
+            const IxBadge(compact: true),
+          ]),
+        ),
+      );
     }
     if (!m.deleted && (m.pinned || m.expiresAt != null || m.encrypted)) {
       content.add(Padding(
@@ -376,21 +398,38 @@ class ChatBubble extends StatelessWidget {
       onDoubleTap: onDoubleTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 280),
-        padding: bare ? EdgeInsets.zero : (mediaOnly ? const EdgeInsets.all(3) : const EdgeInsets.symmetric(horizontal: 13, vertical: 9)),
+        padding: bare
+            ? EdgeInsets.zero
+            : (mediaOnly
+                ? const EdgeInsets.all(3)
+                : (ixReply ? const EdgeInsets.symmetric(horizontal: 15, vertical: 11) : const EdgeInsets.symmetric(horizontal: 13, vertical: 9))),
         decoration: bare
             ? BoxDecoration(color: highlight ? Tx.alpha(palette.accent, .2) : Colors.transparent, borderRadius: radius)
             : BoxDecoration(
+                gradient: ixMine && !highlight ? Tx.brand : null,
                 color: highlight
                     ? Tx.alpha(palette.accent, mine ? .72 : .28)
-                    : (mine
-                        ? ChatPalette.outgoingBubble(palette)
-                        : ChatPalette.incomingBubble(onWallpaper: onWallpaper)),
+                    : (ixMine
+                        ? null
+                        : (mine
+                            ? ChatPalette.outgoingBubble(palette)
+                            : (ixReply
+                                ? (Tx.isDark ? Tx.surface2 : Tx.surface1)
+                                : ChatPalette.incomingBubble(onWallpaper: onWallpaper)))),
                 borderRadius: radius,
-                border: !mine && !Tx.isDark && !onWallpaper ? Border.all(color: Colors.black.withAlpha(10)) : null,
+                border: ixReply
+                    ? Border.all(color: Tx.alpha(Tx.accent, Tx.isDark ? .30 : .22), width: 1)
+                    : (!mine && !Tx.isDark && !onWallpaper ? Border.all(color: Colors.black.withAlpha(10)) : null),
                 boxShadow: [
-                  BoxShadow(color: Colors.black.withAlpha(mine ? 26 : 20), blurRadius: mine ? 14 : 10, offset: Offset(0, mine ? 4 : 2)),
-                  if (mine)
-                    BoxShadow(color: ChatPalette.outgoingBubble(palette).withAlpha(48), blurRadius: 6, offset: const Offset(0, 1)),
+                  if (ixMine)
+                    BoxShadow(color: Tx.alpha(Tx.brandColors.core, .32), blurRadius: 16, offset: const Offset(0, 6))
+                  else if (ixReply)
+                    BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 36 : 14), blurRadius: 14, offset: const Offset(0, 4))
+                  else ...[
+                    BoxShadow(color: Colors.black.withAlpha(mine ? 26 : 20), blurRadius: mine ? 14 : 10, offset: Offset(0, mine ? 4 : 2)),
+                    if (mine)
+                      BoxShadow(color: ChatPalette.outgoingBubble(palette).withAlpha(48), blurRadius: 6, offset: const Offset(0, 1)),
+                  ],
                 ],
               ),
         child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
@@ -431,7 +470,11 @@ class ChatBubble extends StatelessWidget {
           if (!mine && avatarSlot)
             Padding(
               padding: EdgeInsets.only(right: 8, bottom: m.reactions.isNotEmpty ? 18 : 0),
-              child: showAvatar && m.sender != null ? Avatar(user: m.sender!, size: 28, onTap: onAvatarTap) : const SizedBox(width: 28),
+              child: showAvatar && (isIx || m.sender != null)
+                  ? (isIx
+                      ? GestureDetector(onTap: onAvatarTap, child: const IxLogo(size: 28, circular: true))
+                      : Avatar(user: m.sender!, size: 28, onTap: onAvatarTap))
+                  : const SizedBox(width: 28),
             ),
           Flexible(
             child: Padding(

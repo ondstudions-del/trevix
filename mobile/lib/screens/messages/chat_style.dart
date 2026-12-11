@@ -1,9 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 
 /// Colores de cada estilo del chat (las claves las define el servidor en app.chat.themes).
 class ChatPalette {
@@ -74,7 +77,28 @@ class ChatAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = conversation;
-    if (!c.isGroup) return Avatar(user: c.user, size: size, online: online);
+    if (!c.isGroup) {
+      final supportUser = context.read<AppState>().supportUsername;
+      if (isIxAccount(c.user.username, supportUsername: supportUser)) {
+        return Stack(clipBehavior: Clip.none, children: [
+          IxLogo(size: size, circular: true, glow: size >= 46),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: (size * .25).clamp(9.0, 15.0),
+              height: (size * .25).clamp(9.0, 15.0),
+              decoration: BoxDecoration(
+                color: Tx.success,
+                shape: BoxShape.circle,
+                border: Border.all(color: Tx.bg, width: 2),
+              ),
+            ),
+          ),
+        ]);
+      }
+      return Avatar(user: c.user, size: size, online: online);
+    }
     final url = c.group?.avatarUrl ?? c.user.avatarUrl;
     if (url != null) return ClipOval(child: NetImage(url, width: size, height: size));
     return Container(

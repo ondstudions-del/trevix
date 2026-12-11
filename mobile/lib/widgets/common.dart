@@ -56,7 +56,8 @@ class NetImage extends StatelessWidget {
         memCacheWidth: memW,
         memCacheHeight: memH,
         filterQuality: FilterQuality.medium,
-        fadeInDuration: const Duration(milliseconds: 220),
+        fadeInDuration: const Duration(milliseconds: 140),
+        fadeOutDuration: Duration.zero,
         placeholder: (_, __) => Container(width: width, height: height, color: Tx.surface3),
         errorWidget: (_, __, ___) => Container(
           width: width,
@@ -541,37 +542,39 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = showBack && Navigator.of(context).canPop();
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          decoration: BoxDecoration(color: Tx.alpha(Tx.bg, .78), border: Border(bottom: BorderSide(color: Tx.border))),
-          child: SafeArea(
-            bottom: false,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                height: 52,
-                child: Row(children: [
-                  if (leading != null)
-                    leading!
-                  else if (canPop)
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      onPressed: () => Navigator.of(context).maybePop(),
-                      child: const TxIcon(TxGlyph.back, size: 26, stroke: 2.2),
-                    )
-                  else
-                    const SizedBox(width: 16),
-                  Expanded(
-                    child: titleWidget ??
-                        Text(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
-                  ),
-                  ...actions,
-                  const SizedBox(width: 6),
-                ]),
-              ),
-              if (bottom != null) bottom!,
-            ]),
+    return RepaintBoundary(
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Container(
+            decoration: BoxDecoration(color: Tx.alpha(Tx.bg, .82), border: Border(bottom: BorderSide(color: Tx.border))),
+            child: SafeArea(
+              bottom: false,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(
+                  height: 52,
+                  child: Row(children: [
+                    if (leading != null)
+                      leading!
+                    else if (canPop)
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: const TxIcon(TxGlyph.back, size: 26, stroke: 2.2),
+                      )
+                    else
+                      const SizedBox(width: 16),
+                    Expanded(
+                      child: titleWidget ??
+                          Text(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
+                    ),
+                    ...actions,
+                    const SizedBox(width: 6),
+                  ]),
+                ),
+                if (bottom != null) bottom!,
+              ]),
+            ),
           ),
         ),
       ),

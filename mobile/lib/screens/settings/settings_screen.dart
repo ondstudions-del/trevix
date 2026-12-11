@@ -193,7 +193,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       case SettingsCategory.info:
         return [
-          _ChildItem(CupertinoIcons.chat_bubble_2_fill, Tx.accent, tr('Chat con IX (soporte)'), () => openSupportChat(context)),
+          _ChildItem(CupertinoIcons.chat_bubble_2_fill, Tx.accent, tr('Chat con IX (soporte)'), () => openSupportChat(context), leading: const IxLogo(size: 28)),
           _ChildItem(CupertinoIcons.doc_text, Tx.muted, tr('Términos y condiciones'), () => openInApp(context, AppConfig.web('legal.php?doc=terminos'))),
           _ChildItem(CupertinoIcons.hand_raised_fill, Tx.muted, tr('Política de privacidad'), () => openInApp(context, AppConfig.web('legal.php?doc=privacidad'))),
           _ChildItem(CupertinoIcons.info_circle, Tx.muted, tr('Política de cookies'), () => openInApp(context, AppConfig.web('legal.php?doc=cookies'))),
@@ -435,11 +435,12 @@ class _HubSection {
 }
 
 class _ChildItem {
-  const _ChildItem(this.icon, this.color, this.label, this.onTap);
+  const _ChildItem(this.icon, this.color, this.label, this.onTap, {this.leading});
   final IconData icon;
   final Color color;
   final String label;
   final VoidCallback onTap;
+  final Widget? leading;
 }
 
 class _ExpandableSection extends StatelessWidget {
@@ -546,15 +547,16 @@ class _ExpandableGroup extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(26, 11, 14, 11),
                   child: Row(children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        color: Tx.alpha(children[i].color, .14),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(children[i].icon, size: 15, color: children[i].color),
-                    ),
+                    children[i].leading ??
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Tx.alpha(children[i].color, .14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(children[i].icon, size: 15, color: children[i].color),
+                        ),
                     const SizedBox(width: 12),
                     Expanded(child: Text(children[i].label, style: Tx.body(15, weight: FontWeight.w500))),
                     Icon(CupertinoIcons.chevron_right, size: 14, color: Tx.subtle),

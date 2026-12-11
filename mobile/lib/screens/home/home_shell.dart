@@ -371,13 +371,14 @@ class _GlassNav extends StatelessWidget {
         ]),
       ),
     ]);
-    final glass = ImageFilter.blur(sigmaX: 26, sigmaY: 26);
+    final glass = ImageFilter.blur(sigmaX: 18, sigmaY: 18);
 
     // Botones de Android: barra pegada al borde que también queda detrás de los botones del sistema, para que no
     // floten sobre el contenido.
     if (docked) {
       const radius = BorderRadius.vertical(top: Radius.circular(24));
-      return DecoratedBox(
+      return RepaintBoundary(
+        child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
           boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
@@ -410,37 +411,40 @@ class _GlassNav extends StatelessWidget {
             ),
           ),
         ),
+        ),
       );
     }
 
     // Gestos de Android: la pastilla queda justo encima de la zona del gesto de inicio, sin tapar la barrita.
     final gap = bottom <= 0 ? 12.0 : (Platform.isAndroid ? bottom + 2 : bottom - 10);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(14, 0, 14, gap),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(28),
-          boxShadow: [
-            BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 140 : 34), blurRadius: 30, offset: const Offset(0, 12)),
-            BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: BackdropFilter(
-            filter: glass,
-            child: Container(
-              height: _height,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Tx.alpha(Tx.surface3, .82), Tx.alpha(Tx.surface1, .9)],
+    return RepaintBoundary(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(14, 0, 14, gap),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 140 : 34), blurRadius: 30, offset: const Offset(0, 12)),
+              BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: BackdropFilter(
+              filter: glass,
+              child: Container(
+                height: _height,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Tx.alpha(Tx.surface3, .82), Tx.alpha(Tx.surface1, .9)],
+                  ),
+                  border: Border.all(color: Tx.border),
                 ),
-                border: Border.all(color: Tx.border),
+                child: tabs,
               ),
-              child: tabs,
             ),
           ),
         ),

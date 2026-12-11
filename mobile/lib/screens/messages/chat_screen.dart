@@ -37,6 +37,7 @@ import '../../widgets/common.dart';
 import '../../widgets/emoji_picker.dart';
 import '../../widgets/gift_banner.dart';
 import '../../widgets/gif_picker.dart';
+import '../../widgets/logo.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/report_sheet.dart';
 import '../wallet/gifts_screen.dart';
@@ -131,10 +132,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // La X de la barra de ideas de la mascota la quita para siempre (se recuerda en el dispositivo).
   static const _petTipsDismissedKey = 'pet_tips_bar_dismissed';
 
+  bool _ixAwaitingReply = false;
+  Timer? _ixTimeout;
+  final List<Timer> _ixPollTimers = [];
+
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
   String get _partnerName => _conversation?.title ?? _user?.displayName ?? '';
   bool get _isGroup => _conversation?.isGroup ?? false;
+  bool get _isIxChat => !_isGroup && isIxAccount(_user?.username, supportUsername: context.read<AppState>().supportUsername);
   bool get _canWrite => _conversation?.blockedReason == null;
   ChatPalette get _palette => ChatPalette.of(_conversation?.theme);
   int get _myId => context.read<AppState>().me?.user.id ?? 0;
@@ -206,6 +212,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _signalTyping(false);
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
+    _cancelIxTimers();
     _persistCache();
     _expiry?.cancel();
     _recordTimer?.cancel();
@@ -236,7 +243,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _startPolling() {
     _poll?.cancel();
     if (_id == null) return;
-    _poll = Timer.periodic(Duration(milliseconds: _othersTyping.isEmpty ? 2500 : 1500), (_) => _pollOnce());
+    _poll = Timer.periodic(Duration(milliseconds: (_othersTyping.isEmpty && !_ixAwaitingReply) ? 2500 : 1400), (_) => _pollOnce());
+  }
+
+  void _cancelIxTimers() {
+    _ixTimeout?.cancel();
+    _ixTimeout = null;
+    for (final t in _ixPollTimers) {
+      t.cancel();
+    }
+    _ixPollTimers.clear();
+  }
+
+  void _triggerIxThinking() {
+    if (!_isIxChat || !mounted) return;
+    _cancelIxTimers();
+    setState(() => _ixAwaitingReply = true);
+    for (final ms in const [1300, 2700, 4400, 6800]) {
+      _ixPollTimers.add(Timer(Duration(milliseconds: ms), () {
+        if (mounted && _ixAwaitingReply) unawaited(_pollOnce());
+      }));
+    }
+    _ixTimeout = Timer(const Duration(seconds: 26), () {
+      if (mounted && _ixAwaitingReply) setState(() => _ixAwaitingReply = false);
+    });
+  }
+
+  void _sendIxPrompt(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || !_canWrite) return;
+    HapticFeedback.selectionClick();
+    _sendOptimistic(trimmed);
   }
 
   /// Avisa que escribes (como mucho cada 3 s; el servidor lo olvida a los 6 s) o que dejaste de hacerlo.
@@ -549,6 +586,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final typingChanged = typing.isEmpty != _othersTyping.isEmpty;
       setState(() {
         _othersTyping = typing;
+        if (fresh.any((m) => !m.isMine)) {
+          _ixAwaitingReply = false;
+          _cancelIxTimers();
+        }
         _messages.addAll(fresh);
         for (final m in _messages) {
           final change = updated[m.id];
@@ -1207,6 +1248,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _startPolling();
         unawaited(_reloadConversation());
       }
+      if (_isIxChat) _triggerIxThinking();
       unawaited(_pollOnce());
     } on E2eeLocked {
       if (!mounted) return;
@@ -1271,6 +1313,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           last: true,
           avatarSlot: true,
           showAvatar: false,
+          isIx: _isIxChat,
           replyName: (r) => r.isMine ? tr('Tú') : r.senderName,
           onLongPress: () {
             if (m.failed) _pendingMenu(m);
@@ -1757,7 +1800,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final c = _conversation;
     final blocked = c?.blockedReason;
-    final accent = _palette.accent;
+    final isIx = _isIxChat;
+    final accent = isIx ? Tx.accent : _palette.accent;
+    final canSeeActivity = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
+    final resolvedWallpaper = ChatWallpaper.resolve(c?.wallpaper);
+    final ixThinking = isIx && (_ixAwaitingReply || _othersTyping.isNotEmpty);
     return Scaffold(
       appBar: GlassBar(
         titleWidget: c == null && _user == null
@@ -1766,11 +1813,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 behavior: HitTestBehavior.opaque,
                 onTap: c != null ? _openInfo : null,
                 child: Row(children: [
-                  if (c != null)
+                  if (isIx)
+                    Stack(clipBehavior: Clip.none, children: [
+                      const IxLogo(size: 38, circular: true, glow: true),
+                      Positioned(
+                        right: -1,
+                        bottom: -1,
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: Tx.success,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Tx.bg, width: 2),
+                          ),
+                        ),
+                      ),
+                    ])
+                  else if (c != null)
                     ChatAvatar(
                       conversation: c,
                       size: 38,
-                      online: (context.watch<AppState>().me?.setting('show_activity') ?? true) && _online && !c.isGroup,
+                      online: canSeeActivity && _online && !c.isGroup,
                     )
                   else if (_user != null)
                     Avatar(user: _user!, size: 38),
@@ -1779,10 +1843,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Row(children: [
                         Flexible(
-                          child: Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w700)),
+                          child: isIx
+                              ? GradientText(
+                                  _partnerName.isEmpty ? 'IX' : _partnerName,
+                                  style: Tx.display(17, weight: FontWeight.w700),
+                                )
+                              : Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w700)),
                         ),
                         if (!(c?.isGroup ?? true) && (_user?.isVerified ?? false)) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
-                        if (_pet?.showPet == true) ...[
+                        if (isIx) ...[const SizedBox(width: 5), const IxBadge(compact: true)],
+                        if (!isIx && _pet?.showPet == true) ...[
                           const SizedBox(width: 6),
                           PetStreakChip(
                             days: _pet!.streakDays,
@@ -1794,19 +1864,34 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         ],
                       ]),
                       Row(children: [
-                        if (c?.e2ee ?? false) ...[Icon(CupertinoIcons.lock_fill, size: 10, color: Tx.subtle), const SizedBox(width: 3)],
+                        if (!isIx && (c?.e2ee ?? false)) ...[Icon(CupertinoIcons.lock_fill, size: 10, color: Tx.subtle), const SizedBox(width: 3)],
                         if ((c?.disappearSeconds ?? 0) > 0) ...[Icon(CupertinoIcons.timer, size: 11, color: accent), const SizedBox(width: 3)],
+                        if (isIx) ...[
+                          Container(
+                            width: 6,
+                            height: 6,
+                            margin: const EdgeInsets.only(right: 5),
+                            decoration: BoxDecoration(
+                              color: ixThinking ? Tx.accent : Tx.success,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
                         Flexible(
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 200),
                             child: Text(
-                              _subtitle(),
-                              key: ValueKey(_othersTyping.isNotEmpty),
+                              isIx ? (ixThinking ? tr('IX está pensando…') : tr('Asistente IA oficial · 24/7')) : _subtitle(),
+                              key: ValueKey(isIx ? ixThinking : _othersTyping.isNotEmpty),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Tx.body(12,
-                                  weight: _othersTyping.isNotEmpty ? FontWeight.w600 : FontWeight.w400,
-                                  color: _othersTyping.isNotEmpty ? accent : (_online && !_isGroup ? Tx.success : Tx.subtle)),
+                              style: Tx.body(
+                                12,
+                                weight: (isIx ? ixThinking : _othersTyping.isNotEmpty) ? FontWeight.w600 : FontWeight.w400,
+                                color: isIx
+                                    ? (ixThinking ? Tx.accent : Tx.muted)
+                                    : (_othersTyping.isNotEmpty ? accent : (_online && !_isGroup ? Tx.success : Tx.subtle)),
+                              ),
                             ),
                           ),
                         ),
@@ -1816,7 +1901,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ]),
               ),
         actions: [
-          if (c != null && !c.isGroup) ...[
+          if (!isIx && c != null && !c.isGroup) ...[
             if (LiveKitConfig.of(context)?.audioCalls ?? false)
               IconButton(
                 onPressed: () => startAudioCallToUser(context, _user!),
@@ -1838,9 +1923,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           Column(children: [
             if ((c?.pinned ?? const []).isNotEmpty) _pinnedBanner(c!.pinned),
             if (_locked) _lockedBanner(),
-            if (_unreadSent > 0) _unreadSentBanner(),
-            if (_pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
-            Expanded(child: ChatWallpaper(name: ChatWallpaper.resolve(c?.wallpaper), child: _body())),
+            if (!isIx && _unreadSent > 0) _unreadSentBanner(),
+            if (!isIx && _pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
+            Expanded(
+              child: isIx && resolvedWallpaper == 'none'
+                  ? _IxBackdrop(child: _body())
+                  : ChatWallpaper(name: resolvedWallpaper, child: _body()),
+            ),
             if (blocked != null)
               Container(
                 width: double.infinity,
@@ -1855,7 +1944,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ]),
               )
             else ...[
-              if (_pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
+              if (isIx && !_typing && !_recording && _voicePath == null && _messages.isNotEmpty)
+                _IxQuickPrompts(onSelect: _sendIxPrompt),
+              if (!isIx && _pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
                 PetAttentionTipsBar(
                   tips: _pet!.attentionTips,
                   highlight: _pet!.needsAttentionToday,
@@ -1865,10 +1956,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
                   },
                 ),
-              _composer(busyWallpaper: ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(c?.wallpaper))),
+              _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
             ],
           ]),
-          if (_pet != null && _pet!.showPet)
+          if (!isIx && _pet != null && _pet!.showPet)
             PetFloatingBubble(
               key: ValueKey('pet-bubble-${_id ?? 0}-${_pet!.stage}'),
               pet: _pet!,
@@ -1977,7 +2068,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             _load();
           });
     }
-    if (_messages.isEmpty && _pending.isEmpty && _othersTyping.isEmpty) {
+    if (_messages.isEmpty && _pending.isEmpty && _othersTyping.isEmpty && !_ixAwaitingReply) {
+      if (_isIxChat) {
+        return _IxHeroEmpty(name: _partnerName.isEmpty ? 'IX' : _partnerName, onPrompt: _sendIxPrompt);
+      }
       final c = _conversation;
       final user = _user;
       return Center(
@@ -2000,6 +2094,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       );
     }
+    final isIx = _isIxChat;
+    final showThinking = _othersTyping.isNotEmpty || (isIx && _ixAwaitingReply);
     final lastMine = _messages.lastWhere((m) => m.isMine && !m.isSystem, orElse: () => Message(id: 0, conversationId: 0)).id;
     final onWallpaper = ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(_conversation?.wallpaper));
     final seen = _seenMap();
@@ -2011,10 +2107,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         reverse: true,
         addAutomaticKeepAlives: false,
         padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-        itemCount: _messages.length + _pending.length + (_older != null ? 1 : 0) + (_othersTyping.isNotEmpty ? 1 : 0),
+        itemCount: _messages.length + _pending.length + (_older != null ? 1 : 0) + (showThinking ? 1 : 0),
         itemBuilder: (context, row) {
-          if (_othersTyping.isNotEmpty && row == 0) return _TypingBubble(label: _isGroup ? _typingText() : null);
-          var i = _othersTyping.isNotEmpty ? row - 1 : row;
+          if (showThinking && row == 0) {
+            return isIx ? const _IxThinkingBubble() : _TypingBubble(label: _isGroup ? _typingText() : null);
+          }
+          var i = showThinking ? row - 1 : row;
           if (i < _pending.length) return _pendingRow(_pending[_pending.length - 1 - i], palette, onWallpaper);
           i -= _pending.length;
           if (i >= _messages.length) return const Loading(padding: 16);
@@ -2057,30 +2155,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         onWallpaper: onWallpaper,
                         timeColor: metaOnWallpaper,
                         highlight: _highlight == m.id,
-                      showName: _isGroup && first,
-                      avatarSlot: true,
-                      showAvatar: last && (m.sender != null || !_isGroup),
-                      replyName: (r) => r.isMine ? tr('Tú') : (_isGroup ? r.senderName : _partnerName),
-                      onAvatarTap: m.sender != null ? () => openProfile(context, m.sender!.username) : null,
-                      onLongPress: () => _messageMenu(m),
-                      onDoubleTap: m.deleted || m.viewOnce != null ? null : () => _react(m, _options.reactions.isEmpty ? '🖤' : _options.reactions.first),
-                      onReplyTap: m.reply != null && m.reply!.available ? () => _jumpTo(m.reply!.id) : null,
-                      onLocationTap: () {
-                        final loc = m.location ?? MessageLocation.maybe(m.payload?.location);
-                        if (loc != null) _openLocation(loc);
-                      },
-                      onViewOnce: () => _openViewOnce(m),
-                      onUnlock: m.encrypted && !e2ee.ready ? _unlock : null,
+                        showName: _isGroup && first,
+                        avatarSlot: true,
+                        showAvatar: last && (isIx || m.sender != null || !_isGroup),
+                        isIx: isIx,
+                        replyName: (r) => r.isMine ? tr('Tú') : (_isGroup ? r.senderName : _partnerName),
+                        onAvatarTap: m.sender != null ? () => openProfile(context, m.sender!.username) : null,
+                        onLongPress: () => _messageMenu(m),
+                        onDoubleTap: m.deleted || m.viewOnce != null ? null : () => _react(m, _options.reactions.isEmpty ? '🖤' : _options.reactions.first),
+                        onReplyTap: m.reply != null && m.reply!.available ? () => _jumpTo(m.reply!.id) : null,
+                        onLocationTap: () {
+                          final loc = m.location ?? MessageLocation.maybe(m.payload?.location);
+                          if (loc != null) _openLocation(loc);
+                        },
+                        onViewOnce: () => _openViewOnce(m),
+                        onUnlock: m.encrypted && !e2ee.ready ? _unlock : null,
                         onPollVote: _canWrite ? _votePoll : null,
                       ),
                     ),
                   ),
-                if (seenBy != null && seenBy.isNotEmpty)
+                if (!isIx && seenBy != null && seenBy.isNotEmpty)
                   Align(
                     alignment: Alignment.centerRight,
                     child: Padding(padding: const EdgeInsets.only(top: 3, right: 2), child: SeenAvatars(users: seenBy, size: 15)),
                   )
-                else if (m.id == lastMine && m.isMine && !m.deleted && !_isGroup)
+                else if (!isIx && m.id == lastMine && m.isMine && !m.deleted && !_isGroup)
                   Align(
                     alignment: Alignment.centerRight,
                     child: Padding(
@@ -2106,7 +2205,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final gif = _gif;
     final reply = _replyTo;
     final state = context.read<AppState>();
-    final accent = _palette.accent;
+    final isIx = _isIxChat;
+    final accent = isIx ? Tx.accent : _palette.accent;
     final barFill = busyWallpaper
         ? (Tx.isDark ? const Color(0xE80F0F12) : const Color(0xF2FFFFFF))
         : (Tx.isDark ? Tx.surface1 : const Color(0xFFFAFBFC));
@@ -2143,7 +2243,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         else ...[
           if (gif != null) GifAttachment(gif: gif, onRemove: () => setState(() => _gif = null)),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (_typing)
+            if (isIx) ...[
+              _ComposerIcon(icon: CupertinoIcons.photo_fill, color: accent, onTap: () => _pickPhoto(ImageSource.gallery)),
+              if (state.feature('voice_notes')) _ComposerIcon(icon: CupertinoIcons.mic_fill, color: accent, onTap: _startRecording),
+            ] else if (_typing)
               _ComposerIcon(icon: CupertinoIcons.chevron_right, color: accent, onTap: () => setState(() => _typing = false))
             else ...[
               _ComposerIcon(
@@ -2163,7 +2266,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 decoration: BoxDecoration(
                   color: fieldFill,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: _focus.hasFocus ? accent.withAlpha(90) : (busyWallpaper && !Tx.isDark ? Colors.black.withAlpha(18) : Tx.border.withAlpha(140))),
+                  border: Border.all(
+                    color: _focus.hasFocus
+                        ? accent.withAlpha(isIx ? 140 : 90)
+                        : (isIx
+                            ? Tx.alpha(Tx.accent, .22)
+                            : (busyWallpaper && !Tx.isDark ? Colors.black.withAlpha(18) : Tx.border.withAlpha(140))),
+                  ),
                 ),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Expanded(
@@ -2177,7 +2286,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       style: Tx.body(15.5),
                       onTap: () => setState(() => _typing = _input.text.trim().isNotEmpty),
                       decoration: InputDecoration(
-                        hintText: tr('Mensaje'),
+                        hintText: isIx ? tr('Pregúntale a IX…') : tr('Mensaje'),
                         hintStyle: Tx.body(15.5, color: Tx.subtle),
                         counterText: '',
                         border: InputBorder.none,
@@ -2186,13 +2295,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  GestureDetector(
-                    onTap: _pickEmoji,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 8, 10, 8),
-                      child: Icon(CupertinoIcons.smiley_fill, color: accent, size: 24),
+                  if (!isIx)
+                    GestureDetector(
+                      onTap: _pickEmoji,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 10, 8),
+                        child: Icon(CupertinoIcons.smiley_fill, color: accent, size: 24),
+                      ),
                     ),
-                  ),
                 ]),
               ),
             ),
@@ -2205,6 +2315,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   return const SizedBox(width: 44, height: 40, child: Center(child: CupertinoActivityIndicator()));
                 }
                 if (!hasContent) {
+                  if (isIx) {
+                    return Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: Tx.surface3, shape: BoxShape.circle, border: Border.all(color: Tx.border)),
+                      child: Icon(CupertinoIcons.arrow_up, color: Tx.subtle, size: 20),
+                    );
+                  }
                   return GestureDetector(
                     onTap: _quickLike,
                     child: const SizedBox(width: 44, height: 40, child: Center(child: Text('👍', style: TextStyle(fontSize: 26)))),
@@ -2215,8 +2333,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   child: Container(
                     width: 44,
                     height: 44,
-                    decoration: BoxDecoration(gradient: _palette.gradient, shape: BoxShape.circle, boxShadow: [BoxShadow(color: accent.withAlpha(70), blurRadius: 8, offset: const Offset(0, 3))]),
-                    child: const Icon(CupertinoIcons.paperplane_fill, color: Colors.white, size: 22),
+                    decoration: BoxDecoration(
+                      gradient: isIx ? Tx.brand : _palette.gradient,
+                      shape: BoxShape.circle,
+                      boxShadow: [BoxShadow(color: (isIx ? Tx.brandColors.core : accent).withAlpha(80), blurRadius: 10, offset: const Offset(0, 3))],
+                    ),
+                    child: Icon(isIx ? CupertinoIcons.arrow_up : CupertinoIcons.paperplane_fill, color: Colors.white, size: isIx ? 21 : 22),
                   ),
                 );
               },
@@ -2411,6 +2533,275 @@ class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderS
         width: 8,
         height: 8,
         decoration: BoxDecoration(color: Tx.alpha(Tx.muted, .55 + .45 * wave), shape: BoxShape.circle),
+      ),
+    );
+  }
+}
+
+/// Fondo atmosférico sutil para el chat oficial con IX (sin imágenes pesadas; 60/120 fps).
+class _IxBackdrop extends StatelessWidget {
+  const _IxBackdrop({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Tx.brandColors;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: Tx.bg),
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0, -0.85),
+                radius: 1.15,
+                colors: [
+                  Tx.alpha(b.core, Tx.isDark ? .18 : .09),
+                  Tx.alpha(b.tertiary, Tx.isDark ? .07 : .04),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.45, 1.0],
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+/// Pantalla de bienvenida del chat con IX cuando aún no hay mensajes: logo con brillo y accesos rápidos.
+class _IxHeroEmpty extends StatelessWidget {
+  const _IxHeroEmpty({required this.name, required this.onPrompt});
+
+  final String name;
+  final ValueChanged<String> onPrompt;
+
+  @override
+  Widget build(BuildContext context) {
+    final prompts = <(IconData, String, String)>[
+      (CupertinoIcons.checkmark_seal_fill, tr('Verificado'), tr('¿Cómo puedo obtener la insignia de verificado?')),
+      (CupertinoIcons.ant_fill, tr('Reportar un error'), tr('Encontré un error en la app y quiero reportarlo')),
+      (CupertinoIcons.lock_shield_fill, tr('Privacidad y seguridad'), tr('¿Cómo protejo mi cuenta y mi privacidad?')),
+      (CupertinoIcons.lightbulb_fill, tr('Sugerir una mejora'), tr('Tengo una idea para mejorar TREVIX')),
+    ];
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const IxLogo(size: 76, glow: true, ring: true),
+          const SizedBox(height: 18),
+          GradientText(tr('Hola, soy {name}', {'name': name}), style: Tx.display(25, weight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Text(
+              tr('Tu asistente inteligente de TREVIX. Resuelvo dudas, registro errores y paso tus ideas al equipo.'),
+              textAlign: TextAlign.center,
+              style: Tx.body(14, color: Tx.muted, height: 1.45),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              _ixCapabilityPill(CupertinoIcons.bolt_fill, tr('Respuestas al instante')),
+              _ixCapabilityPill(CupertinoIcons.shield_lefthalf_fill, tr('Soporte oficial')),
+            ],
+          ),
+          const SizedBox(height: 22),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final p in prompts)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 9),
+                    child: Material(
+                      color: Tx.surface2,
+                      borderRadius: BorderRadius.circular(16),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onPrompt(p.$3),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Tx.border),
+                          ),
+                          child: Row(children: [
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(10)),
+                              child: Icon(p.$1, size: 16, color: Tx.accent),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(p.$2, style: Tx.body(14, weight: FontWeight.w600)),
+                                Text(p.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted)),
+                              ]),
+                            ),
+                            Icon(CupertinoIcons.arrow_up_right, size: 15, color: Tx.subtle),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _ixCapabilityPill(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        gradient: Tx.brandSoft,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Tx.alpha(Tx.accent, .28)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 13, color: Tx.accent),
+        const SizedBox(width: 5),
+        Text(label, style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent)),
+      ]),
+    );
+  }
+}
+
+/// Chips rápidos sobre el compositor del chat con IX para consultas frecuentes con un toque.
+class _IxQuickPrompts extends StatelessWidget {
+  const _IxQuickPrompts({required this.onSelect});
+
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(IconData, String, String)>[
+      (CupertinoIcons.checkmark_seal_fill, tr('Verificado'), tr('¿Cómo puedo obtener la insignia de verificado?')),
+      (CupertinoIcons.ant_fill, tr('Reportar error'), tr('Quiero reportar un error en la app')),
+      (CupertinoIcons.lock_shield_fill, tr('Privacidad'), tr('¿Cómo gestiono la privacidad de mi cuenta?')),
+      (CupertinoIcons.lightbulb_fill, tr('Sugerencia'), tr('Tengo una sugerencia para TREVIX')),
+      (CupertinoIcons.person_2_fill, tr('Equipo humano'), tr('Necesito hablar con una persona del equipo de soporte')),
+    ];
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: Tx.surface1,
+        border: Border(top: BorderSide(color: Tx.border)),
+      ),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final item = items[i];
+          return GestureDetector(
+            onTap: () => onSelect(item.$3),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: Tx.surface2,
+                borderRadius: BorderRadius.circular(99),
+                border: Border.all(color: Tx.alpha(Tx.accent, .24)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(item.$1, size: 13, color: Tx.accent),
+                const SizedBox(width: 6),
+                Text(item.$2, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.text)),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Indicador animado «IX está pensando…» con el logo de IX mientras llega la respuesta.
+class _IxThinkingBubble extends StatefulWidget {
+  const _IxThinkingBubble();
+
+  @override
+  State<_IxThinkingBubble> createState() => _IxThinkingBubbleState();
+}
+
+class _IxThinkingBubbleState extends State<_IxThinkingBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1150))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(right: 8),
+            child: IxLogo(size: 28, circular: true, glow: true),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              color: Tx.isDark ? Tx.surface2 : Tx.surface1,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(18),
+                topRight: Radius.circular(18),
+                bottomRight: Radius.circular(18),
+                bottomLeft: Radius.circular(6),
+              ),
+              border: Border.all(color: Tx.alpha(Tx.accent, .32)),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              AnimatedBuilder(
+                animation: _c,
+                builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+                  for (var i = 0; i < 3; i++) ...[
+                    if (i > 0) const SizedBox(width: 4.5),
+                    _dot(i),
+                  ],
+                ]),
+              ),
+              const SizedBox(width: 10),
+              Text(tr('IX está pensando…'), style: Tx.body(13, weight: FontWeight.w600, color: Tx.accent)),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dot(int i) {
+    final t = (_c.value - i * .18) % 1.0;
+    final wave = t < .5 ? math.sin(t * 2 * math.pi) : 0.0;
+    return Transform.translate(
+      offset: Offset(0, -3.5 * wave),
+      child: Container(
+        width: 7,
+        height: 7,
+        decoration: BoxDecoration(
+          gradient: Tx.brand,
+          shape: BoxShape.circle,
+          boxShadow: wave > .4 ? [BoxShadow(color: Tx.alpha(Tx.brandColors.core, .5), blurRadius: 6)] : null,
+        ),
       ),
     );
   }

@@ -18,6 +18,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/account_switcher.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 import '../../widgets/settings_tiles.dart';
 import '../admin/team_hub_screen.dart';
 import '../auth/device_link_screens.dart';
@@ -523,6 +524,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
             SettingsRow(
               icon: CupertinoIcons.chat_bubble_2_fill,
               color: Tx.accent,
+              leading: const IxLogo(size: 32),
               label: tr('Chat con IX (soporte)'),
               subtitle: tr('Dudas sobre la app, privacidad y normas'),
               onTap: () => openSupportChat(context),

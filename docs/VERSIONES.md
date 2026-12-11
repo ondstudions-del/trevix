@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## OND 4.5.0 (compilación de Android 181)
+- **Optimización y fluidez**: caché de tipografías (`Tx.display` / `Tx.body`) sin recrear `GoogleFonts` en cada fotograma, arranque paralelo de preferencias, `PagedView` optimizado (`cacheExtent` y menor uso de RAM), desenfoque glass más ligero con `RepaintBoundary`, y menos reconstrucciones en Chats y Bandeja (`context.select`).
+- **Tamaño de la app reducido**: exclusión de 14 extensiones nativas no usadas de Agora (~36 MB menos por ABI), minificación y recorte de recursos con R8 (`isMinifyEnabled` + `isShrinkResources`), símbolos de depuración separados (`--split-debug-info`), y compresión de audio y recursos internos (`bienvenida.mp3` y gráficos).
+- **Logo oficial de IX**: nuevo emblema vectorial geométrico `IxLogo` con chispa IA y degradado de marca TREVIX, visible en el chat con IX, bandeja de mensajes, acceso rápido y Ajustes.
+- **Chat con IX rediseñado**: cabecera dedicada con insignia `IA` y estado en vivo, fondo atmosférico sutil, bienvenida con accesos rápidos, chips de consulta en un toque, indicador animado «IX está pensando…» con sondeo rápido de respuesta, burbujas modernas y compositor enfocado.
+
 ## Alpha 4.3.30 (compilación de Android 180)
 - Chats cifrados: cifrar y descifrar fotos y videos ocurre en segundo plano (ya no congela la app ni provoca ANR).
 - Android 15+: diseño de borde a borde habilitado en toda la app.

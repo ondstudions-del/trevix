@@ -64,15 +64,20 @@ jobs:
 
       - name: Versión de la app
         run: |
-          # pubspec «version: 3.8.0+90» → AppConfig «Alpha 3.8» (patch .0 solo semver; ver docs/VERSIONES.md).
+          # pubspec «version: 4.5.0+181» → AppConfig «OND 4.5.0» (o «Alpha X.Y» en versiones anteriores).
           v=$(sed -nE 's/^version: *([0-9]+(\.[0-9]+)+)\+.*/\1/p' pubspec.yaml)
           [ -n "$v" ] || { echo "::error::No se encontró la versión en pubspec.yaml"; exit 1; }
-          v_alpha=$v
-          if [[ "$v_alpha" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
-            v_alpha="${v_alpha%.0}"
+          app_v=$(sed -nE "s/.*version = '([^']+)'.*/\1/p" lib/core/config.dart | head -n 1)
+          [ -n "$app_v" ] || { echo "::error::No se encontró AppConfig.version en lib/core/config.dart"; exit 1; }
+          v_short=$v
+          if [[ "$v_short" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
+            v_short="${v_short%.0}"
           fi
-          grep -q "version = 'Alpha $v_alpha'" lib/core/config.dart || { echo "::error::AppConfig.version no coincide con pubspec (esperado Alpha $v_alpha, leído $v)"; exit 1; }
-          echo "APP_VERSION=Alpha $v_alpha" >> "$GITHUB_ENV"
+          case "$app_v" in
+            *"$v"|*"$v_short") ;;
+            *) echo "::error::AppConfig.version ($app_v) no coincide con pubspec ($v)"; exit 1 ;;
+          esac
+          echo "APP_VERSION=$app_v" >> "$GITHUB_ENV"
 
       - name: Icono de la app
         run: dart run flutter_launcher_icons
@@ -247,7 +252,7 @@ jobs:
 
       - name: Compilar (sin firmar)
         id: compile
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --split-debug-info=build/ios/symbols
 
       - name: Verificar iconos alternativos en el .app
         id: verify_icons
