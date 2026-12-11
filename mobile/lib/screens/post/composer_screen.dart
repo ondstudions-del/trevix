@@ -597,6 +597,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
   }
 
   /// Duración del video en segundos (null si el teléfono no puede leerla; el servidor la vuelve a comprobar).
+  Future<void> _previewVideo(String path) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withAlpha(235),
+      builder: (_) => _VideoPreviewDialog(path: path),
+    );
+  }
+
   Future<double?> _videoLength(String path) async {
     final c = VideoPlayerController.file(File(path));
     try {
@@ -1563,6 +1571,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
         ),
       if (_video != null)
         _Thumb(
+          onTap: () => _previewVideo(_video!.path),
           child: Stack(fit: StackFit.expand, children: [
             ColoredBox(color: Tx.surface3),
             if (_poster != null) filtered(_reelFilter, Image.file(File(_poster!), fit: BoxFit.cover)),
@@ -1723,17 +1732,19 @@ class _ComposerScreenState extends State<ComposerScreen> {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.child, this.onRemove});
+  const _Thumb({required this.child, this.onRemove, this.onTap});
 
   final Widget child;
   final VoidCallback? onRemove;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final content = ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(width: 120, height: 150, child: child));
     return Padding(
       padding: const EdgeInsets.only(right: 10),
       child: Stack(children: [
-        ClipRRect(borderRadius: BorderRadius.circular(16), child: SizedBox(width: 120, height: 150, child: child)),
+        onTap != null ? GestureDetector(onTap: onTap, child: content) : content,
         if (onRemove != null)
           Positioned(
             top: 6,
@@ -1748,6 +1759,84 @@ class _Thumb extends StatelessWidget {
             ),
           ),
       ]),
+    );
+  }
+}
+
+class _VideoPreviewDialog extends StatefulWidget {
+  const _VideoPreviewDialog({required this.path});
+  final String path;
+
+  @override
+  State<_VideoPreviewDialog> createState() => _VideoPreviewDialogState();
+}
+
+class _VideoPreviewDialogState extends State<_VideoPreviewDialog> {
+  late final VideoPlayerController _c = VideoPlayerController.file(File(widget.path));
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.initialize().then((_) {
+      if (!mounted) return;
+      _c.setLooping(true);
+      _c.play();
+      setState(() => _ready = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (!_ready) return;
+    _c.value.isPlaying ? _c.pause() : _c.play();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TxDark.scope(
+      context,
+      SafeArea(
+        child: Stack(children: [
+          Center(
+            child: _ready
+                ? GestureDetector(
+                    onTap: _toggle,
+                    child: AspectRatio(
+                      aspectRatio: _c.value.aspectRatio > 0 ? _c.value.aspectRatio : 9 / 16,
+                      child: Stack(alignment: Alignment.center, children: [
+                        VideoPlayer(_c),
+                        if (!_c.value.isPlaying)
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(color: Colors.black.withAlpha(140), shape: BoxShape.circle),
+                            child: const Icon(CupertinoIcons.play_fill, color: Colors.white, size: 36),
+                          ),
+                      ]),
+                    ),
+                  )
+                : const Loading(),
+          ),
+          Positioned(
+            top: 12,
+            right: 12,
+            child: IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: Colors.black.withAlpha(150), shape: BoxShape.circle),
+                child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 20),
+              ),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 }

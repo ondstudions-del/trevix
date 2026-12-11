@@ -298,7 +298,10 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       _video = v;
       setState(() {});
       try {
-        await v.initialize();
+        final hasSong = current.song != null && current.song!.available;
+        final initFuture = v.initialize();
+        final songFuture = hasSong ? songPlayer.prepare(_songKey, current.song!, clip: true) : Future<bool>.value(false);
+        await Future.wait([initFuture, songFuture]);
         if (_video != v || !mounted) return;
         if (current.live) {
           // Foto en movimiento: el video corto se repite sin sonido el tiempo de una foto.
@@ -308,11 +311,11 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
         } else {
           _progress.duration = v.value.duration > Duration.zero ? v.value.duration : const Duration(seconds: 15);
         }
-        if (current.song != null && current.song!.available) {
+        if (hasSong) {
           await v.setVolume(0);
-          songPlayer.play(_songKey, current.song!, clip: true, loop: true);
         }
         if (!_paused) {
+          if (hasSong) songPlayer.resume(_songKey);
           await v.play();
           _progress.forward(from: 0);
         }

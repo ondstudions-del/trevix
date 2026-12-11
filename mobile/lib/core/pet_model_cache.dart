@@ -13,7 +13,6 @@ class PetModelCache {
 
   static Future<void> warmAssets() async {
     if (_assetsWarmed) return;
-    _assetsWarmed = true;
     // Pósters + modelos de emotes a la carpeta local (uso posterior sin internet).
     unawaited(PetEmoteAssets.warmAll());
     await PetAssets.ensureLatest();
@@ -21,17 +20,31 @@ class PetModelCache {
       resolveUrl('dragon_egg'),
       resolveUrl('baby_dragon'),
     ]);
+    // Solo marcar caliente si el bebé ya está (si falta, se reintentará al abrir la ficha).
+    if (await PetAssets.localPath('baby_dragon') != null && await PetAssets.localPath('dragon_egg') != null) {
+      _assetsWarmed = true;
+    }
   }
 
   static Future<String?> resolveUrl(String key) async {
+    // Si el archivo local no está, no reutilizar URL cacheada (falla típica tras eclosionar).
+    if (await PetAssets.localPath(key) == null) {
+      srcByKey.remove(key);
+      await PetAssets.ensureLatest();
+      if (await PetAssets.localPath(key) == null) await PetAssets.ensureKey(key);
+    }
     final hit = srcByKey[key];
     if (hit != null) return hit;
-    if (await PetAssets.localPath(key) == null) {
-      await PetAssets.ensureLatest();
-    }
     final url = await PetModelServer.urlFor(key);
     if (url != null) srcByKey[key] = url;
     return url;
+  }
+
+  /// Tras eclosionar: fuerza baby_dragon en disco y limpia la URL en memoria.
+  static Future<String?> ensureBabyReady() async {
+    srcByKey.remove('baby_dragon');
+    await PetAssets.ensureKey('baby_dragon');
+    return resolveUrl('baby_dragon');
   }
 
   static String keyForStage(String stage) => stage == 'baby' ? 'baby_dragon' : 'dragon_egg';

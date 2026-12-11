@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' show Contact;
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -249,11 +252,12 @@ class _InviteContactsScreenState extends State<InviteContactsScreen> {
   String? _error;
   final _search = TextEditingController();
 
-  String get _message {
+  String get _inviteUrl {
     final user = context.read<AppState>().me?.user.username ?? '';
-    final url = user.isNotEmpty ? AppConfig.registerInviteUrl(user) : AppConfig.web('register.php');
-    return tr('Únete a mí en TREVIX, la red social para conectar, compartir y descubrir: {url}', {'url': url});
+    return user.isNotEmpty ? AppConfig.registerInviteUrl(user) : AppConfig.web('register.php');
   }
+
+  String get _message => tr('Únete a mí en TREVIX, la red social para conectar, compartir y descubrir: {url}', {'url': _inviteUrl});
 
   @override
   void initState() {
@@ -282,11 +286,73 @@ class _InviteContactsScreenState extends State<InviteContactsScreen> {
     }
   }
 
+  Future<void> _sendSms([String phone = '']) async {
+    final sep = Platform.isIOS ? '&' : '?';
+    final uri = Uri.parse('sms:$phone${sep}body=${Uri.encodeComponent(_message)}');
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) toast(context, tr('No se pudo abrir Mensajes.'), error: true);
+  }
+
+  Future<void> _sendWhatsApp([String phone = '']) async {
+    final digits = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    final base = digits.isNotEmpty ? 'https://wa.me/$digits' : 'https://wa.me/';
+    final uri = Uri.parse('$base?text=${Uri.encodeComponent(_message)}');
+    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) toast(context, tr('No se pudo abrir WhatsApp.'), error: true);
+  }
+
+  Future<void> _copyLink() async {
+    await Clipboard.setData(ClipboardData(text: _inviteUrl));
+    if (mounted) toast(context, tr('Enlace de invitación copiado.'));
+  }
+
   Future<void> _invite(Contact c) async {
     final phone = c.phones.first.number.replaceAll(RegExp(r'[^0-9+]'), '');
     if (phone.isEmpty) return;
-    final ok = await launchUrl(Uri.parse('sms:$phone&body=${Uri.encodeComponent(_message)}'));
-    if (!ok && mounted) toast(context, tr('No se pudo abrir Mensajes.'), error: true);
+    actionSheet(context, [
+      SheetAction('WhatsApp', CupertinoIcons.chat_bubble_text_fill, () => _sendWhatsApp(phone)),
+      SheetAction(tr('Enviar SMS'), CupertinoIcons.chat_bubble, () => _sendSms(phone)),
+    ]);
+  }
+
+  Widget _referralCard() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(18), border: Border.all(color: Tx.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(tr('Tu enlace de referido'), style: Tx.body(14.5, weight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(_inviteUrl, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted)),
+        const SizedBox(height: 12),
+        Row(children: [
+          Expanded(
+            child: GradientButton(
+              label: 'WhatsApp',
+              height: 40,
+              icon: CupertinoIcons.chat_bubble_text_fill,
+              onPressed: () => _sendWhatsApp(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: SoftButton(
+              label: 'SMS',
+              height: 40,
+              icon: CupertinoIcons.chat_bubble,
+              onPressed: () => _sendSms(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SoftButton(
+            label: tr('Copiar'),
+            height: 40,
+            icon: CupertinoIcons.doc_on_doc,
+            onPressed: _copyLink,
+          ),
+        ]),
+      ]),
+    );
   }
 
   @override
@@ -305,52 +371,57 @@ class _InviteContactsScreenState extends State<InviteContactsScreen> {
           ),
         ],
       ),
-      body: _error != null
-          ? EmptyState(
-              icon: CupertinoIcons.person_2,
-              title: tr('Sin acceso a contactos'),
-              message: _error,
-              action: Row(mainAxisSize: MainAxisSize.min, children: [
-                SoftButton(label: tr('Ajustes'), icon: CupertinoIcons.gear, onPressed: DeviceAccess.openSettings),
-                const SizedBox(width: 10),
-                SoftButton(label: tr('Reintentar'), icon: CupertinoIcons.refresh, onPressed: _load),
-              ]),
-            )
-          : contacts == null
-              ? const Loading()
-              : Column(children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-                    child: TextField(
-                      controller: _search,
-                      onChanged: (_) => setState(() {}),
-                      style: Tx.body(15),
-                      decoration: fieldDecoration(tr('Buscar contacto'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
-                    ),
-                  ),
-                  Expanded(
-                    child: shown.isEmpty
-                        ? EmptyState(icon: CupertinoIcons.person_2, title: tr('Sin contactos'), message: tr('No hay contactos con teléfono que coincidan.'))
-                        : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 30),
-                            itemCount: shown.length,
-                            itemBuilder: (_, i) {
-                              final c = shown[i];
-                              final display = (c.displayName ?? '').trim();
-                              final name = display.isEmpty ? c.phones.first.number : display;
-                              return ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: Tx.surface4,
-                                  child: Text(name.isEmpty ? '#' : name.characters.first.toUpperCase(), style: Tx.body(16, weight: FontWeight.w700)),
-                                ),
-                                title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600)),
-                                subtitle: Text(c.phones.first.number, style: Tx.body(13, color: Tx.muted)),
-                                trailing: SoftButton(label: tr('Invitar'), height: 34, color: Tx.accent, onPressed: () => _invite(c)),
-                              );
-                            },
-                          ),
-                  ),
-                ]),
+      body: Column(children: [
+        _referralCard(),
+        Expanded(
+          child: _error != null
+              ? EmptyState(
+                  icon: CupertinoIcons.person_2,
+                  title: tr('Sin acceso a contactos'),
+                  message: _error,
+                  action: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SoftButton(label: tr('Ajustes'), icon: CupertinoIcons.gear, onPressed: DeviceAccess.openSettings),
+                    const SizedBox(width: 10),
+                    SoftButton(label: tr('Reintentar'), icon: CupertinoIcons.refresh, onPressed: _load),
+                  ]),
+                )
+              : contacts == null
+                  ? const Loading()
+                  : Column(children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+                        child: TextField(
+                          controller: _search,
+                          onChanged: (_) => setState(() {}),
+                          style: Tx.body(15),
+                          decoration: fieldDecoration(tr('Buscar contacto'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
+                        ),
+                      ),
+                      Expanded(
+                        child: shown.isEmpty
+                            ? EmptyState(icon: CupertinoIcons.person_2, title: tr('Sin contactos'), message: tr('No hay contactos con teléfono que coincidan.'))
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 30),
+                                itemCount: shown.length,
+                                itemBuilder: (_, i) {
+                                  final c = shown[i];
+                                  final display = (c.displayName ?? '').trim();
+                                  final name = display.isEmpty ? c.phones.first.number : display;
+                                  return ListTile(
+                                    leading: CircleAvatar(
+                                      backgroundColor: Tx.surface4,
+                                      child: Text(name.isEmpty ? '#' : name.characters.first.toUpperCase(), style: Tx.body(16, weight: FontWeight.w700)),
+                                    ),
+                                    title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600)),
+                                    subtitle: Text(c.phones.first.number, style: Tx.body(13, color: Tx.muted)),
+                                    trailing: SoftButton(label: tr('Invitar'), height: 34, color: Tx.accent, onPressed: () => _invite(c)),
+                                  );
+                                },
+                              ),
+                      ),
+                    ]),
+        ),
+      ]),
     );
   }
 }

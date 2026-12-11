@@ -149,7 +149,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             if (me != null && me.user.isCreator)
               Expanded(
                 child: _CreateTile(
-                  glyph: TxGlyph.reels,
+                  glyph: TxGlyph.playlist,
                   label: tr('Lista de reproducción'),
                   colors: const [Color(0xFFA855F7), Color(0xFFEC4899)],
                   onTap: () async {

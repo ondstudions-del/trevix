@@ -1,35 +1,72 @@
 <?php
 
+use Trevix\Core\Config;
 use Trevix\Core\View;
 
 /** @var string $previewUrl */
+$store = (array) Config::get('app.store', []);
+$androidUrl = (string) ($store['android'] ?? 'https://play.google.com/store/apps/details?id=com.ondsc.trevix');
+$earlyUrl = url((string) ($store['early_access'] ?? 'early-access.php'));
+
 $features = [
-    ['layers', t('Feed inteligente'), t('Cambia entre Para ti, Siguiendo, Amigos y Tendencias. Tú decides qué ves y en qué orden.'), 'wide'],
-    ['messages-square', t('Hilos y debates'), t('Publica ideas, abre conversaciones y responde en hilos ordenados y fáciles de seguir.'), ''],
-    ['clock', t('Historias de 24 horas'), t('Comparte momentos que desaparecen en un día, con fotos, videos o texto.'), ''],
-    ['users-round', t('Comunidades'), t('Grupos públicos y privados alrededor de lo que te apasiona, con sus propios moderadores.'), ''],
-    ['send', t('Mensajería privada'), t('Conversaciones uno a uno, rápidas y privadas, sin salir de la plataforma.'), ''],
-    ['compass', t('Explorar y tendencias'), t('Descubre personas, hashtags y comunidades populares en tiempo real.'), 'wide'],
+    [
+        'icon' => 'layers',
+        'title' => t('Feed inteligente'),
+        'text' => t('Cambia entre Para ti, Siguiendo, Amigos y Tendencias. Tú decides qué ves y en qué orden.'),
+        'demo' => 'tabs',
+    ],
+    [
+        'icon' => 'clock',
+        'title' => t('Historias de 24 horas'),
+        'text' => t('Comparte momentos que desaparecen en un día, con fotos, videos o texto.'),
+        'demo' => 'stories',
+    ],
+    [
+        'icon' => 'users-round',
+        'title' => t('Comunidades'),
+        'text' => t('Grupos públicos y privados alrededor de lo que te apasiona, con sus propios moderadores.'),
+        'demo' => 'community',
+    ],
+    [
+        'icon' => 'send',
+        'title' => t('Mensajería privada'),
+        'text' => t('Conversaciones uno a uno, rápidas y privadas, sin salir de la plataforma.'),
+        'demo' => 'chat',
+    ],
+    [
+        'icon' => 'messages-square',
+        'title' => t('Hilos y debates'),
+        'text' => t('Publica ideas, abre conversaciones y responde en hilos ordenados y fáciles de seguir.'),
+        'demo' => 'thread',
+    ],
+    [
+        'icon' => 'compass',
+        'title' => t('Explorar y tendencias'),
+        'text' => t('Descubre personas, hashtags y comunidades populares en tiempo real.'),
+        'demo' => 'trends',
+    ],
 ];
+
 $benefits = [
     ['lock', t('Control total de tu privacidad'), t('Perfil público o privado, solicitudes de seguimiento y decisión sobre quién ve cada publicación.')],
     ['bell', t('Notificaciones relevantes'), t('Seguidores, me gusta, comentarios, respuestas y menciones, sin ruido innecesario.')],
     ['zap', t('Rápida y ligera'), t('Construida sin dependencias pesadas para cargar en segundos incluso con conexiones lentas.')],
     ['accessibility', t('Accesible para todos'), t('Navegación por teclado, contraste cuidado y opción para reducir animaciones.')],
-    ['smartphone', t('Lista para cualquier pantalla'), t('Experiencia optimizada para móvil hoy; aplicaciones para Android e iOS en camino.')],
+    ['smartphone', t('Lista para cualquier pantalla'), t('App en Android e iOS, y una web rápida que se siente nativa.')],
     ['shield-check', t('Moderación activa'), t('Reportes, revisión de contenido y roles de moderación para mantener la comunidad sana.')],
 ];
+
 $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('Música'), t('Ciencia'), t('Gaming'), t('Arte'), t('Deportes'), t('Cine'), t('Lectura'), t('Emprendimiento')];
 ?>
 <header class="lp-nav" data-lp-nav>
     <div class="container lp-nav__inner">
         <a class="lp-nav__brand" href="<?= e(url()) ?>" aria-label="<?= e(t('TREVIX, inicio')) ?>">
-            <?php View::partial('logo', ['size' => 36, 'wordmark' => true]); ?>
+            <?php View::partial('logo', ['size' => 34, 'wordmark' => true]); ?>
         </a>
         <nav class="lp-nav__menu" id="lp-menu" data-lp-menu aria-label="<?= e(t('Secciones')) ?>">
             <a href="#caracteristicas"><?= e(t('Características')) ?></a>
             <a href="#experiencia"><?= e(t('Experiencia')) ?></a>
-            <a href="#beneficios"><?= e(t('Beneficios')) ?></a>
+            <a href="#app"><?= e(t('App')) ?></a>
             <a href="#seguridad"><?= e(t('Seguridad')) ?></a>
             <div class="lp-nav__menu-cta">
                 <a class="btn btn--glass btn--block" href="<?= e(url('login.php')) ?>"><?= e(t('Iniciar sesión')) ?></a>
@@ -37,8 +74,8 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
             </div>
         </nav>
         <div class="lp-nav__actions">
-            <a class="btn btn--ghost" href="<?= e(url('login.php')) ?>"><?= e(t('Iniciar sesión')) ?></a>
-            <a class="btn btn--primary" href="<?= e(url('register.php')) ?>"><?= e(t('Crear cuenta')) ?></a>
+            <a class="lp-nav__login" href="<?= e(url('login.php')) ?>"><?= e(t('Iniciar sesión')) ?></a>
+            <a class="btn btn--primary lp-nav__cta" href="<?= e(url('register.php')) ?>"><?= e(t('Crear cuenta')) ?></a>
         </div>
         <button type="button" class="icon-btn lp-nav__toggle" data-lp-toggle aria-controls="lp-menu" aria-expanded="false" aria-label="<?= e(t('Abrir menú')) ?>">
             <?= icon('menu', 'lp-nav__icon-open') ?>
@@ -48,16 +85,17 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
 </header>
 
 <main id="main">
-    <section class="hero">
+    <section class="hero" data-hero>
         <div class="hero__bg" aria-hidden="true">
+            <span class="hero__dots"></span>
             <span class="orb orb--purple"></span>
             <span class="orb orb--blue"></span>
-            <span class="hero__grid"></span>
+            <span class="orb orb--cyan"></span>
         </div>
 
         <div class="container hero__inner">
             <div class="hero__copy">
-                <span class="pill" data-reveal><span class="pulse-dot"></span> <?= e(t('La red social de nueva generación')) ?></span>
+                <p class="hero__eyebrow" data-reveal><?= e(t('La red social de nueva generación')) ?></p>
                 <h1 class="hero__title" data-reveal>
                     <span><?= e(t('Conecta.')) ?></span>
                     <span class="text-gradient"><?= e(t('Comparte.')) ?></span>
@@ -72,23 +110,39 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
                     <a class="btn btn--glass btn--lg" href="<?= e($previewUrl) ?>"><?= icon('compass') ?> <?= e(t('Explorar la plataforma')) ?></a>
                 </div>
                 <ul class="hero__points" data-reveal>
-                    <li><?= icon('check') ?> <?= e(t('Perfiles públicos o privados')) ?></li>
-                    <li><?= icon('check') ?> <?= e(t('Historias de 24 horas')) ?></li>
-                    <li><?= icon('check') ?> <?= e(t('Comunidades temáticas')) ?></li>
+                    <li><?= icon('circle-check') ?> <?= e(t('Perfiles públicos o privados')) ?></li>
+                    <li><?= icon('circle-check') ?> <?= e(t('Historias de 24 horas')) ?></li>
+                    <li><?= icon('circle-check') ?> <?= e(t('Comunidades temáticas')) ?></li>
                 </ul>
+                <div class="hero__stores" data-reveal>
+                    <a class="store-btn" href="<?= e($androidUrl) ?>" target="_blank" rel="noopener">
+                        <span class="store-btn__glyph" aria-hidden="true"><?= icon('smartphone') ?></span>
+                        <span>
+                            <small><?= e(t('Disponible en')) ?></small>
+                            <strong>Google Play</strong>
+                        </span>
+                    </a>
+                    <a class="store-btn" href="<?= e($earlyUrl) ?>">
+                        <span class="store-btn__glyph" aria-hidden="true"><?= icon('apple') ?></span>
+                        <span>
+                            <small><?= e(t('Acceso anticipado')) ?></small>
+                            <strong>App Store</strong>
+                        </span>
+                    </a>
+                </div>
             </div>
 
-            <div class="hero__visual" aria-hidden="true" data-reveal data-tilt>
-                <div class="device">
+            <div class="hero__visual" aria-hidden="true" data-reveal data-phones>
+                <div class="device device--main" data-tilt-target>
                     <div class="device__notch"></div>
                     <div class="device__screen">
                         <div class="mk-top">
-                            <?php View::partial('logo', ['size' => 22, 'wordmark' => true]); ?>
+                            <?php View::partial('logo', ['size' => 20, 'wordmark' => true]); ?>
                             <span class="mk-top__icons"><?= icon('messages-square') ?><?= icon('send') ?></span>
                         </div>
                         <div class="mk-tabs"><span class="is-active"><?= e(t('Para ti')) ?></span><span><?= e(t('Siguiendo')) ?></span><span><?= e(t('Amigos')) ?></span></div>
                         <div class="mk-stories">
-                            <?php foreach ([t('Tú') => 'valentina', 'Luciana' => 'luciana', 'Mateo' => 'mateo', 'Nico' => 'nico', 'Sofía' => 'sofia'] as $name => $seed): ?>
+                            <?php foreach ([t('Tú') => 'valentina', 'Luciana' => 'luciana', 'Mateo' => 'mateo', 'Nico' => 'nico'] as $name => $seed): ?>
                                 <span class="mk-story">
                                     <span class="mk-story__ring"><?= avatar(['username' => $seed, 'display_name' => $name], 'sm') ?></span>
                                     <span><?= e($name) ?></span>
@@ -100,7 +154,7 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
                                 <?= avatar(['username' => 'luciana.foto', 'display_name' => 'Luciana Paredes'], 'sm') ?>
                                 <span><strong>Luciana Paredes</strong> <?= icon('badge-check', 'verified') ?><small>Patagonia · 38 min</small></span>
                             </div>
-                            <img src="<?= e(url('assets/img/demo/aurora.svg')) ?>" alt="">
+                            <img src="<?= e(url('assets/img/demo/aurora.svg')) ?>" alt="" loading="lazy">
                             <div class="mk-post__actions">
                                 <span class="is-liked"><?= icon('heart') ?> <?= e(t('4,8 mil')) ?></span>
                                 <span><?= icon('message-circle') ?> 312</span>
@@ -147,27 +201,54 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
         <div class="container">
             <header class="section__head" data-reveal>
                 <span class="eyebrow"><?= e(t('Características')) ?></span>
-                <h2 class="section__title"><?= e(t('Todo lo que te gusta de una red social,')) ?> <span class="text-gradient"><?= e(t('en un solo lugar')) ?></span></h2>
-                <p class="section__lead"><?= e(t('Lo visual de una galería, lo conversacional de un foro y lo cercano de un grupo de amigos, con una identidad propia.')) ?></p>
+                <h2 class="section__title"><?= e(t('Todo lo que te gusta,')) ?> <span class="text-gradient"><?= e(t('en una sola app')) ?></span></h2>
+                <p class="section__lead"><?= e(t('Feed, reels, chats, live y comunidades — con una identidad propia y sensación iOS.')) ?></p>
             </header>
 
-            <div class="bento">
-                <?php foreach ($features as $i => [$iconName, $heading, $text, $variant]): ?>
-                    <article class="<?= cx('feature', ['feature--wide' => $variant === 'wide']) ?>" data-reveal>
-                        <span class="feature__icon"><?= icon($iconName) ?></span>
-                        <h3 class="feature__title"><?= e($heading) ?></h3>
-                        <p class="feature__text"><?= e($text) ?></p>
-                        <?php if ($i === 0): ?>
-                            <div class="feature__demo feature__demo--tabs" aria-hidden="true">
-                                <span class="is-active"><?= e(t('Para ti')) ?></span><span><?= e(t('Siguiendo')) ?></span><span><?= e(t('Amigos')) ?></span><span><?= e(t('Tendencias')) ?></span>
-                            </div>
-                        <?php elseif ($i === 5): ?>
-                            <ul class="feature__demo feature__demo--trends" aria-hidden="true">
-                                <li><span><?= e(t('#IA')) ?></span><small><?= e(t('95,1 mil')) ?></small></li>
-                                <li><span><?= e(t('#Fotografía')) ?></span><small><?= e(t('48,2 mil')) ?></small></li>
-                                <li><span><?= e(t('#Viajes')) ?></span><small><?= e(t('31,4 mil')) ?></small></li>
-                            </ul>
-                        <?php endif; ?>
+            <div class="feature-rail">
+                <?php foreach ($features as $i => $feature): ?>
+                    <article class="feature-panel" data-reveal data-feature-panel>
+                        <div class="feature-panel__copy">
+                            <span class="feature-panel__index"><?= str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT) ?></span>
+                            <span class="feature__icon"><?= icon($feature['icon']) ?></span>
+                            <h3 class="feature__title"><?= e($feature['title']) ?></h3>
+                            <p class="feature__text"><?= e($feature['text']) ?></p>
+                        </div>
+                        <div class="feature-panel__visual" aria-hidden="true">
+                            <?php if ($feature['demo'] === 'tabs'): ?>
+                                <div class="feature__demo feature__demo--tabs">
+                                    <span class="is-active"><?= e(t('Para ti')) ?></span><span><?= e(t('Siguiendo')) ?></span><span><?= e(t('Amigos')) ?></span><span><?= e(t('Tendencias')) ?></span>
+                                </div>
+                            <?php elseif ($feature['demo'] === 'stories'): ?>
+                                <div class="feature__demo feature__demo--stories">
+                                    <?php foreach (['valentina', 'luciana', 'mateo', 'nico', 'sofia'] as $seed): ?>
+                                        <span class="mk-story__ring"><?= avatar(['username' => $seed, 'display_name' => $seed], 'md') ?></span>
+                                    <?php endforeach; ?>
+                                </div>
+                            <?php elseif ($feature['demo'] === 'community'): ?>
+                                <div class="feature__demo feature__demo--community">
+                                    <strong># <?= e(t('DiseñoUI')) ?></strong>
+                                    <small><?= e(t('12,4 mil miembros')) ?></small>
+                                    <span class="btn btn--primary btn--sm"><?= e(t('Unirse')) ?></span>
+                                </div>
+                            <?php elseif ($feature['demo'] === 'chat'): ?>
+                                <div class="feature__demo feature__demo--chat">
+                                    <div class="bubble bubble--in"><?= e(t('¿Vamos al evento de la comunidad?')) ?></div>
+                                    <div class="bubble bubble--out"><?= e(t('Sí, llevo stickers nuevos')) ?></div>
+                                </div>
+                            <?php elseif ($feature['demo'] === 'thread'): ?>
+                                <div class="feature__demo feature__demo--thread">
+                                    <p><?= e(t('¿La IA en el aula ayuda a aprender o solo a entregar más rápido?')) ?></p>
+                                    <small><?= e(t('Me ayuda cuando la uso para preguntar, no para copiar.')) ?></small>
+                                </div>
+                            <?php else: ?>
+                                <ul class="feature__demo feature__demo--trends">
+                                    <li><span><?= e(t('#IA')) ?></span><small><?= e(t('95,1 mil')) ?></small></li>
+                                    <li><span><?= e(t('#Fotografía')) ?></span><small><?= e(t('48,2 mil')) ?></small></li>
+                                    <li><span><?= e(t('#Viajes')) ?></span><small><?= e(t('31,4 mil')) ?></small></li>
+                                </ul>
+                            <?php endif; ?>
+                        </div>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -177,9 +258,9 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
     <section class="section section--alt" id="experiencia">
         <div class="container">
             <header class="section__head" data-reveal>
-                <span class="eyebrow"><?= e(t('Experiencia híbrida')) ?></span>
+                <span class="eyebrow"><?= e(t('Experiencia')) ?></span>
                 <h2 class="section__title"><?= e(t('Una red,')) ?> <span class="text-gradient"><?= e(t('dos formas de expresarte')) ?></span></h2>
-                <p class="section__lead"><?= e(t('Muestra tu mundo con imágenes y video, o participa en conversaciones con ideas y opiniones. En TREVIX conviven ambas.')) ?></p>
+                <p class="section__lead"><?= e(t('Muestra tu mundo con imágenes y video, o participa en conversaciones con ideas y opiniones.')) ?></p>
             </header>
 
             <div class="split">
@@ -212,7 +293,42 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
         </div>
     </section>
 
-    <section class="section" id="beneficios">
+    <section class="section" id="app">
+        <div class="container app-band" data-reveal>
+            <div class="app-band__copy">
+                <span class="eyebrow"><?= e(t('App móvil')) ?></span>
+                <h2 class="section__title"><?= e(t('Llévala contigo.')) ?> <span class="text-gradient"><?= e(t('Donde estés.')) ?></span></h2>
+                <p class="section__lead"><?= e(t('Instala TREVIX en Android o únete al acceso anticipado de iOS. Misma experiencia, misma marca.')) ?></p>
+                <div class="hero__stores">
+                    <a class="store-btn store-btn--lg" href="<?= e($androidUrl) ?>" target="_blank" rel="noopener">
+                        <span class="store-btn__glyph"><?= icon('smartphone') ?></span>
+                        <span><small>Google Play</small><strong><?= e(t('Descargar')) ?></strong></span>
+                    </a>
+                    <a class="store-btn store-btn--lg" href="<?= e($earlyUrl) ?>">
+                        <span class="store-btn__glyph"><?= icon('apple') ?></span>
+                        <span><small>iOS</small><strong><?= e(t('Acceso anticipado')) ?></strong></span>
+                    </a>
+                </div>
+            </div>
+            <div class="app-band__stats" aria-label="<?= e(t('Beneficios')) ?>">
+                <?php
+                $stats = [
+                    [t('Feed + Reels'), t('Contenido')],
+                    [t('Chats + Live'), t('Conexión')],
+                    [t('Comunidades'), t('Descubre')],
+                ];
+                foreach ($stats as [$value, $label]):
+                ?>
+                    <div class="stat-card">
+                        <strong><?= e($value) ?></strong>
+                        <span><?= e($label) ?></span>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+    </section>
+
+    <section class="section section--alt" id="beneficios">
         <div class="container">
             <header class="section__head" data-reveal>
                 <span class="eyebrow"><?= e(t('Beneficios')) ?></span>
@@ -269,7 +385,7 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
                 <h2><?= e(t('Tu espacio te está esperando')) ?></h2>
                 <p><?= e(t('Crea tu cuenta en segundos y empieza a conectar con personas que comparten lo que te apasiona.')) ?></p>
                 <div class="cta-band__actions">
-                    <a class="btn btn--light btn--lg" href="<?= e(url('register.php')) ?>"><?= e(t('Crear cuenta gratis')) ?></a>
+                    <a class="btn btn--light btn--lg" href="<?= e(url('register.php')) ?>" data-magnetic><?= e(t('Crear cuenta gratis')) ?></a>
                     <a class="btn btn--glass btn--lg" href="<?= e(url('login.php')) ?>"><?= e(t('Ya tengo cuenta')) ?></a>
                 </div>
             </div>
@@ -287,8 +403,9 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
             <h2 id="ft-product"><?= e(t('Producto')) ?></h2>
             <a href="#caracteristicas"><?= e(t('Características')) ?></a>
             <a href="#experiencia"><?= e(t('Experiencia')) ?></a>
-            <a href="#beneficios"><?= e(t('Beneficios')) ?></a>
-            <a href="<?= e(url('early-access.php')) ?>"><?= e(t('Acceso anticipado para Android')) ?></a>
+            <a href="#app"><?= e(t('App')) ?></a>
+            <a href="<?= e($androidUrl) ?>" target="_blank" rel="noopener">Google Play</a>
+            <a href="<?= e($earlyUrl) ?>"><?= e(t('Acceso anticipado para Android')) ?></a>
         </nav>
         <nav aria-labelledby="ft-account">
             <h2 id="ft-account"><?= e(t('Cuenta')) ?></h2>

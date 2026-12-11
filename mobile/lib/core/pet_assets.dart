@@ -12,6 +12,8 @@ class PetAssets {
   PetAssets._();
 
   static const _prefsVersion = 'pet_assets_version';
+  /// Huevo + dragón bebé + fuego: si falta el bebé, tras eclosionar solo se ve el paisaje.
+  static const _required = ['dragon_egg', 'baby_dragon', 'streak_fire'];
   static bool _busy = false;
 
   static Future<void> ensureLatest() async {
@@ -21,11 +23,8 @@ class PetAssets {
       final res = await api.get('pet-streak/assets');
       final version = asInt(res.map['version']);
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getInt(_prefsVersion) == version) {
-        final egg = await localPath('dragon_egg');
-        final fire = await localPath('streak_fire');
-        if (egg != null && fire != null) return;
-      }
+      if (prefs.getInt(_prefsVersion) == version && await _allPresent()) return;
+
       final assets = res.map['assets'];
       if (assets is! List) return;
       for (final raw in assets) {
@@ -34,13 +33,40 @@ class PetAssets {
         final key = asStr(j['key']);
         final url = asStr(j['url']);
         if (key.isEmpty || url.isEmpty) continue;
+        if (await localPath(key) != null) continue;
         await _download(key, url);
       }
-      await prefs.setInt(_prefsVersion, version);
+      if (await _allPresent()) await prefs.setInt(_prefsVersion, version);
     } catch (_) {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Fuerza la descarga de un archivo concreto si falta (p. ej. baby_dragon al eclosionar).
+  static Future<void> ensureKey(String key) async {
+    if (await localPath(key) != null) return;
+    try {
+      final res = await api.get('pet-streak/assets');
+      final assets = res.map['assets'];
+      if (assets is! List) return;
+      for (final raw in assets) {
+        if (raw is! Map) continue;
+        final j = asMap(Map<String, dynamic>.from(raw));
+        if (asStr(j['key']) != key) continue;
+        final url = asStr(j['url']);
+        if (url.isEmpty) return;
+        await _download(key, url);
+        return;
+      }
+    } catch (_) {}
+  }
+
+  static Future<bool> _allPresent() async {
+    for (final key in _required) {
+      if (await localPath(key) == null) return false;
+    }
+    return true;
   }
 
   static Future<String?> localPath(String key) async {
@@ -51,7 +77,7 @@ class PetAssets {
       'streak_fire' => File('${dir.path}/streak-fire.json'),
       _ => null,
     };
-    if (file == null || !file.existsSync()) return null;
+    if (file == null || !file.existsSync() || file.lengthSync() < 64) return null;
     return file.path;
   }
 

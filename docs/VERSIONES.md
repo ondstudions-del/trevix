@@ -9,6 +9,17 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## Alpha 4.3.29 (compilación de Android 179)
+- GIF de perfil y portada: caché en disco + memoria, deduplicación y reintento automático para que carguen al instante y sin errores.
+- Publicaciones con video: previsualización en pantalla completa al tocar la miniatura antes de publicar.
+- Historias: recorte integrado si el video supera los 30 s, y sincronización de audio y video al agregar música y al reproducir.
+- Invitar amigos: tarjeta de enlace de referido con botones directos a WhatsApp, SMS y Copiar.
+- Menú Crear: nuevo icono diferenciado para Lista de reproducción.
+
+## Alpha 4.3.28 (compilación de Android 178)
+- THE BATTLE DRAGONS: tipografía del título estable (sin letras saltadas).
+- Mascota: al eclosionar el huevo se descarga y guarda en el teléfono el dragón bebé (`baby-dragon.glb`); ya no queda solo el paisaje con la sombra.
+
 ## Alpha 4.3.27 (compilación de Android 177)
 - Publicaciones: negrita, cursiva y viñetas se ven al instante en el texto (sin asteriscos ni caja de vista previa).
 - El minijuego pasa a llamarse **THE BATTLE DRAGONS**, con emblema y tipografía nuevos.

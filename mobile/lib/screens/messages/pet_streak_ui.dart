@@ -205,18 +205,11 @@ class _PetModelViewState extends State<PetModelView> {
 
   Future<void> _load() async {
     final key = PetModelCache.keyForStage(widget.stage);
-    final cached = PetModelCache.srcByKey[key];
-    if (cached != null) {
-      if (mounted && _src != cached) {
-        setState(() {
-          _src = cached;
-          _loading = false;
-        });
-      }
-      return;
-    }
     if (_src == null && mounted) setState(() => _loading = true);
-    final url = await PetModelCache.resolveUrl(key);
+    // resolveUrl comprueba disco; ensureBabyReady si ya eclosionó y aún no hay GLB.
+    final url = widget.stage == 'baby'
+        ? await PetModelCache.ensureBabyReady()
+        : await PetModelCache.resolveUrl(key);
     if (!mounted) return;
     setState(() {
       _src = url;

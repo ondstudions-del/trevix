@@ -1,8 +1,10 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
@@ -37,26 +39,8 @@ class NetImage extends StatelessWidget {
     if (u == null || u.isEmpty) {
       child = Container(width: width, height: height, color: Tx.surface3);
     } else if (_isGifUrl(u)) {
-      // Image.network anima GIF; CachedNetworkImage + resize de memoria no.
-      child = Image.network(
-        u,
-        fit: fit,
-        width: width,
-        height: height,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        frameBuilder: (context, image, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded || frame != null) return image;
-          return Container(width: width, height: height, color: Tx.surface3);
-        },
-        errorBuilder: (_, __, ___) => Container(
-          width: width,
-          height: height,
-          color: Tx.surface3,
-          alignment: Alignment.center,
-          child: Icon(CupertinoIcons.photo, color: Tx.subtle),
-        ),
-      );
+      // Descarga con caché en disco + deduplicación + reintento; Image.file anima siempre sin congelar el primer fotograma.
+      child = _CachedGifImage(url: u, fit: fit, width: width, height: height);
     } else {
       final dpr = MediaQuery.devicePixelRatioOf(context);
       var memW = memCachePixels(width, dpr);
@@ -84,6 +68,132 @@ class NetImage extends StatelessWidget {
       );
     }
     return radius > 0 ? ClipRRect(borderRadius: BorderRadius.circular(radius), child: child) : child;
+  }
+}
+
+/// Caché en memoria de archivos GIF ya resueltos en disco para pintarlos al instante al hacer scroll o reconstruir.
+final Map<String, File> _gifFileCache = <String, File>{};
+final Map<String, Future<File?>> _gifInflight = <String, Future<File?>>{};
+
+Future<File?> _loadGifFile(String url) {
+  final cached = _gifFileCache[url];
+  if (cached != null && cached.existsSync() && cached.lengthSync() > 0) {
+    return Future<File?>.value(cached);
+  }
+  return _gifInflight.putIfAbsent(url, () async {
+    try {
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          final file = await DefaultCacheManager().getSingleFile(url);
+          if (await file.exists() && await file.length() > 0) {
+            if (_gifFileCache.length > 120) _gifFileCache.remove(_gifFileCache.keys.first);
+            _gifFileCache[url] = file;
+            return file;
+          }
+          await DefaultCacheManager().removeFile(url);
+        } catch (_) {
+          if (attempt == 0) {
+            await DefaultCacheManager().removeFile(url).catchError((_) {});
+          }
+        }
+        if (attempt < 2) {
+          await Future<void>.delayed(Duration(milliseconds: attempt == 0 ? 500 : 1200));
+        }
+      }
+      return null;
+    } finally {
+      _gifInflight.remove(url);
+    }
+  });
+}
+
+class _CachedGifImage extends StatefulWidget {
+  const _CachedGifImage({required this.url, required this.fit, this.width, this.height});
+
+  final String url;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+
+  @override
+  State<_CachedGifImage> createState() => _CachedGifImageState();
+}
+
+class _CachedGifImageState extends State<_CachedGifImage> {
+  File? _file;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CachedGifImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _init();
+  }
+
+  void _init() {
+    final hit = _gifFileCache[widget.url];
+    if (hit != null && hit.existsSync() && hit.lengthSync() > 0) {
+      _file = hit;
+      _failed = false;
+      return;
+    }
+    _file = null;
+    _failed = false;
+    final url = widget.url;
+    _loadGifFile(url).then((file) {
+      if (!mounted || widget.url != url) return;
+      setState(() {
+        _file = file;
+        _failed = file == null;
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final file = _file;
+    if (file != null) {
+      return Image.file(
+        file,
+        fit: widget.fit,
+        width: widget.width,
+        height: widget.height,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, __, ___) {
+          _gifFileCache.remove(widget.url);
+          DefaultCacheManager().removeFile(widget.url).catchError((_) {});
+          return Container(
+            width: widget.width,
+            height: widget.height,
+            color: Tx.surface3,
+            alignment: Alignment.center,
+            child: Icon(CupertinoIcons.photo, color: Tx.subtle),
+          );
+        },
+      );
+    }
+    if (_failed) {
+      return GestureDetector(
+        onTap: () {
+          setState(() => _failed = false);
+          _init();
+        },
+        child: Container(
+          width: widget.width,
+          height: widget.height,
+          color: Tx.surface3,
+          alignment: Alignment.center,
+          child: Icon(CupertinoIcons.refresh, color: Tx.subtle, size: 18),
+        ),
+      );
+    }
+    return Container(width: widget.width, height: widget.height, color: Tx.surface3);
   }
 }
 

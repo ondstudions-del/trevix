@@ -55,6 +55,7 @@ import 'view_once_viewer.dart';
 import '../../core/pet_assets.dart';
 import '../../core/pet_emote_assets.dart';
 import '../../core/pet_emote_motions.dart';
+import '../../core/pet_model_cache.dart';
 import '../../models/pet_emote.dart';
 import '../../models/pet_streak.dart';
 import '../../widgets/pet_emote_overlay.dart';
@@ -418,6 +419,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final streakUp = next.streakDays > prev && next.streakDays > _petStreakAnimAt;
     final hatched = prevStage == 'egg' && next.stage == 'baby';
+    if (hatched) unawaited(PetModelCache.ensureBabyReady());
     if (streakUp || hatched) {
       _petStreakAnim = true;
       if (streakUp) _petStreakAnimAt = next.streakDays;

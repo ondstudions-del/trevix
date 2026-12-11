@@ -28,6 +28,7 @@ import '../../widgets/media_gallery.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/story_layers.dart';
 import '../music/music_picker.dart';
+import '../post/video_trim_screen.dart';
 import 'story_collage.dart';
 import 'story_editor_tools.dart';
 
@@ -237,9 +238,17 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
         return;
       }
       if (controller.value.duration > const Duration(seconds: _maxVideoSeconds + 1)) {
+        final durSec = controller.value.duration.inMilliseconds / 1000.0;
         controller.dispose();
-        if (mounted) toast(context, tr('El video puede durar como mucho 30 segundos.'), error: true);
-        return;
+        if (!mounted) return;
+        final trimmed = await trimVideoForPublish(context, path, seconds: durSec, maxSeconds: _maxVideoSeconds);
+        if (trimmed == null || !mounted) return;
+        path = trimmed.path;
+        controller = await _player(path, muted: _song != null);
+        if (controller == null) {
+          if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
+          return;
+        }
       }
     } else if (livePath != null) {
       controller = await _player(livePath, muted: true);
@@ -310,8 +319,14 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     final picked = await pickSong(context, clipSeconds: seconds, current: _song);
     if (picked == null || !mounted) return;
     setState(() => _song = picked);
-    _video?.setVolume(0);
-    songPlayer.play('story-new', picked.song.withClip(picked.start, seconds), clip: true, loop: true);
+    final v = _video;
+    if (v != null) {
+      await v.pause();
+      await v.setVolume(0);
+      await v.seekTo(Duration.zero);
+    }
+    await songPlayer.play('story-new', picked.song.withClip(picked.start, seconds), clip: true, loop: true);
+    if (mounted && _video == v && v != null) await v.play();
   }
 
   void _removeSong() {

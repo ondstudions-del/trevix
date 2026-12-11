@@ -60,21 +60,65 @@
         revealables.forEach((el) => el.classList.add('is-visible'));
     }
 
-    /* Inclinación sutil del mockup siguiendo el puntero */
-    const tilt = $('[data-tilt]');
-    const device = tilt ? $('.device', tilt) : null;
-    if (tilt && device && window.matchMedia('(hover: hover) and (min-width: 1101px)').matches) {
-        tilt.addEventListener('pointermove', (event) => {
+    /* Inclinación del mockup principal siguiendo el puntero */
+    const stage = $('[data-phones]');
+    const mainDevice = stage ? $('[data-tilt-target]', stage) : null;
+    if (stage && mainDevice && window.matchMedia('(hover: hover) and (min-width: 1101px)').matches) {
+        stage.addEventListener('pointermove', (event) => {
             if (reduceMotion()) {
                 return;
             }
-            const rect = tilt.getBoundingClientRect();
+            const rect = stage.getBoundingClientRect();
             const x = (event.clientX - rect.left) / rect.width - 0.5;
             const y = (event.clientY - rect.top) / rect.height - 0.5;
-            device.style.transform = 'rotateY(' + (-12 + x * 14).toFixed(2) + 'deg) rotateX(' + (6 - y * 10).toFixed(2) + 'deg)';
+            mainDevice.style.transform = 'rotateY(' + (-12 + x * 14).toFixed(2) + 'deg) rotateX(' + (6 - y * 10).toFixed(2) + 'deg)';
         });
-        tilt.addEventListener('pointerleave', () => {
-            device.style.transform = '';
+        stage.addEventListener('pointerleave', () => {
+            mainDevice.style.transform = '';
         });
+    }
+
+    /* Parallax suave de orbes y float cards */
+    const hero = $('[data-hero]');
+    if (hero && !reduceMotion() && window.matchMedia('(hover: hover)').matches) {
+        const orbs = $$('.orb', hero);
+        const floats = $$('.float-card', hero);
+        hero.addEventListener('pointermove', (event) => {
+            const rect = hero.getBoundingClientRect();
+            const x = (event.clientX - rect.left) / rect.width - 0.5;
+            const y = (event.clientY - rect.top) / rect.height - 0.5;
+            orbs.forEach((orb, i) => {
+                const depth = (i + 1) * 12;
+                orb.style.translate = (x * depth).toFixed(1) + 'px ' + (y * depth).toFixed(1) + 'px';
+            });
+            floats.forEach((card, i) => {
+                const depth = 8 + i * 6;
+                card.style.translate = (x * -depth).toFixed(1) + 'px ' + (y * -depth * 0.6).toFixed(1) + 'px';
+            });
+        });
+    }
+
+    /* Botones magnéticos */
+    $$('[data-magnetic]').forEach((btn) => {
+        if (!window.matchMedia('(hover: hover)').matches || reduceMotion()) {
+            return;
+        }
+        btn.addEventListener('pointermove', (event) => {
+            const rect = btn.getBoundingClientRect();
+            const x = event.clientX - rect.left - rect.width / 2;
+            const y = event.clientY - rect.top - rect.height / 2;
+            btn.style.transform = 'translate(' + (x * 0.18).toFixed(1) + 'px, ' + (y * 0.22).toFixed(1) + 'px)';
+        });
+        btn.addEventListener('pointerleave', () => {
+            btn.style.transform = '';
+        });
+    });
+
+    /* Pausar marquee al hover */
+    const marquee = $('.marquee__track');
+    if (marquee) {
+        const root = marquee.closest('.marquee');
+        root?.addEventListener('pointerenter', () => { marquee.style.animationPlayState = 'paused'; });
+        root?.addEventListener('pointerleave', () => { marquee.style.animationPlayState = 'running'; });
     }
 })();

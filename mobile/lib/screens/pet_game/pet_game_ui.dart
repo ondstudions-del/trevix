@@ -36,7 +36,7 @@ class GamePanel extends StatelessWidget {
   }
 }
 
-/// Logotipo del juego: emblema + tipografía de batalla con degradado de marca.
+/// Logotipo del juego: emblema + tipografía estable (un solo ShaderMask, sin letras saltadas).
 class GameTitle extends StatelessWidget {
   const GameTitle({super.key, this.size = 34, this.showMark = true});
 
@@ -45,26 +45,23 @@ class GameTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final line = size * .72;
-    final style = TxDark.display(line, weight: FontWeight.w800, height: .95).copyWith(letterSpacing: size * .02);
-    Widget word(String text) => Stack(alignment: Alignment.center, children: [
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: style.copyWith(
-              foreground: Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = line * .14
-                ..strokeJoin = StrokeJoin.round
-                ..color = const Color(0xE009090B),
-              shadows: [
-                Shadow(color: Tx.alpha(Tx.purple, .55), blurRadius: 20),
-                Shadow(color: Tx.alpha(const Color(0xFFF97316), .25), blurRadius: 28, offset: const Offset(0, 4)),
-              ],
-            ),
-          ),
-          GradientText(text, style: style, align: TextAlign.center),
-        ]);
+    final line = size * .7;
+    final base = TxDark.display(line, weight: FontWeight.w800, height: 1.05).copyWith(
+      color: Colors.white,
+      letterSpacing: 1.2,
+    );
+    final glow = base.copyWith(shadows: [
+      Shadow(color: const Color(0xE009090B), blurRadius: 0, offset: const Offset(0, 1.5)),
+      Shadow(color: Tx.alpha(Tx.purple, .65), blurRadius: 16),
+      Shadow(color: Tx.alpha(const Color(0xFFF97316), .28), blurRadius: 22, offset: const Offset(0, 4)),
+    ]);
+    Widget titleBlock(TextStyle style) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('THE BATTLE', textAlign: TextAlign.center, style: style),
+            Text('DRAGONS', textAlign: TextAlign.center, style: style),
+          ],
+        );
     return Column(mainAxisSize: MainAxisSize.min, children: [
       if (showMark) ...[
         Container(
@@ -84,11 +81,17 @@ class GameTitle extends StatelessWidget {
             child: Image.asset('assets/pet_game/battle_dragons_mark.jpg', fit: BoxFit.cover),
           ),
         ),
-        SizedBox(height: size * .28),
+        SizedBox(height: size * .26),
       ],
-      word('THE BATTLE'),
-      SizedBox(height: size * .04),
-      word('DRAGONS'),
+      // Sombra fuera del mask + un solo ShaderMask → tipografía alineada sin letras saltadas.
+      Stack(alignment: Alignment.center, children: [
+        titleBlock(glow.copyWith(color: Colors.transparent)),
+        ShaderMask(
+          blendMode: BlendMode.srcIn,
+          shaderCallback: (bounds) => Tx.brandText.createShader(Offset.zero & bounds.size),
+          child: titleBlock(base),
+        ),
+      ]),
       const SizedBox(height: 10),
       Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
