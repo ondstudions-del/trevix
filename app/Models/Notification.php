@@ -596,22 +596,22 @@ final class Notification extends Model
             'song_approved'      => t('aprobó tu canción «{song}»: ya está en la biblioteca de música.', $song),
             'song_rejected'      => t('no aprobó tu canción «{song}».', $song),
             'song_removed'       => t('retiró tu canción «{song}» de la biblioteca.', $song),
-            'like'               => t('le gustó tu publicación.'),
-            'comment_like'       => t('le gustó tu comentario.'),
-            'note_like'          => t('le gustó tu nota.'),
-            'story_reaction'     => t('reaccionó a tu historia.'),
+            'like'               => t('le ha gustado tu publicación.'),
+            'comment_like'       => t('le ha gustado tu comentario.'),
+            'note_like'          => t('le ha gustado tu nota.'),
+            'story_reaction'     => t('ha reaccionado a tu historia.'),
             'profile_photo_like' => ((int) ($r['ref_id'] ?? 0) === 2)
-                ? t('le gustó tu foto de portada.')
-                : t('le gustó tu foto de perfil.'),
-            'comment'            => t('comentó tu publicación:'),
+                ? t('le ha gustado tu foto de portada.')
+                : t('le ha gustado tu foto de perfil.'),
+            'comment'            => t('ha comentado tu publicación:'),
             'profile_photo_comment' => ((int) ($r['ref_id'] ?? 0) === 2)
-                ? t('comentó tu foto de portada.')
-                : t('comentó tu foto de perfil.'),
-            'reply'              => t('respondió a tu comentario:'),
-            'mention'            => $r['comment_id'] !== null ? t('te mencionó en un comentario:') : t('te mencionó en una publicación:'),
-            'share'              => t('compartió tu publicación.'),
-            'follow'             => t('comenzó a seguirte.'),
-            'follow_accepted'    => t('aceptó tu solicitud de seguimiento.'),
+                ? t('ha comentado tu foto de portada.')
+                : t('ha comentado tu foto de perfil.'),
+            'reply'              => t('ha respondido a tu comentario:'),
+            'mention'            => $r['comment_id'] !== null ? t('te ha mencionado en un comentario:') : t('te ha mencionado en una publicación:'),
+            'share'              => t('ha compartido tu publicación.'),
+            'follow'             => t('te ha seguido.'),
+            'follow_accepted'    => t('ha aceptado tu solicitud de seguimiento.'),
             'community'          => t('publicó en «{community}».', $community),
             'community_request'  => t('solicitó unirse a {community}.', $community),
             'community_accepted' => t('te aceptó en {community}.', $community),

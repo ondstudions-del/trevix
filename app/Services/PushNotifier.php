@@ -148,7 +148,10 @@ final class PushNotifier
             $id = (int) $device['id'];
             if ($device['platform'] === 'android') {
                 $from = $firstMessage[(int) $device['user_id']] ?? 0;
-                $messages['a' . $id] = self::androidSync((string) $device['fcm_token'], $from > 0 ? self::androidItems($device, $from) : '');
+                // Incluir actividad (seguidores, likes, comentarios…) dentro del FCM: si solo iba «sync»
+                // vacío, muchos Android no llegaban a consultar me/push y el aviso no se veía.
+                $payload = self::androidPayload($device, $from);
+                $messages['a' . $id] = self::androidSync((string) $device['fcm_token'], $payload);
                 $owner['a' . $id] = $id;
                 continue;
             }
@@ -205,12 +208,20 @@ final class PushNotifier
         ];
     }
 
-    /** Firebase admite 4 KB de datos: si los mensajes no caben, el teléfono los pide con GET me/push como siempre. */
-    private static function androidItems(array $device, int $fromMessage): string
+    /**
+     * JSON de avisos listos para mostrar en Android (mensajes + actividad). Máx. ~3,2 KB (límite FCM ~4 KB).
+     * Avanza cursor_json del dispositivo cuando hay ítems de actividad, como en iOS.
+     */
+    private static function androidPayload(array $device, int $fromMessage): string
     {
         try {
             Lang::use((string) ($device['locale'] ?? Lang::DEFAULT) ?: Lang::DEFAULT);
-            $items = PushFeed::messagesFrom((int) $device['user_id'], $fromMessage);
+            $uid = (int) $device['user_id'];
+            $items = [];
+            if ($fromMessage > 0) {
+                $items = array_merge($items, PushFeed::messagesFrom($uid, $fromMessage));
+            }
+            $items = array_merge($items, self::androidActivityItems($device));
             while ($items !== []) {
                 $json = (string) json_encode($items, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 if (strlen($json) <= 3200) {
@@ -222,6 +233,43 @@ final class PushNotifier
             error_log('[Push] ' . $e::class . ': ' . $e->getMessage());
         }
         return '';
+    }
+
+    /**
+     * Actividad / solicitudes pendientes según cursor del dispositivo (mismo criterio que iOS).
+     *
+     * @return list<array>
+     */
+    private static function androidActivityItems(array $device): array
+    {
+        $raw = $device['cursor_json'] !== null ? (string) $device['cursor_json'] : null;
+        $cursor = $raw !== null ? json_decode($raw, true) : null;
+        $uid = (int) $device['user_id'];
+        if (!is_array($cursor) || !PushFeed::validDate((string) ($cursor['r'] ?? ''))) {
+            PushDevice::claimCursor((int) $device['id'], $raw, Push::cursors($uid));
+            return [];
+        }
+        $feed = PushFeed::collect($uid, [
+            'n' => (int) ($cursor['n'] ?? 0),
+            'm' => (int) ($cursor['m'] ?? 0),
+            'f' => (int) ($cursor['f'] ?? 0),
+            'r' => (string) $cursor['r'],
+        ]);
+        // Solo actividad y solicitudes aquí: los mensajes ya van por messagesFrom / poll.
+        $activity = array_values(array_filter(
+            $feed['items'],
+            static fn (array $item): bool => in_array($item['kind'] ?? '', ['activity', 'request'], true),
+        ));
+        if ($activity === []) {
+            return [];
+        }
+        // Avanzar cursores n/f (y r) para no reenviar; m se deja al poll local de Android.
+        $next = $feed['cursor'];
+        $next['m'] = (int) ($cursor['m'] ?? 0);
+        if (!PushDevice::claimCursor((int) $device['id'], $raw, $next)) {
+            return [];
+        }
+        return array_slice($activity, -8);
     }
 
     /**
@@ -259,14 +307,28 @@ final class PushNotifier
     /** Aviso visible de iPhone. thread-id agrupa por chat; apns-collapse-id evita verlo dos veces. */
     public static function iosMessage(string $token, array $item): array
     {
-        $thread = isset($item['conversation_id']) ? 'chat-' . (int) $item['conversation_id'] : (string) ($item['kind'] ?? 'trevix');
-        $private = ($item['kind'] ?? '') === 'private';
+        $kind = (string) ($item['kind'] ?? 'trevix');
+        $thread = isset($item['conversation_id']) ? 'chat-' . (int) $item['conversation_id'] : $kind;
+        $private = $kind === 'private';
         $chat = $private || isset($item['conversation_id']);
+        $activity = in_array($kind, ['activity', 'request'], true);
+        // Actividad: título = nombre, cuerpo = «te ha seguido.» (o headline en una línea si no hay nombre).
+        if ($activity) {
+            $title = trim((string) ($item['title'] ?? ''));
+            $body = trim((string) ($item['text'] ?? ''));
+            if ($title === '' || $title === 'TREVIX') {
+                $title = 'TREVIX';
+                $body = trim((string) ($item['headline'] ?? $body));
+            }
+        } else {
+            $title = (string) ($item['title'] ?? 'TREVIX');
+            $body = (string) ($item['text'] ?? '');
+        }
         return [
             'token'        => $token,
             'notification' => [
-                'title' => mb_strimwidth((string) $item['title'], 0, 80, '…'),
-                'body'  => mb_strimwidth((string) $item['text'], 0, 240, '…'),
+                'title' => mb_strimwidth($title, 0, 80, '…'),
+                'body'  => mb_strimwidth($body, 0, 240, '…'),
             ],
             'data' => [
                 'trevix_link' => (string) ($item['link'] ?? ''),
@@ -280,7 +342,14 @@ final class PushNotifier
                     'apns-expiration'  => (string) (time() + 86400),
                 ],
                 // Tonos propios que la app copia a Library/Sounds; si aún no están (app antigua), suena el del sistema.
-                'payload' => ['aps' => ['sound' => $chat ? 'trevix_mensaje.wav' : 'trevix_aviso.wav', 'thread-id' => $thread]],
+                'payload' => [
+                    'aps' => [
+                        'sound'             => $chat ? 'trevix_mensaje.wav' : 'trevix_aviso.wav',
+                        'thread-id'         => $thread,
+                        'mutable-content'   => 1,
+                        'interruption-level'=> 'active',
+                    ],
+                ],
             ],
         ];
     }

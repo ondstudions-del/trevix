@@ -45,6 +45,7 @@ object Push {
     const val KEY_REPLY = "reply"
     const val EXTRA_CONVERSATION = "conversation_id"
     private const val TAG_ACTIVITY = "actividad"
+    private const val GROUP_ACTIVITY = "trevix_activity_group"
     private const val TAG_BROADCAST = "trevix"
     private const val TAG_PRIVATE = "privado"
     private const val TAG_CALL = "llamada"
@@ -146,10 +147,17 @@ object Push {
         return true
     }
 
-    /** Mensajes que llegaron dentro del aviso de Firebase (mismo formato que GET me/push). */
+    /** Mensajes/actividad que llegaron dentro del aviso de Firebase (mismo formato que GET me/push). */
     @Synchronized
     fun showInline(c: Context, json: String) {
-        if (prefs(c).getString("r", "").isNullOrEmpty()) return
+        // Si aún no hay cursor local, inicializarlo sin mostrar histórico y luego sí pintar lo nuevo del push.
+        if (prefs(c).getString("r", "").isNullOrEmpty()) {
+            try {
+                poll(c)
+            } catch (_: Exception) {
+            }
+            if (prefs(c).getString("r", "").isNullOrEmpty()) return
+        }
         val items = try {
             JSONArray(json)
         } catch (_: Exception) {
@@ -161,6 +169,7 @@ object Push {
             } catch (_: Exception) {
             }
         }
+        if (items.length() > 0) MainActivity.forwardActivitySync()
     }
 
     /** Claves ya mostradas (las últimas 80): lo que llegó dentro del aviso no se repite al consultar GET me/push. */
@@ -395,17 +404,119 @@ object Push {
             return
         }
         val key = item.str("key")
-        val b = builder(c, if (chat) CHANNEL_MESSAGES else CHANNEL_ACTIVITY)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+        if (chat) {
+            val b = builder(c, CHANNEL_MESSAGES)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setContentIntent(open(c, link, key.hashCode()))
+            if (avatar != null) b.setLargeIcon(avatar)
+            manager(c).notify("chat:$conversation", key.hashCode(), b.build())
+            return
+        }
+        showActivity(c, item, title, text, avatar, link, key)
+    }
+
+    /** Seguidores, likes, comentarios…: foto grande, texto natural y agrupadas. */
+    private fun showActivity(
+        c: Context,
+        item: JSONObject,
+        title: String,
+        text: String,
+        avatarBmp: Bitmap?,
+        link: String,
+        key: String,
+    ) {
+        val headline = item.str("headline").ifEmpty { "$title $text".trim() }
+        val type = item.str("type")
+        val contentTitle = when {
+            type == "follow" || type == "follow_accepted" || type == "follow_request" -> title
+            title.isNotEmpty() && title != "TREVIX" -> title
+            else -> "TREVIX"
+        }
+        val contentText = when {
+            type == "follow" -> text.ifEmpty { "te ha seguido." }
+            type == "follow_request" -> text.ifEmpty { "quiere seguirte." }
+            text.isNotEmpty() -> text
+            else -> headline
+        }
+        val now = System.currentTimeMillis()
+        val id = key.hashCode()
+        val openPi = open(c, link.ifEmpty { "notifications.php" }, id)
+        fun post(bmp: Bitmap?) {
+            val b = builder(c, CHANNEL_ACTIVITY)
+                .setContentTitle(contentTitle)
+                .setContentText(contentText)
+                .setStyle(
+                    Notification.BigTextStyle()
+                        .bigText(contentText)
+                        .setBigContentTitle(contentTitle)
+                        .setSummaryText(
+                            when (type) {
+                                "follow", "follow_accepted" -> "Nuevo seguidor"
+                                "follow_request" -> "Solicitud"
+                                "like", "comment_like", "note_like", "profile_photo_like" -> "Me gusta"
+                                "comment", "reply", "profile_photo_comment" -> "Comentario"
+                                "mention", "story_mention" -> "Mención"
+                                "live_started" -> "En vivo"
+                                else -> "Actividad"
+                            },
+                        ),
+                )
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setWhen(now)
+                .setShowWhen(true)
+                .setCategory(Notification.CATEGORY_SOCIAL)
+                .setGroup(GROUP_ACTIVITY)
+                .setContentIntent(openPi)
+            if (bmp != null) b.setLargeIcon(bmp)
+            if (Build.VERSION.SDK_INT >= 28 && bmp != null) {
+                val person = Person.Builder()
+                    .setName(contentTitle)
+                    .setIcon(Icon.createWithBitmap(bmp))
+                    .setImportant(true)
+                    .build()
+                b.addPerson(person)
+            }
+            val actionIcon = Icon.createWithResource(c, R.drawable.ic_stat_trevix)
+            b.addAction(Notification.Action.Builder(actionIcon, "Abrir", openPi).build())
+            manager(c).notify(TAG_ACTIVITY, id, b.build())
+            postActivitySummary(c)
+        }
+        post(avatarBmp)
+        val avatarUrl = item.str("avatar_url")
+        if (avatarUrl.isNotEmpty() && avatarBmp == null) {
+            Thread {
+                val bmp = avatar(avatarUrl) ?: return@Thread
+                val live = manager(c).activeNotifications.any { it.tag == TAG_ACTIVITY && it.id == id }
+                if (live) post(bmp)
+            }.start()
+        }
+    }
+
+    /** Resumen del grupo de actividad (Android 7+). */
+    private fun postActivitySummary(c: Context) {
+        if (Build.VERSION.SDK_INT < 24) return
+        val active = manager(c).activeNotifications.count { it.tag == TAG_ACTIVITY && it.notification.group == GROUP_ACTIVITY }
+        if (active < 2) {
+            manager(c).cancel(TAG_ACTIVITY, GROUP_ACTIVITY.hashCode())
+            return
+        }
+        val summary = builder(c, CHANNEL_ACTIVITY)
+            .setContentTitle("TREVIX")
+            .setContentText("$active avisos nuevos")
+            .setStyle(Notification.InboxStyle().setSummaryText("$active avisos nuevos"))
+            .setGroup(GROUP_ACTIVITY)
+            .setGroupSummary(true)
             .setAutoCancel(true)
-            .setWhen(System.currentTimeMillis())
-            .setShowWhen(true)
-            .setCategory(if (chat) Notification.CATEGORY_MESSAGE else Notification.CATEGORY_SOCIAL)
-            .setContentIntent(open(c, link, key.hashCode()))
-        if (avatar != null) b.setLargeIcon(avatar)
-        manager(c).notify(if (chat) "chat:$conversation" else TAG_ACTIVITY, key.hashCode(), b.build())
+            .setContentIntent(open(c, "notifications.php", GROUP_ACTIVITY.hashCode()))
+            .build()
+        manager(c).notify(TAG_ACTIVITY, GROUP_ACTIVITY.hashCode(), summary)
     }
 
     /** Mensaje de un chat privado: un solo aviso discreto (sin quién ni qué, sin «Responder») que se reemplaza. */

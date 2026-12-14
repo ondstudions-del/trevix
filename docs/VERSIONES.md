@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## OND 4.5.2 (compilación de Android 183)
+- **Push de actividad fiable**: los avisos de seguidores, likes, comentarios y menciones van dentro del FCM (como los mensajes), no solo un «sync» vacío que a veces no despertaba la app.
+- **Textos naturales**: p. ej. «Carlos te ha seguido», «le ha gustado tu publicación», «quiere seguirte».
+- **Alertas del sistema rediseñadas**: foto del actor, resumen por tipo (Nuevo seguidor / Me gusta / Comentario…), agrupación y botón Abrir.
+
 ## OND 4.5.1 (compilación de Android 182)
 - **Avisos más al día**: con la app abierta los contadores se refrescan cada 3 s; likes, comentarios, mensajes, seguidores, menciones y sugerencias siguen por FCM.
 - **Live a seguidores**: al iniciar una transmisión llegan push «EN VIVO» y aviso en la bandeja (`live_started`) con acceso directo al vivo.

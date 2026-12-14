@@ -42,13 +42,19 @@ final class PushFeed
         foreach (Notification::unreadSince($uid, $next['n'], 20) as $n) {
             $next['n'] = max($next['n'], (int) $n['id']);
             $actor = $n['actor'] !== null ? Present::user($n['actor']) : null;
+            $type = (string) $n['type'];
+            $name = (string) ($actor['display_name'] ?? 'TREVIX');
+            $action = self::sentence(t((string) $n['text']));
+            $excerpt = $n['excerpt'] !== null && $n['excerpt'] !== '' ? ' «' . $n['excerpt'] . '»' : '';
+            // Título = persona; texto = acción clara («te ha seguido.»). headline = una sola línea para alertas.
             $items[] = [
                 'kind'       => 'activity',
                 'key'        => 'n' . $n['id'],
                 'id'         => (int) $n['id'],
-                'type'       => $n['type'],
-                'title'      => $actor['display_name'] ?? 'TREVIX',
-                'text'       => self::sentence(t((string) $n['text'])) . ($n['excerpt'] !== null ? ' «' . $n['excerpt'] . '»' : ''),
+                'type'       => $type,
+                'title'      => $name,
+                'text'       => $action . $excerpt,
+                'headline'   => self::activityHeadline($type, $name, $action),
                 'avatar_url' => $actor['avatar_url'] ?? null,
                 'link'       => $n['link'],
                 'at'         => Present::date($n['created_at']),
@@ -58,12 +64,15 @@ final class PushFeed
         foreach (Push::followRequests($uid, $next['f'], 10) as $r) {
             $next['f'] = max($next['f'], (int) $r['id']);
             $user = Present::user(['id' => $r['user_id']] + $r);
+            $name = (string) $user['display_name'];
             $items[] = [
                 'kind'       => 'request',
                 'key'        => 'f' . $r['id'],
                 'id'         => (int) $r['id'],
-                'title'      => $user['display_name'],
-                'text'       => t('Solicitó seguirte.'),
+                'type'       => 'follow_request',
+                'title'      => $name,
+                'text'       => t('Quiere seguirte.'),
+                'headline'   => t('{name} quiere seguirte', ['name' => $name]),
                 'avatar_url' => $user['avatar_url'],
                 'link'       => 'notifications.php?tab=requests',
                 'at'         => null,
@@ -183,6 +192,23 @@ final class PushFeed
 
     private static function sentence(string $text): string
     {
+        if ($text === '') {
+            return $text;
+        }
         return mb_strtoupper(mb_substr($text, 0, 1)) . mb_substr($text, 1);
+    }
+
+    /** Una línea natural para la alerta del sistema («Carlos te ha seguido»). */
+    private static function activityHeadline(string $type, string $name, string $action): string
+    {
+        $action = rtrim($action, ". \t\n\r\0\x0B");
+        if ($name === '' || $name === 'TREVIX') {
+            return self::sentence($action);
+        }
+        // Acciones que ya empiezan en 2.ª persona («te ha…»): «Carlos te ha seguido».
+        if (preg_match('/^(te |le |ha |reaccion)/iu', $action) === 1) {
+            return $name . ' ' . mb_strtolower(mb_substr($action, 0, 1)) . mb_substr($action, 1);
+        }
+        return $name . ' · ' . self::sentence($action);
     }
 }

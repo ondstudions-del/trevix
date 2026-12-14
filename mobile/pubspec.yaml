@@ -2,7 +2,7 @@ name: trevix
 description: TREVIX para iOS y Android — Conecta. Comparte. Descubre.
 publish_to: 'none'
 # OND 4.5.0 = 4.5.0 (AppConfig.version en lib/core/config.dart). El número tras «+» es el de compilación.
-version: 4.5.1+182
+version: 4.5.2+183
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
