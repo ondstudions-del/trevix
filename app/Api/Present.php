@@ -299,6 +299,21 @@ final class Present
         if (isset($p['community']['can_moderate'])) {
             $out['community']['can_moderate'] = (bool) $p['community']['can_moderate'];
         }
+        if (isset($p['live']) && is_array($p['live'])) {
+            $out['live'] = $p['live'];
+        } else {
+            $announce = \Trevix\Models\LiveSession::activeAnnounceByPostIds([(int) $p['id']]);
+            if (isset($announce[(int) $p['id']])) {
+                $live = $announce[(int) $p['id']];
+                $out['live'] = [
+                    'id'        => $live['id'],
+                    'title'     => $live['title'],
+                    'cover_url' => $live['cover_url'],
+                    'live_mode' => $live['live_mode'],
+                    'is_adult'  => $live['is_adult'],
+                ];
+            }
+        }
         return $out;
     }
 
@@ -335,7 +350,30 @@ final class Present
 
     public static function posts(array $posts): array
     {
-        return array_map([self::class, 'post'], $posts);
+        $ids = [];
+        foreach ($posts as $p) {
+            $id = (int) ($p['id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        $announce = $ids !== [] ? \Trevix\Models\LiveSession::activeAnnounceByPostIds($ids) : [];
+        $out = [];
+        foreach ($posts as $p) {
+            $pid = (int) ($p['id'] ?? 0);
+            if ($pid > 0 && isset($announce[$pid])) {
+                $live = $announce[$pid];
+                $p['live'] = [
+                    'id'        => $live['id'],
+                    'title'     => $live['title'],
+                    'cover_url' => $live['cover_url'],
+                    'live_mode' => $live['live_mode'],
+                    'is_adult'  => $live['is_adult'],
+                ];
+            }
+            $out[] = self::post($p);
+        }
+        return $out;
     }
 
     /** Lista de reproducción de reels; has_post solo viene al elegir listas para una publicación. */

@@ -59,13 +59,14 @@ class TrevixMessagingService : FirebaseMessagingService() {
                 val sid = data["session_id"].orEmpty()
                 val link = data["trevix_link"].orEmpty()
                 val name = data["username"].orEmpty()
-                Push.showBroadcast(
-                    this,
-                    "live:$sid",
-                    if (name.isNotEmpty()) "@$name · EN VIVO" else "EN VIVO",
-                    "Alguien que sigues está transmitiendo ahora",
-                    link,
-                )
+                val title = data["title"].orEmpty().ifEmpty {
+                    if (name.isNotEmpty()) "@$name · EN VIVO" else "EN VIVO"
+                }
+                val body = data["body"].orEmpty().ifEmpty {
+                    "Está transmitiendo en vivo ahora"
+                }
+                Push.showBroadcast(this, "live:$sid", title, body, link)
+                MainActivity.forwardActivitySync()
             } catch (_: Exception) {
             }
         }

@@ -98,12 +98,20 @@ final class AgoraObsGateway
             $lastMsg = is_array($data) ? (string) ($data['message'] ?? $data['reason'] ?? '') : '';
         }
         $msg = $lastMsg !== '' ? $lastMsg : 'Agora Media Gateway rechazó la solicitud (' . $lastStatus . ').';
+        if ($lastStatus === 401 || $lastStatus === 403) {
+            // Nunca devolver 401/403 de Agora a la app: el cliente lo interpreta como «sesión cerrada»
+            // y saca al usuario al login (aunque su token de TREVIX siga siendo válido).
+            $msg = 'Agora rechazó las credenciales REST (Customer ID / Secret) o Media Gateway no está autorizado. Revisa el panel › LiveKit › Agora OBS y console.agora.io → Media Gateway.';
+            throw new ActionError($msg, 502);
+        }
         if (stripos($msg, 'vendor/appid') !== false || stripos($msg, 'vendor key') !== false) {
             $msg = 'Media Gateway aún no está activo para este App ID en Agora. En console.agora.io → proyecto Trevix → Media Gateway (debe estar ON) o RTC Services → Media Gateway; espera 2–5 min y Reintentar.';
         } elseif (stripos($msg, 'gateway') !== false && stripos($msg, 'enable') !== false) {
             $msg = 'Activa Media Gateway en la consola de Agora para este proyecto.';
         }
-        throw new ActionError($msg, $lastStatus >= 400 && $lastStatus < 600 ? $lastStatus : 502);
+        // Solo reenviar códigos de servicio/límite; el resto se unifica en 502 para no confundir con auth de TREVIX.
+        $status = in_array($lastStatus, [429, 503, 504], true) ? $lastStatus : 502;
+        throw new ActionError($msg, $status);
     }
 
     private static function restDelete(string $path): void

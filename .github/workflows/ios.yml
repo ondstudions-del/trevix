@@ -64,7 +64,7 @@ jobs:
 
       - name: Versión de la app
         run: |
-          # pubspec «version: 4.5.0+181» → AppConfig «OND 4.5.0» (o «Alpha X.Y» en versiones anteriores).
+          # pubspec «version: 4.5.1+182» → AppConfig «OND 4.5.1» (o «Alpha X.Y» en versiones anteriores).
           v=$(sed -nE 's/^version: *([0-9]+(\.[0-9]+)+)\+.*/\1/p' pubspec.yaml)
           [ -n "$v" ] || { echo "::error::No se encontró la versión en pubspec.yaml"; exit 1; }
           app_v=$(sed -nE "s/.*version = '([^']+)'.*/\1/p" lib/core/config.dart | head -n 1)

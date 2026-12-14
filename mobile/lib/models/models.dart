@@ -1062,6 +1062,7 @@ class Post {
     this.subscribeDays,
     this.poll,
     this.listing,
+    this.live,
   });
 
   factory Post.fromJson(Json j) {
@@ -1103,10 +1104,14 @@ class Post {
       event: j['event'] is Map ? EventInfo.fromJson(asMap(j['event'])) : null,
       featured: asBool(j['featured']),
       listing: j['listing'] is Map ? PostListing.fromJson(asMap(j['listing'])) : null,
+      live: j['live'] is Map ? ActiveLiveSummary.fromJson(asMap(j['live'])) : null,
     );
   }
 
   final PostListing? listing;
+
+  /// Post de anuncio de un live activo (CTA «Entrar al vivo»).
+  final ActiveLiveSummary? live;
 
   final String? background;
   final LifeEvent? lifeEvent;

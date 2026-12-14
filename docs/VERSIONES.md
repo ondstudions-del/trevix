@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## OND 4.5.1 (compilación de Android 182)
+- **Avisos más al día**: con la app abierta los contadores se refrescan cada 3 s; likes, comentarios, mensajes, seguidores, menciones y sugerencias siguen por FCM.
+- **Live a seguidores**: al iniciar una transmisión llegan push «EN VIVO» y aviso en la bandeja (`live_started`) con acceso directo al vivo.
+- **Post automático del live**: se publica `🔴 EN VIVO` en el feed al empezar y se elimina al terminar; la tarjeta incluye botón para entrar a la transmisión.
+- **OBS**: ya no se cierra la sesión si falla el prepare RTMP; proveedor de ingest por defecto **LiveKit Ingress**.
+
 ## OND 4.5.0 (compilación de Android 181)
 - **Optimización y fluidez**: caché de tipografías (`Tx.display` / `Tx.body`) sin recrear `GoogleFonts` en cada fotograma, arranque paralelo de preferencias, `PagedView` optimizado (`cacheExtent` y menor uso de RAM), desenfoque glass más ligero con `RepaintBoundary`, y menos reconstrucciones en Chats y Bandeja (`context.select`).
 - **Tamaño de la app reducido**: exclusión de 14 extensiones nativas no usadas de Agora (~36 MB menos por ABI), minificación y recorte de recursos con R8 (`isMinifyEnabled` + `isShrinkResources`), símbolos de depuración separados (`--split-debug-info`), y compresión de audio y recursos internos (`bienvenida.mp3` y gráficos).

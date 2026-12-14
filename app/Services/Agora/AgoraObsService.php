@@ -46,10 +46,17 @@ final class AgoraObsService
             );
         }
         LiveObsStaging::upsert($uid, $room, $ing['ingress_id'], $ing['rtmp_url'], $ing['stream_key']);
-        return LiveKitService::obsBundlePublic([
+        $bundle = LiveKitService::obsBundlePublic([
             'obs_rtmp_url'   => $ing['rtmp_url'],
             'obs_stream_key' => $ing['stream_key'],
-        ], null) ?? [];
+        ], null);
+        if ($bundle === null) {
+            throw new ActionError(
+                'No se pudo preparar RTMP para OBS (Agora). Revisa App ID, certificado y Media Gateway.',
+                502,
+            );
+        }
+        return $bundle;
     }
 
     /** @return array{app_id: string, channel: string, uid: int, token: string}|null */

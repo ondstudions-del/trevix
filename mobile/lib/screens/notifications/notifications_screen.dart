@@ -6,6 +6,7 @@ import '../../core/api.dart';
 import '../../core/background.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
+import '../../core/livekit_nav.dart';
 import '../../core/nav.dart';
 import '../../core/paged.dart';
 import '../../core/push.dart';
@@ -246,6 +247,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final u = n.actor?.username;
       if (u != null) {
         openProfile(context, u);
+        return;
+      }
+    }
+    if (n.type == 'live_started') {
+      final sid = asIntOrNull(target['ref_id']) ?? asIntOrNull(target['session_id']) ?? n.refId ?? 0;
+      if (sid > 0) {
+        await openLiveSession(context, sid, title: n.actor?.displayName);
         return;
       }
     }
@@ -498,6 +506,7 @@ class _NotificationTile extends StatelessWidget {
         'new_post' => CupertinoIcons.bell_fill,
         'new_note' => CupertinoIcons.doc_text_fill,
         'new_story' => CupertinoIcons.circle_grid_hex_fill,
+        'live_started' => CupertinoIcons.dot_radiowaves_left_right,
         'ad_approved' || 'ad_finished' => CupertinoIcons.speaker_2_fill,
         'ad_rejected' => CupertinoIcons.speaker_slash_fill,
         _ => CupertinoIcons.bell_fill,
@@ -514,6 +523,7 @@ class _NotificationTile extends StatelessWidget {
         'subscription' || 'collaborator_enabled' => const [Tx.warning, Color(0xFFF97316)],
         'topup_approved' || 'withdrawal_paid' || 'wallet_adjusted' => const [Tx.success, Color(0xFF14B8A6)],
         'gift' => const [Color(0xFFF59E0B), Color(0xFFEC4899)],
+        'live_started' => const [Color(0xFFE11D48), Color(0xFFF97316)],
         'ad_approved' || 'ad_finished' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         'ad_rejected' => const [Tx.warning, Tx.danger],
         _ => const [Tx.purple500, Tx.blue],

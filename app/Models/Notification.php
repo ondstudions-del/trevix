@@ -277,6 +277,35 @@ final class Notification extends Model
         return true;
     }
 
+    /**
+     * Live empezó: aviso in-app (ref_id = session_id). Sin push aquí: LiveKitNotify envía FCM livekit_live.
+     * Sustituye el aviso live_started previo del mismo host si seguía sin leer.
+     */
+    public static function insertLiveStarted(int $userId, int $actorId, int $sessionId): bool
+    {
+        if ($userId === $actorId || $userId < 1 || $actorId < 1 || $sessionId < 1) {
+            return false;
+        }
+        $allowed = (bool) self::fetchValue(
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_follows = 1
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
+             LIMIT 1",
+            [$userId, $actorId, $actorId]
+        );
+        if (!$allowed) {
+            return false;
+        }
+        self::execute(
+            'DELETE FROM notifications WHERE user_id = ? AND actor_id = ? AND type = ? AND read_at IS NULL',
+            [$userId, $actorId, 'live_started']
+        );
+        self::execute(
+            'INSERT INTO notifications (user_id, actor_id, type, ref_id) VALUES (?, ?, ?, ?)',
+            [$userId, $actorId, 'live_started', $sessionId]
+        );
+        return true;
+    }
+
     public static function removeRef(int $userId, int $actorId, string $type, ?int $refId = null): void
     {
         self::execute(
@@ -398,6 +427,8 @@ final class Notification extends Model
             $type === 'suggest_community' && !empty($r['community_slug'])
                                                                    => 'community.php?c=' . rawurlencode((string) $r['community_slug']),
             $type === 'new_story' && !empty($r['username'])       => 'stories.php?u=' . rawurlencode((string) $r['username']),
+            $type === 'live_started' && !empty($r['ref_id'])      => 'livekit-live.php?id=' . (int) $r['ref_id']
+                . (!empty($r['username']) ? '&u=' . rawurlencode((string) $r['username']) : ''),
             in_array($type, self::SONG_TYPES, true), in_array($type, self::SYSTEM_TYPES, true) => 'notifications.php',
             $r['post_id'] !== null                                => 'post.php?id=' . (int) $r['post_id'],
             !empty($r['community_slug'])                          => 'community.php?c=' . rawurlencode((string) $r['community_slug']),
@@ -621,6 +652,7 @@ final class Notification extends Model
             'new_post'           => t('publicó algo nuevo.'),
             'new_note'           => t('compartió una nota.'),
             'new_story'          => t('subió una historia.'),
+            'live_started'       => t('está en vivo ahora. Entra a mirar.'),
             'suggest_user'       => t('podría interesarte conectar.'),
             'suggest_community'  => t('te recomendamos unirte a «{community}».', $community),
             default              => t('tiene actividad nueva para ti.'),
@@ -661,6 +693,7 @@ final class Notification extends Model
             'comment_id' => $r['comment_id'] !== null ? (int) $r['comment_id'] : null,
             'community_id' => $r['community_id'] !== null ? (int) $r['community_id'] : null,
             'song_id'    => $r['song_id'] !== null ? (int) $r['song_id'] : null,
+            'ref_id'     => $r['ref_id'] !== null ? (int) $r['ref_id'] : null,
             'read'       => $r['read_at'] !== null,
             'created_at' => $r['created_at'],
             'url'        => url('notifications.php', ['open' => (int) $r['id']]),

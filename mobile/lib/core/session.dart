@@ -520,7 +520,8 @@ class AppState extends ChangeNotifier {
     FcmPush.onActivitySync = () {
       if (me != null) refreshCounts(fromPush: true);
     };
-    _poll = Timer.periodic(const Duration(seconds: 6), (_) async {
+    // Contadores cada 3 s con la app abierta: likes, comentarios, mensajes, seguidores, etc.
+    _poll = Timer.periodic(const Duration(seconds: 3), (_) async {
       await verifySession();
       if (me != null) await refreshCounts();
     });

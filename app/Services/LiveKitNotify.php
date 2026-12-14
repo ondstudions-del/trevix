@@ -5,6 +5,7 @@ namespace Trevix\Services;
 
 use Trevix\Models\Community;
 use Trevix\Models\Follow;
+use Trevix\Models\Notification;
 use Trevix\Models\PushDevice;
 use Trevix\Models\User;
 
@@ -115,23 +116,32 @@ final class LiveKitNotify
         }
     }
 
-    /** Avisa a seguidores (hasta 200 dispositivos) de que alguien está en vivo. */
+    /** Avisa a seguidores (in-app + push FCM) de que alguien está en vivo. */
     public static function liveStarted(array $host, int $sessionId, ?string $title): void
     {
-        if (!Fcm::configured() || $sessionId < 1) {
-            return;
-        }
         $hostId = (int) ($host['id'] ?? 0);
-        if ($hostId < 1) {
+        if ($hostId < 1 || $sessionId < 1) {
             return;
         }
-        $followerIds = Follow::followerIds($hostId, 120);
+        $followerIds = Follow::followerIds($hostId, 400);
         $memberIds = [];
         foreach (Community::activeCommunityIdsForUser($hostId) as $communityId) {
-            $memberIds = array_merge($memberIds, Community::activeMemberIds($communityId, $hostId, 120));
+            $memberIds = array_merge($memberIds, Community::activeMemberIds($communityId, $hostId, 200));
         }
         $targetIds = array_values(array_unique(array_merge($followerIds, $memberIds)));
         if ($targetIds === []) {
+            return;
+        }
+
+        // Bandeja in-app (sin PushNotifier por fila: el aviso push va como livekit_live abajo).
+        foreach (array_slice($targetIds, 0, 500) as $uid) {
+            try {
+                Notification::insertLiveStarted($uid, $hostId, $sessionId);
+            } catch (\Throwable) {
+            }
+        }
+
+        if (!Fcm::configured()) {
             return;
         }
         $devices = PushDevice::forUsers($targetIds);
@@ -143,15 +153,17 @@ final class LiveKitNotify
         $link = 'livekit-live.php?id=' . $sessionId . '&u=' . rawurlencode($username);
         $body = $title !== null && $title !== ''
             ? $title
-            : 'Está en vivo ahora';
+            : 'Está en vivo ahora · Entra a mirar';
         $messages = [];
-        foreach (array_slice($devices, 0, 200) as $i => $device) {
+        foreach (array_slice($devices, 0, 400) as $i => $device) {
             $messages['ll' . $i] = [
                 'token' => (string) $device['fcm_token'],
                 'data'  => [
                     'type'        => 'livekit_live',
                     'session_id'  => (string) $sessionId,
                     'username'    => $username,
+                    'title'       => $name . ' · EN VIVO',
+                    'body'        => $body,
                     'trevix_link' => $link,
                 ],
                 'android' => ['priority' => 'HIGH', 'ttl' => '600s'],

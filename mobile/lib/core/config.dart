@@ -5,7 +5,7 @@ class AppConfig {
 
   /// Versión visible de la app (p. ej. OND 4.5.0); debe coincidir con «version» de pubspec.yaml.
   /// Historial en docs/VERSIONES.md.
-  static const version = 'OND 4.5.0';
+  static const version = 'OND 4.5.1';
 
   static String web(String path) => '$site$path';
 

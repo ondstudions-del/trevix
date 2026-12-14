@@ -79,6 +79,7 @@ final class User extends Model
         'community_accepted' => 'notify_follows',
         'suggest_user'       => 'notify_suggestions',
         'suggest_community'  => 'notify_suggestions',
+        'live_started'       => 'notify_follows',
     ];
 
     public const MESSAGE_PRIVACY = ['everyone', 'following', 'nobody'];

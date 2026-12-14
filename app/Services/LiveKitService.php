@@ -295,7 +295,7 @@ final class LiveKitService
                 LiveKitIngress::delete((string) $prev['obs_ingress_id']);
             }
         }
-        LiveSession::endActiveLivesForHost($uid);
+        self::endActiveLivesAndAnnouncePosts($uid);
         $staging = $liveMode === 'obs' ? LiveObsStaging::forHost($uid) : null;
         if ($liveMode !== 'obs') {
             self::discardObsStaging($uid);
@@ -365,6 +365,11 @@ final class LiveKitService
                     502,
                 );
             }
+        }
+        try {
+            self::createLiveAnnouncePost($host, $id, $clean, $insertMeta);
+            $session = LiveSession::find($id) ?? $session;
+        } catch (\Throwable) {
         }
         try {
             LiveKitNotify::liveStarted($host, $id, $clean);
@@ -520,9 +525,75 @@ final class LiveKitService
             }
             $gifts = Gift::totalCentsForLiveSession($sessionId);
             LiveSession::setGiftsTotal($sessionId, $gifts);
+            self::deleteLiveAnnouncePost($session);
         }
         $fresh = LiveSession::find($sessionId);
         return self::present($fresh ?? $session, $user);
+    }
+
+    /** Cierra lives previos del host y borra sus posts de anuncio. */
+    private static function endActiveLivesAndAnnouncePosts(int $hostId): void
+    {
+        foreach (LiveSession::activeLivesWithAnnounceForHost($hostId) as $row) {
+            if (!empty($row['announce_post_id'])) {
+                self::deleteAnnouncePostById((int) $row['announce_post_id'], $hostId);
+            }
+        }
+        LiveSession::endActiveLivesForHost($hostId);
+    }
+
+    /**
+     * @param array{description?:?string, hashtags?:?string, category?:?string, cover_url?:?string, live_mode?:string, is_adult?:int} $meta
+     */
+    private static function createLiveAnnouncePost(array $host, int $sessionId, ?string $title, array $meta): void
+    {
+        $uid = (int) $host['id'];
+        if ($uid < 1 || $sessionId < 1) {
+            return;
+        }
+        $name = trim((string) ($host['display_name'] ?: $host['username'] ?? ''));
+        $titlePart = $title !== null && trim($title) !== '' ? trim($title) : null;
+        $body = $titlePart !== null
+            ? ('🔴 EN VIVO · ' . $titlePart)
+            : ('🔴 EN VIVO · ' . ($name !== '' ? $name : 'TREVIX'));
+        if (mb_strlen($body) > 500) {
+            $body = mb_substr($body, 0, 497) . '…';
+        }
+        $visibility = !empty($host['is_private']) ? 'followers' : 'public';
+        $extras = [];
+        if (!empty($meta['is_adult'])) {
+            $extras['is_adult'] = 1;
+        }
+        $postId = Post::create($uid, 'post', $body, $visibility, [], null, null, null, $extras);
+        if ($postId < 1) {
+            return;
+        }
+        LiveSession::setAnnouncePostId($sessionId, $postId);
+        try {
+            \Trevix\Models\ProfileAlert::fire('new_post', $uid, $postId);
+        } catch (\Throwable) {
+        }
+    }
+
+    /** @param array<string, mixed> $session */
+    private static function deleteLiveAnnouncePost(array $session): void
+    {
+        $postId = (int) ($session['announce_post_id'] ?? 0);
+        $hostId = (int) ($session['host_user_id'] ?? 0);
+        if ($postId > 0 && $hostId > 0) {
+            self::deleteAnnouncePostById($postId, $hostId);
+        }
+    }
+
+    private static function deleteAnnouncePostById(int $postId, int $hostId): void
+    {
+        try {
+            $post = Post::findRaw($postId);
+            if ($post !== null && (int) ($post['user_id'] ?? 0) === $hostId) {
+                Post::delete($post);
+            }
+        } catch (\Throwable) {
+        }
     }
 
     /** @return array<string, mixed> */

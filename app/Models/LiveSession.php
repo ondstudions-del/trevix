@@ -16,7 +16,7 @@ final class LiveSession extends Model
 
     private const SESSION_COLS = 'id, room_name, kind, host_user_id, peer_user_id, status, title, description, hashtags, category, cover_url, live_mode,
         obs_ingress_id, obs_rtmp_url, obs_stream_key, obs_overlay_token, is_adult,
-        likes_count, viewers_peak, gifts_total_cents, unique_viewers, join_count, created_at, started_at, ended_at';
+        likes_count, viewers_peak, gifts_total_cents, announce_post_id, unique_viewers, join_count, created_at, started_at, ended_at';
 
     public static function find(int $id): ?array
     {
@@ -164,6 +164,67 @@ final class LiveSession extends Model
              ORDER BY id DESC LIMIT 1',
             [$userId, 'live', 'active']
         );
+    }
+
+    public static function setAnnouncePostId(int $sessionId, int $postId): void
+    {
+        self::execute('UPDATE live_sessions SET announce_post_id = ? WHERE id = ?', [$postId, $sessionId]);
+    }
+
+    /**
+     * Lives activos del host con su post de anuncio (para borrarlo al cerrar).
+     *
+     * @return list<array{id:int, announce_post_id:?int}>
+     */
+    public static function activeLivesWithAnnounceForHost(int $hostId): array
+    {
+        $rows = self::fetchAll(
+            'SELECT id, announce_post_id FROM live_sessions
+             WHERE host_user_id = ? AND kind = ? AND status = ?',
+            [$hostId, 'live', 'active']
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id'               => (int) $row['id'],
+                'announce_post_id' => $row['announce_post_id'] !== null ? (int) $row['announce_post_id'] : null,
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * @return array<int, array{id:int, title:?string, cover_url:?string, live_mode:string, is_adult:bool}>
+     *         keyed by announce_post_id
+     */
+    public static function activeAnnounceByPostIds(array $postIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $postIds), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $rows = self::fetchAll(
+            "SELECT id, announce_post_id, title, cover_url, live_mode, is_adult
+             FROM live_sessions
+             WHERE status = 'active' AND kind = 'live' AND announce_post_id IN ($in)",
+            $ids
+        );
+        $out = [];
+        foreach ($rows as $row) {
+            $postId = (int) ($row['announce_post_id'] ?? 0);
+            if ($postId < 1) {
+                continue;
+            }
+            $out[$postId] = [
+                'id'        => (int) $row['id'],
+                'title'     => $row['title'] !== null ? (string) $row['title'] : null,
+                'cover_url' => $row['cover_url'] !== null ? (string) $row['cover_url'] : null,
+                'live_mode' => (string) ($row['live_mode'] ?? 'camera'),
+                'is_adult'  => !empty($row['is_adult']),
+            ];
+        }
+        return $out;
     }
 
     /** Cierra lives activos del host (antes de iniciar otro). */

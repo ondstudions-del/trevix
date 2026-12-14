@@ -181,12 +181,15 @@ class Api {
     if (err['fields'] is Map) {
       (err['fields'] as Map).forEach((k, v) => fieldErrors['$k'] = '$v');
     }
-    if (res.statusCode == 401 && t != null && asToken == null && t == token) {
+    final code = '${err['code'] ?? 'server_error'}';
+    // Solo cerrar sesión si el servidor dice que el token no vale. Un 401 de un servicio externo
+    // mal reenviado (p. ej. Agora Media Gateway) no debe sacar al usuario al login.
+    if (res.statusCode == 401 && t != null && asToken == null && t == token && _isSessionUnauthorized(code)) {
       onUnauthorized?.call();
     }
     throw ApiException(
       res.statusCode,
-      '${err['code'] ?? 'server_error'}',
+      code,
       '${err['message'] ?? tr('Ocurrió un error en el servidor ({status}).', {'status': res.statusCode})}',
       fieldErrors,
       int.tryParse(res.headers['retry-after'] ?? ''),
@@ -220,9 +223,6 @@ class Api {
       throw ApiException(0, 'offline', tr('No pudimos conectar con TREVIX. Inténtalo de nuevo.'));
     }
     if (res.statusCode == 200) return res.bodyBytes;
-    if (res.statusCode == 401 && t != null) {
-      onUnauthorized?.call();
-    }
     var message = tr('No se pudo abrir el archivo ({status}).', {'status': res.statusCode});
     var code = 'server_error';
     try {
@@ -232,7 +232,22 @@ class Api {
         code = '${json['error']['code'] ?? code}';
       }
     } catch (_) {}
+    if (res.statusCode == 401 && t != null && _isSessionUnauthorized(code)) {
+      onUnauthorized?.call();
+    }
     throw ApiException(res.statusCode, code, message);
+  }
+
+  /// Códigos de error que sí significan «tu sesión de TREVIX ya no vale».
+  static bool _isSessionUnauthorized(String code) {
+    const sessionCodes = {
+      'unauthenticated',
+      'unauthorized',
+      'expired',
+      'token_expired',
+      'invalid_token',
+    };
+    return sessionCodes.contains(code.toLowerCase());
   }
 
   /// Multipart: siempre POST (el servidor solo recibe archivos por POST).

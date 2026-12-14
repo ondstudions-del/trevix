@@ -11,6 +11,7 @@ import '../core/catalog.dart';
 import '../core/feed_sound.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
+import '../core/livekit_nav.dart';
 import '../core/nav.dart';
 import '../core/routes.dart';
 import '../core/session.dart';
@@ -687,6 +688,46 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               const SizedBox(width: 10),
               Expanded(child: Text(tr('Esta publicación ya no está disponible.'), style: Tx.body(14, color: Tx.subtle))),
             ]),
+          ),
+        ),
+      if (p.live != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => openLiveSession(context, p.live!.id, title: p.live!.title ?? p.body, video: true),
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFE11D48), Color(0xFFF97316)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(children: [
+                    Avatar(user: p.user, size: 36, liveRing: true),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tr('EN VIVO'), style: Tx.body(12, weight: FontWeight.w800, color: Colors.white)),
+                        Text(
+                          p.live!.title?.trim().isNotEmpty == true ? p.live!.title! : tr('Entra a la transmisión'),
+                          style: Tx.body(13.5, weight: FontWeight.w600, color: Colors.white),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ]),
+                    ),
+                    Icon(CupertinoIcons.play_fill, color: Colors.white.withValues(alpha: 0.95), size: 22),
+                  ]),
+                ),
+              ),
+            ),
           ),
         ),
       _actions(),

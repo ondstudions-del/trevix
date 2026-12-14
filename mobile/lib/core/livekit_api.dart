@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import 'api.dart';
+import 'i18n.dart';
 import 'session.dart';
 
 /// Config realtime de **Trevix Stream** (`app/config → features.trevix_stream`, fallback livekit).
@@ -300,7 +301,14 @@ class LiveKitJoin {
 
 Future<LiveObsCredentials> liveKitPrepareObs() async {
   final res = await _streamPost('studio/obs/prepare', {});
-  return LiveObsCredentials.fromJson(res.map);
+  final data = res.map;
+  // Respuesta plana {rtmp_url, stream_key} o anidada {obs: {...}}.
+  final nested = asMap(data['obs']);
+  final creds = LiveObsCredentials.fromJson(nested.isNotEmpty ? nested : data);
+  if (!creds.valid) {
+    throw ApiException(502, 'obs_prepare_empty', tr('No hay datos RTMP para OBS.'));
+  }
+  return creds;
 }
 
 class LiveKitChatMessage {
