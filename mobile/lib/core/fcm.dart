@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import 'api.dart';
 import 'config.dart';
+import 'deeplinks.dart';
 import 'livekit_incoming.dart';
 
 /// Avisos push con Firebase Cloud Messaging (plan gratuito), con la app abierta, en segundo plano o cerrada.
@@ -100,7 +101,19 @@ class FcmPush {
         Future.microtask(() => onActivitySync?.call());
         return;
       }
+      if (call.method == 'open_link' && call.arguments is String) {
+        DeepLinks.instance.receive(call.arguments as String);
+        return;
+      }
     });
+  }
+
+  /// Recoge un enlace de notificación pendiente si la app arrancó desde cero (cold start).
+  static Future<void> consumePendingLink() async {
+    try {
+      final link = await _channel.invokeMethod<String>('consume_pending_link');
+      if (link != null && link.isNotEmpty) DeepLinks.instance.receive(link);
+    } catch (_) {}
   }
 
   static Future<bool> _deactivate() async {

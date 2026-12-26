@@ -22,7 +22,7 @@ $cardUrl = community_url($community);
                 <span class="chip chip--brand"><?= e(t(\Trevix\Models\Community::ROLES[$role])) ?></span>
             <?php endif; ?>
         </div>
-        <h2 class="community-card__name"><a href="<?= e($cardUrl) ?>"><?= e($community['name']) ?></a></h2>
+        <h2 class="community-card__name"><a href="<?= e($cardUrl) ?>"><?= e($community['name']) ?></a> <?= !empty($community['is_verified']) ? icon('badge-check', 'verified', t('Comunidad verificada')) : '' ?></h2>
         <?php if ($community['description'] !== ''): ?>
             <p class="community-card__desc"><?= e(mb_strimwidth($community['description'], 0, 140, '…')) ?></p>
         <?php else: ?>

@@ -139,7 +139,18 @@ final class MessageController extends ApiController
                 'unread'  => Conversation::unreadCount($uid),
                 'theme'   => $conversation['theme'],
                 'wallpaper' => $conversation['wallpaper'],
+                'bubble_style' => $conversation['bubble_style'] ?? 'classic',
                 'typing'  => $conversation['blocked'] ? [] : Conversation::typingNames($conversationId, $uid),
+                'typing_users' => $conversation['blocked'] || $conversation['type'] !== 'group' ? [] : array_map(
+                    static fn (array $t): array => [
+                        'id'           => $t['id'],
+                        'username'     => $t['username'],
+                        'display_name' => $t['display_name'],
+                        'avatar_url'   => Present::file($t['avatar_path']),
+                    ],
+                    Conversation::typingUsers($conversationId, $uid)
+                ),
+                'recording' => $conversation['blocked'] ? [] : Conversation::recordingNames($conversationId, $uid),
                 'e2ee'    => $conversation['e2ee'],
                 'key_epoch' => $conversation['key_epoch'],
                 'read_states' => $this->readStates($conversation, $uid),
@@ -448,10 +459,18 @@ final class MessageController extends ApiController
         Reply::ok(['message' => $message, 'unread' => Conversation::unreadCount($uid)]);
     }
 
-    /** POST /conversations/{id}/typing {typing: true|false} — la app lo envía cada pocos segundos mientras escribes. */
+    /**
+     * POST /conversations/{id}/typing
+     * Compat: {typing: true|false}. Nuevo: {state: none|typing|recording}.
+     */
     public function typing(string $id): never
     {
-        MessageService::typing($this->uid(), (int) $id, Input::bool('typing') ?? true);
+        $state = Input::str('state');
+        if ($state !== '') {
+            MessageService::presence($this->uid(), (int) $id, $state);
+        } else {
+            MessageService::typing($this->uid(), (int) $id, Input::bool('typing') ?? true);
+        }
         Reply::ok(['ok' => true]);
     }
 
@@ -477,6 +496,9 @@ final class MessageController extends ApiController
         if (Input::has('theme')) {
             $changes['theme'] = Input::str('theme');
         }
+        if (Input::has('bubble_style')) {
+            $changes['bubble_style'] = Input::str('bubble_style');
+        }
         $muted = Input::has('muted') ? Input::bool('muted') : null;
         if (Input::has('muted') && $muted === null) {
             throw ActionError::field('muted', 'Indica si quieres silenciar la conversación (true o false).');
@@ -499,6 +521,8 @@ final class MessageController extends ApiController
             $message = 'Fondo del chat cambiado.';
         } elseif (array_key_exists('theme', $changes)) {
             $message = 'Estilo del chat cambiado.';
+        } elseif (array_key_exists('bubble_style', $changes)) {
+            $message = 'Estilo de burbujas cambiado.';
         }
         $fresh = $this->conversation($conversationId);
         Reply::ok(Present::conversation($fresh) + ['muted' => (bool) $fresh['muted'], 'message' => $message]);
@@ -512,6 +536,33 @@ final class MessageController extends ApiController
             throw ActionError::field('emoji', 'Elige un emoji para reaccionar.');
         }
         Reply::ok($this->presentOwn(MessageService::react($this->uid(), (int) $id, $emoji)));
+    }
+
+    /** POST /messages/translate {lang, items: [{id, text?}]} — traducción automática de mensajes de otras personas. */
+    public function translate(): never
+    {
+        $items = Input::raw('items');
+        Reply::ok(['translations' => (object) \Trevix\Services\ChatTranslator::translate(
+            $this->uid(),
+            Input::str('lang'),
+            is_array($items) ? array_values($items) : []
+        )]);
+    }
+
+    /** GET /messages/{id}/reactions — quién reaccionó y con qué emoji. */
+    public function reactions(string $id): never
+    {
+        $uid = $this->uid();
+        $message = Message::findVisible((int) $id, $uid);
+        if ($message === null || $message['deleted_at'] !== null
+            || Conversation::findFor((int) $message['conversation_id'], $uid) === null) {
+            throw new ActionError('Este mensaje ya no está disponible.', 404);
+        }
+        Reply::ok(array_map(static fn (array $r): array => [
+            'user'    => Present::user($r),
+            'emoji'   => (string) $r['emoji'],
+            'is_mine' => (int) $r['id'] === $uid,
+        ], Message::reactors((int) $message['id'], $uid)));
     }
 
     /** DELETE /messages/{id}/reaction */
@@ -539,17 +590,26 @@ final class MessageController extends ApiController
         $this->pinned((int) $id, false);
     }
 
-    /** POST /messages/{id}/forward {to: [usuarios]} — hasta app.chat.max_forward personas. */
+    /** POST /messages/{id}/forward {to: [usuarios], groups: [conversation_id]} — hasta app.chat.max_forward destinos. */
     public function forward(string $id): never
     {
         $to = Input::raw('to');
         if (is_string($to)) {
             $to = explode(',', $to);
         }
-        $result = MessageService::forward($this->user(), (int) $id, is_array($to) ? array_map('strval', array_filter($to, 'is_scalar')) : []);
+        $groups = Input::raw('groups');
+        if (is_string($groups)) {
+            $groups = explode(',', $groups);
+        }
+        $result = MessageService::forward(
+            $this->user(),
+            (int) $id,
+            is_array($to) ? array_map('strval', array_filter($to, 'is_scalar')) : [],
+            is_array($groups) ? array_map('intval', array_filter($groups, 'is_scalar')) : []
+        );
         $count = count($result['sent']);
         Reply::ok($result + [
-            'message' => $count === 1 ? 'Mensaje reenviado.' : tn($count, 'Mensaje reenviado a {n} persona.', 'Mensaje reenviado a {n} personas.'),
+            'message' => $count === 1 ? 'Mensaje reenviado.' : tn($count, 'Mensaje reenviado a {n} chat.', 'Mensaje reenviado a {n} chats.'),
         ]);
     }
 
@@ -584,7 +644,7 @@ final class MessageController extends ApiController
         Reply::ok(MessageService::removeStickerFavorite($this->uid(), $id));
     }
 
-  /** PATCH /messages/{id} {body} — editar texto propio (15 min, sin adjuntos). */
+  /** PATCH /messages/{id} {body} — editar texto propio (sin límite de tiempo, sin adjuntos). */
     public function edit(string $id): never
     {
         Reply::ok($this->presentOwn(MessageService::edit($this->uid(), (int) $id, Input::str('body'))));
@@ -691,7 +751,7 @@ final class MessageController extends ApiController
         if (($conversation['type'] ?? 'direct') === 'group') {
             $policy = ($conversation['group']['send_policy'] ?? 'all') ?: 'all';
             $role = $conversation['group']['role'] ?? null;
-            if ($policy === 'admins' && !Group::isManager($role)) {
+            if ($policy === 'admins' && !Group::canModerate($role)) {
                 return t('Solo los administradores pueden enviar mensajes en este grupo.');
             }
             return null;

@@ -236,7 +236,7 @@ return [
     '{name} cambió el estilo del chat.' => '{name} changed the chat style.',
     'Cambiaste el fondo del chat.' => 'You changed the chat wallpaper.',
     '{name} cambió el fondo del chat.' => '{name} changed the chat wallpaper.',
-    'Los mensajes de este chat están cifrados de extremo a extremo: nadie fuera del chat, ni siquiera TREVIX, puede leerlos.' => 'Messages in this chat are end-to-end encrypted: no one outside the chat, not even TREVIX, can read them.',
+    'Este chat está cifrado de extremo a extremo.' => 'This chat is end-to-end encrypted.',
     'Tu código de seguridad cambió.' => 'Your security code changed.',
     'Cambió el código de seguridad de {target}.' => '{target}\'s security code changed.',
     'Aviso de la conversación.' => 'Conversation notice.',

@@ -239,46 +239,13 @@ final class SettingsService
         User::deactivate((int) $user['id']);
     }
 
-    /** Eliminación definitiva de la cuenta y de todo su contenido. */
-    public static function deleteAccount(array $user, string $password, string $confirm, string $passwordField, string $confirmField): void
+    /**
+     * Eliminación de la cuenta: queda oculta y sin sesiones, y se borra por completo a los
+     * AccountDeletionService::GRACE_DAYS días. Devuelve el mensaje para mostrar.
+     */
+    public static function deleteAccount(array $user, string $password, string $confirm, string $passwordField, string $confirmField): string
     {
-        self::guardAdminAccount($user);
-        self::confirmPassword($user, $password, $passwordField);
-        if (!hash_equals((string) $user['username'], mb_strtolower(trim($confirm)))) {
-            throw ActionError::field($confirmField, 'Escribe tu nombre de usuario exactamente para confirmar.');
-        }
-
-        $userId = (int) $user['id'];
-        $account = User::findBasicById($userId);
-        $mediaPaths = array_merge(Post::mediaPathsByUser($userId), Story::mediaPathsByUser($userId));
-        $songFiles = Song::filesByArtist($userId);
-        $eventCovers = Event::coverPathsByUser($userId);
-        $proofs = \Trevix\Models\Wallet::proofPathsByUser($userId);
-        try {
-            Database::transaction(static function () use ($userId, &$mediaPaths): void {
-                Post::releaseCountersForUser($userId);
-                Event::releaseCountersForUser($userId);
-                Follow::releaseCountersForUser($userId);
-                Community::releaseCountersForUser($userId);
-                Story::releaseViewsForUser($userId);
-                $mediaPaths = array_merge($mediaPaths, Message::deleteAllFrom($userId));
-                User::deletePermanently($userId);
-                Conversation::deleteOrphans();
-            });
-        } catch (PDOException $e) {
-            if ($e->getCode() !== '23000') {
-                throw $e;
-            }
-            throw ActionError::field($confirmField, 'Antes de eliminar tu cuenta transfiere o elimina las comunidades que administras. Si alguna está suspendida, el equipo de moderación debe resolverla primero.', 409);
-        }
-
-        ImageUpload::delete($account['avatar_path'] ?? null);
-        ImageUpload::delete($account['cover_path'] ?? null);
-        array_walk($mediaPaths, static fn (string $path) => MediaUpload::delete($path));
-        array_walk($songFiles['audio'], static fn (string $path) => AudioUpload::delete($path));
-        array_walk($songFiles['covers'], static fn (string $path) => ImageUpload::delete($path));
-        array_walk($eventCovers, static fn (string $path) => ImageUpload::delete($path));
-        array_walk($proofs, static fn (string $path) => ImageUpload::deleteProof($path));
+        return AccountDeletionService::requestBySelf($user, $password, $confirm, $passwordField, $confirmField);
     }
 
     /**

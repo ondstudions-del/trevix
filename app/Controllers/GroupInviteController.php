@@ -30,12 +30,17 @@ final class GroupInviteController extends Controller
             Response::abort(404, $e->getMessage());
         }
 
+        $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+        $isAndroid = stripos($ua, 'Android') !== false && !preg_match('/iPhone|iPad|iPod/i', $ua);
+
         $this->render('pages/group-invite', [
-            'title'   => $preview['group']['title'] . ' · ' . t('Grupo de TREVIX'),
-            'code'    => $code,
-            'group'   => $preview['group'],
-            'members' => $preview['members_count'],
-            'state'   => $preview['state'],
+            'title'        => $preview['group']['title'] . ' · ' . t('Grupo de TREVIX'),
+            'code'         => $code,
+            'group'        => $preview['group'],
+            'members'      => $preview['members_count'],
+            'state'        => $preview['state'],
+            'isAndroid'    => $isAndroid,
+            'playStoreUrl' => 'https://play.google.com/store/apps/details?id=com.ondsc.trevix',
         ]);
     }
 

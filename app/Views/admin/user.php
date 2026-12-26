@@ -439,6 +439,38 @@ $value = static fn (string $field) => (string) ($old[$field] ?? $user[$field] ??
             <?php endif; ?>
         </section>
 
+        <?php if ($isAdmin && $user['status'] === 'active'): ?>
+            <section class="panel" id="seguidores">
+                <header class="panel__head"><h2><?= icon('user-plus') ?> <?= e(t('Seguidores y cuenta anclada')) ?></h2></header>
+                <div class="decision">
+                    <form class="decision__form" method="post" action="<?= e($action) ?>"
+                        data-confirm="<?= e(t('¿Sumar seguidores a @{username}?', ['username' => $user['username']])) ?>" data-confirm-label="<?= e(t('Agregar')) ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="id" value="<?= $id ?>">
+                        <input type="hidden" name="action" value="add_followers">
+                        <div class="field">
+                            <label class="field__label" for="followers-usernames"><?= e(t('Cuentas que la seguirán')) ?> <span class="field__optional"><?= e(t('(@usuario separados por coma)')) ?></span></label>
+                            <textarea class="input textarea" id="followers-usernames" name="usernames" rows="2" maxlength="4000" spellcheck="false" placeholder="@ana, @luis"></textarea>
+                        </div>
+                        <div class="field">
+                            <label class="field__label" for="followers-count"><?= e(t('Y/o cuentas activas al azar')) ?> <span class="field__optional"><?= e(t('(máx. {n})', ['n' => \Trevix\Services\FollowerAdminService::MAX_RANDOM])) ?></span></label>
+                            <input class="input" id="followers-count" name="count" type="number" min="0" max="<?= \Trevix\Services\FollowerAdminService::MAX_RANDOM ?>" inputmode="numeric" placeholder="0">
+                        </div>
+                        <button type="submit" class="btn btn--secondary btn--block"><?= icon('user-plus') ?> <?= e(t('Agregar seguidores')) ?></button>
+                    </form>
+                    <form method="post" action="<?= e($action) ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="id" value="<?= $id ?>">
+                        <input type="hidden" name="action" value="<?= $isAnchored ? 'unanchor' : 'anchor' ?>">
+                        <p class="content-row__muted"><?= e($isAnchored
+                            ? t('Cuenta anclada: toda cuenta nueva la sigue automáticamente al registrarse.')
+                            : t('Al anclarla, toda cuenta nueva la seguirá automáticamente al registrarse.')) ?></p>
+                        <button type="submit" class="btn btn--ghost btn--block"><?= icon('pin') ?> <?= $isAnchored ? e(t('Quitar ancla')) : e(t('Anclar cuenta')) ?></button>
+                    </form>
+                </div>
+            </section>
+        <?php endif; ?>
+
         <?php if ($warnings !== []): ?>
             <section class="panel">
                 <header class="panel__head"><h2><?= icon('triangle-alert') ?> <?= e(t('Advertencias')) ?></h2></header>

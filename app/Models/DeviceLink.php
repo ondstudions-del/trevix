@@ -27,19 +27,21 @@ final class DeviceLink extends Model
      *
      * @return array{id:int, code:string, expires_at:string, payload:string, seed:int, ttl:int}
      */
-    public static function startGuest(string $deviceName, ?string $deviceType, ?string $ip): array
+    public static function startGuest(string $deviceName, ?string $deviceType, ?string $ip, ?string $e2eePublic = null): array
     {
         self::purgeExpired();
         $code = self::uniqueCode();
+        $e2eePublic = $e2eePublic !== null && preg_match('#^[A-Za-z0-9+/]{43}=$#', $e2eePublic) ? $e2eePublic : null;
         self::execute(
             "INSERT INTO device_link_challenges
-                (code, host_user_id, status, guest_device_name, guest_device_type, guest_ip, expires_at)
-             VALUES (?, NULL, 'pending', ?, ?, ?, NOW() + INTERVAL ? SECOND)",
+                (code, host_user_id, status, guest_device_name, guest_device_type, guest_ip, guest_e2ee_public, expires_at)
+             VALUES (?, NULL, 'pending', ?, ?, ?, ?, NOW() + INTERVAL ? SECOND)",
             [
                 $code,
                 mb_substr(trim($deviceName) !== '' ? trim($deviceName) : 'Dispositivo TREVIX', 0, 120),
                 ApiToken::cleanDeviceType($deviceType),
                 $ip,
+                $e2eePublic,
                 self::TTL_SECONDS,
             ]
         );
@@ -114,28 +116,34 @@ final class DeviceLink extends Model
         return $ok ? self::findForHost((int) $row['id'], $hostUserId) : null;
     }
 
-    public static function approve(int $id, int $tokenId, string $tokenPlain): bool
+    /** $e2eeBox: clave de los chats sellada para guest_e2ee_public por el teléfono que autoriza (opaca aquí). */
+    public static function approve(int $id, int $tokenId, string $tokenPlain, ?string $e2eeBox = null): bool
     {
         return self::execute(
             "UPDATE device_link_challenges
-             SET status = 'approved', token_id = ?, token_plain = ?, approved_at = NOW()
+             SET status = 'approved', token_id = ?, token_plain = ?, e2ee_box = ?, approved_at = NOW()
              WHERE id = ? AND status = 'claimed' AND expires_at > NOW()",
-            [$tokenId, $tokenPlain, $id]
+            [$tokenId, $tokenPlain, $e2eeBox, $id]
         ) === 1;
     }
 
-    public static function takeToken(int $id): ?string
+    /**
+     * Entrega una sola vez el token y la caja de la clave de los chats (si la hay).
+     *
+     * @return array{token: string, e2ee_box: ?string}|null
+     */
+    public static function takeToken(int $id): ?array
     {
         $row = self::fetchOne(
-            "SELECT token_plain FROM device_link_challenges WHERE id = ? AND status = 'approved' LIMIT 1",
+            "SELECT token_plain, e2ee_box FROM device_link_challenges WHERE id = ? AND status = 'approved' LIMIT 1",
             [$id]
         );
         if ($row === null || ($row['token_plain'] ?? null) === null) {
             return null;
         }
-        self::execute('UPDATE device_link_challenges SET token_plain = NULL WHERE id = ?', [$id]);
+        self::execute('UPDATE device_link_challenges SET token_plain = NULL, e2ee_box = NULL WHERE id = ?', [$id]);
 
-        return (string) $row['token_plain'];
+        return ['token' => (string) $row['token_plain'], 'e2ee_box' => $row['e2ee_box'] !== null ? (string) $row['e2ee_box'] : null];
     }
 
     public static function cancel(int $id, int $hostUserId): void

@@ -1,13 +1,18 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 
 /// Logo de TREVIX: cuadro redondeado con el degradado de la marca y el «#» blanco (mismo trazo que la web).
 class TrevixLogo extends StatelessWidget {
-  const TrevixLogo({super.key, this.size = 36, this.glow = false});
+  const TrevixLogo({super.key, this.size = 36, this.glow = false, this.progress = 1});
 
   final double size;
   final bool glow;
+
+  /// Cuánto del «#» está dibujado (0–1).
+  final double progress;
 
   @override
   Widget build(BuildContext context) {
@@ -23,12 +28,81 @@ class TrevixLogo extends StatelessWidget {
               ],
             )
           : null,
-      child: CustomPaint(painter: _LogoPainter()),
+      child: CustomPaint(painter: _LogoPainter(progress: progress)),
+    );
+  }
+}
+
+/// Logo que se dibuja solo (trazo del «#»): ideal como loader de arranque.
+class TrevixLogoDraw extends StatefulWidget {
+  const TrevixLogoDraw({super.key, this.size = 92, this.glow = true, this.loop = true});
+
+  final double size;
+  final bool glow;
+  final bool loop;
+
+  @override
+  State<TrevixLogoDraw> createState() => _TrevixLogoDrawState();
+}
+
+class _TrevixLogoDrawState extends State<TrevixLogoDraw> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.loop) {
+      _c.repeat();
+    } else {
+      _c.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) {
+        // 0–0.72 dibuja; 0.72–1 respira / reinicia suave.
+        final t = _c.value;
+        final draw = t < .72 ? Curves.easeInOutCubic.transform(t / .72) : 1.0;
+        final pulse = t < .72 ? 1.0 : 1.0 + .04 * math.sin((t - .72) / .28 * math.pi);
+        return Transform.scale(
+          scale: pulse,
+          child: Container(
+            width: widget.size,
+            height: widget.size,
+            decoration: widget.glow
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(widget.size * 18 / 64),
+                    boxShadow: [
+                      BoxShadow(color: Tx.alpha(Tx.purple, .55), blurRadius: widget.size * .6, spreadRadius: widget.size * .02),
+                      BoxShadow(color: Tx.alpha(Tx.blue, .35), blurRadius: widget.size * 1.1, offset: Offset(widget.size * .1, widget.size * .2)),
+                    ],
+                  )
+                : null,
+            child: CustomPaint(painter: _LogoPainter(progress: draw)),
+          ),
+        );
+      },
     );
   }
 }
 
 class _LogoPainter extends CustomPainter {
+  _LogoPainter({required this.progress});
+
+  final double progress;
+
   @override
   void paint(Canvas canvas, Size size) {
     final s = size.width / 64;
@@ -44,20 +118,31 @@ class _LogoPainter extends CustomPainter {
           colors: [Colors.white.withAlpha(46), Colors.white.withAlpha(0)],
         ).createShader(rect),
     );
+
     final pen = Paint()
       ..color = Colors.white
       ..strokeWidth = 5.5 * s
       ..strokeCap = StrokeCap.round
       ..style = PaintingStyle.stroke;
-    void line(double x1, double y1, double x2, double y2) => canvas.drawLine(Offset(x1 * s, y1 * s), Offset(x2 * s, y2 * s), pen);
-    line(27.5, 14.5, 23, 49.5);
-    line(41, 14.5, 36.5, 49.5);
-    line(16.5, 26, 48.5, 26);
-    line(15.5, 38, 47.5, 38);
+
+    final path = Path()
+      ..moveTo(27.5 * s, 14.5 * s)
+      ..lineTo(23 * s, 49.5 * s)
+      ..moveTo(41 * s, 14.5 * s)
+      ..lineTo(36.5 * s, 49.5 * s)
+      ..moveTo(16.5 * s, 26 * s)
+      ..lineTo(48.5 * s, 26 * s)
+      ..moveTo(15.5 * s, 38 * s)
+      ..lineTo(47.5 * s, 38 * s);
+
+    for (final metric in path.computeMetrics()) {
+      final extract = metric.extractPath(0, metric.length * progress.clamp(0.0, 1.0));
+      canvas.drawPath(extract, pen);
+    }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _LogoPainter oldDelegate) => oldDelegate.progress != progress;
 }
 
 /// Texto con el degradado de la marca.
@@ -97,6 +182,34 @@ class Wordmark extends StatelessWidget {
       else
         Text('TREVIX', style: style),
     ]);
+  }
+}
+
+/// Logotipo de OOODAAA, empresa creadora de TREVIX: blanco en modo oscuro, azul y colores en modo claro.
+class OoodaaaLogo extends StatelessWidget {
+  const OoodaaaLogo({super.key, this.height = 32, this.dark});
+
+  final double height;
+
+  /// Fuerza la versión (p. ej. en pantallas siempre negras); null = según el tema.
+  final bool? dark;
+
+  static const aspectRatio = 1024 / 352;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = dark ?? Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      label: 'OOODAAA',
+      image: true,
+      child: Image.asset(
+        isDark ? 'assets/icon/ooodaaa_white.png' : 'assets/icon/ooodaaa_color.png',
+        height: height,
+        width: height * aspectRatio,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      ),
+    );
   }
 }
 

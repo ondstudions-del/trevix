@@ -12,15 +12,20 @@ final class Session
         }
 
         $config = Config::get('app.session');
+        $cookieLife = max(0, (int) ($config['cookie_lifetime'] ?? 0));
+        $idle = max(0, (int) ($config['idle_timeout'] ?? 0));
 
         ini_set('session.use_strict_mode', '1');
         ini_set('session.use_only_cookies', '1');
         ini_set('session.use_trans_sid', '0');
         ini_set('session.cookie_httponly', '1');
+        if ($cookieLife > 0) {
+            ini_set('session.gc_maxlifetime', (string) max($cookieLife, 86400));
+        }
 
         session_name($config['name']);
         session_set_cookie_params([
-            'lifetime' => 0,
+            'lifetime' => $cookieLife,
             'path'     => '/',
             'secure'   => Request::isHttps(),
             'httponly' => true,
@@ -30,7 +35,8 @@ final class Session
 
         $now = time();
 
-        if (isset($_SESSION['_last_activity']) && $now - $_SESSION['_last_activity'] > $config['idle_timeout']) {
+        // idle_timeout 0: la sesión web no se cierra por tiempo de inactividad.
+        if ($idle > 0 && isset($_SESSION['_last_activity']) && $now - $_SESSION['_last_activity'] > $idle) {
             self::destroy();
             session_start();
             session_regenerate_id(true);

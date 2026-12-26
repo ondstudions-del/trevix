@@ -85,6 +85,37 @@ final class Story extends Model
     }
 
     /**
+     * Cuentas públicas que quien mira no sigue, con historias públicas sin ver: primero las de sus sugerencias
+     * (People::suggestions) y luego las más seguidas. Van al final de la barra, marcadas como sugeridas.
+     *
+     * @return list<int>
+     */
+    public static function suggestedTray(int $viewerId, int $limit = 10): array
+    {
+        $limit = max(1, min(20, $limit));
+        $suggested = [];
+        try {
+            $suggested = array_map(static fn (array $u): int => (int) $u['id'], People::suggestions($viewerId, 30)['users']);
+        } catch (\Throwable $e) {
+            error_log('[stories] sugerencias: ' . $e->getMessage());
+        }
+        $rank = $suggested !== [] ? 'FIELD(u.id, ' . implode(',', $suggested) . ') > 0 DESC, FIELD(u.id, ' . implode(',', $suggested) . '), ' : '';
+        return array_map('intval', array_column(self::fetchAll(
+            "SELECT u.id
+             FROM stories s
+             JOIN users u ON u.id = s.user_id AND u.status = 'active' AND u.is_private = 0 AND u.role = 'user'
+             WHERE s.expires_at > NOW() AND s.is_private = 0 AND u.id <> ?
+               AND NOT EXISTS (SELECT 1 FROM story_views sv WHERE sv.story_id = s.id AND sv.viewer_id = ?)
+               AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.following_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+             GROUP BY u.id, u.followers_count
+             ORDER BY {$rank}u.followers_count DESC, MAX(s.created_at) DESC
+             LIMIT {$limit}",
+            [$viewerId, $viewerId, $viewerId, $viewerId, $viewerId]
+        ), 'id'));
+    }
+
+    /**
      * Historias activas de varias cuentas, agrupadas por autor y en orden cronológico,
      * respetando el orden de $authorIds. Las cuentas que quien mira no puede ver se omiten.
      *

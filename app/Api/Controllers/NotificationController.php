@@ -78,6 +78,10 @@ final class NotificationController extends ApiController
                     : $notification['username'],
                 'photo_kind'     => $photoKind,
                 'ref_id'         => $notification['ref_id'] !== null ? (int) $notification['ref_id'] : null,
+                'group_invite_code' => $notification['group_invite_code'] ?? null,
+                'entity_kind'    => $notification['ev_entity_type'] ?? null,
+                'entity_id'      => !empty($notification['ev_entity_id']) ? (int) $notification['ev_entity_id'] : null,
+                'entity_slug'    => $notification['ev_community_slug'] ?? null,
             ],
         ]);
     }

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/adult_consent.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/format.dart';
@@ -116,17 +117,18 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       _page = PageController(initialPage: _index);
       _paged.addListener(_sync);
       if (!_paged.loaded) _paged.refresh();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _prefetchVideos(_index);
+      });
       return;
     }
     _page = PageController();
     if (start != null && start.media.any((m) => m.isVideo)) _items = [start];
     _paged.addListener(_sync);
     _paged.refresh();
-    if (_listMode && _items.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _prefetchVideos(_index);
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _prefetchVideos(_index);
+    });
   }
 
   @override
@@ -186,15 +188,15 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   int? get adAt => (!_listMode && _reelAd != null) ? _adAtIndex!.clamp(0, _items.length) : null;
 
   void _prefetchVideos(int center) {
-    // Ventana corta: menos controladores vivos y prefetch del siguiente reel.
-    for (var d = -1; d <= 2; d++) {
+    // Actual + 2 siguientes en cola (fluidez al deslizar); póster del actual y vecinos.
+    for (var d = 0; d <= 2; d++) {
       final j = center + d;
       if (j < 0 || j >= _items.length) continue;
       final media = _items[j].media.where((m) => m.isVideo).firstOrNull;
       if (media == null) continue;
       ReelVideoCache.prefetchPoster(media.posterUrl);
-      if (d >= 0 && d <= 2) ReelVideoCache.prefetchVideo(media.url);
-      if (d >= 1) songPlayer.prefetch(_items[j].song);
+      ReelVideoCache.prefetchVideo(media.url);
+      if (d == 1) songPlayer.prefetch(_items[j].song);
     }
   }
 
@@ -344,7 +346,8 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
               post: post,
               sponsorAd: sponsorAd,
               active: i == _index && _foreground,
-              near: (i - _index).abs() <= 1,
+              // Mantener ±2 listos evita recrear el controller al deslizar rápido.
+              near: (i - _index).abs() <= 2,
               muted: _muted,
               onToggleMute: _toggleMute,
               onAway: _away,
@@ -404,7 +407,8 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
 
   Post get p => widget.post;
   Media get _video => p.media.firstWhere((m) => m.isVideo);
-  bool get _gated => p.locked || (p.adultGate && !_adultRevealed);
+  bool get _adultOk => _adultRevealed || AdultConsent.instance.accepted(p.user.id);
+  bool get _gated => p.locked || (p.adultGate && !_adultOk);
 
   @override
   void initState() {
@@ -446,22 +450,31 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
       if (mounted) setState(() => _failed = true);
       return;
     }
-    VideoPlayerController c;
+    // Preferir archivo en caché; si no, stream y seguir descargando en segundo plano.
     final local = await ReelVideoCache.localFile(url);
+    if (!mounted || !widget.near) return;
+    VideoPlayerController c;
     if (local != null) {
       c = VideoPlayerController.file(local, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
     } else {
-      // Streaming progresivo: no esperar la descarga completa (clave en internet lento).
-      c = VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
       ReelVideoCache.prefetchVideo(url);
+      c = VideoPlayerController.networkUrl(
+        Uri.parse(url),
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
+        httpHeaders: const {'Connection': 'keep-alive'},
+      );
     }
     _c = c;
     try {
       await c.initialize();
+      if (_c != c || !mounted) {
+        releaseVideo(c);
+        return;
+      }
       await c.setLooping(true);
       if (_c != c || !mounted) return;
       c.addListener(_tick);
-      setState(() {});
+      if (mounted) setState(() {});
       _applyPlayback();
     } catch (_) {
       if (_c == c && mounted) {
@@ -670,6 +683,7 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
   }
 
   void _menu() {
+    final staff = context.read<AppState>().me;
     actionSheet(context, [
       if (!p.isAuthor) SheetAction(tr('No me importa'), CupertinoIcons.eye_slash, _notInterested),
       SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
@@ -677,11 +691,26 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
         toast(context, tr('Enlace copiado.'));
       }),
       if (!p.isAuthor) SheetAction(tr('Ver perfil de @{username}', {'username': p.user.username}), CupertinoIcons.person, _profile),
-      if (p.isAuthor && (context.read<AppState>().me?.user.isCreator ?? false))
+      if (p.isAuthor && (staff?.user.isCreator ?? false))
         SheetAction(tr('Agregar a una lista'), CupertinoIcons.list_bullet, () => widget.onAway(() => showPlaylistPicker(context, p))),
       if (p.isAuthor) SheetAction(tr('Eliminar'), CupertinoIcons.trash, _delete, destructive: true),
+      if (staff != null && staff.isStaff && !p.isAuthor) ...[
+        SheetAction(tr('Marcar +18'), CupertinoIcons.exclamationmark_shield, () => _setPostAdult('adult')),
+        SheetAction(tr('Marcar contenido explícito'), CupertinoIcons.eye_slash, () => _setPostAdult('explicit')),
+        if (p.isAdult) SheetAction(tr('Quitar marca +18'), CupertinoIcons.checkmark_shield, () => _setPostAdult(null)),
+      ],
       if (!p.isAuthor) SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, 'post', p.id), destructive: true),
     ]);
+  }
+
+  Future<void> _setPostAdult(String? label) async {
+    try {
+      final res = await api.post('admin/posts/${p.id}/adult', {'label': label ?? 'none'});
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Listo.')));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
   }
 
   Future<void> _notInterested() async {
@@ -752,7 +781,8 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
       if (_gated)
         ContentGate(
           exclusive: p.locked,
-          adult: p.adultGate && !_adultRevealed && !p.locked,
+          adult: p.adultGate && !_adultOk && !p.locked,
+          explicit: p.adultLabel == 'explicit',
           minHeight: 0,
           onSubscribe: p.locked
               ? () async {
@@ -772,9 +802,10 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
                   }
                 }
               : null,
-          onRevealAdult: () {
+          onRevealAdult: () async {
             setState(() => _adultRevealed = true);
-            _applyPlayback();
+            await AdultConsent.instance.accept(p.user.id);
+            if (mounted) _applyPlayback();
           },
           child: picture,
         )

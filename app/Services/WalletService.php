@@ -712,6 +712,13 @@ final class WalletService
             'gift_received' => $counterpart !== null
                 ? t('Regalo de {name}: {gift}', ['name' => $counterpart['display_name'], 'gift' => (string) $t['note']])
                 : t('Regalo recibido: {gift}', ['gift' => (string) $t['note']]),
+            'xmas_gift_sent' => $counterpart !== null
+                ? t('🎁 Regalo de Navidad para {name}', ['name' => $counterpart['display_name']])
+                : t('🎁 Regalo de Navidad enviado'),
+            'xmas_gift_opened' => $counterpart !== null
+                ? t('🎄 Regalo de Navidad de {name}', ['name' => $counterpart['display_name']])
+                : t('🎄 Regalo de Navidad abierto'),
+            'xmas_gift_refund' => t('Reembolso de regalo de Navidad'),
             'ad_payment'   => t('Pago de anuncio {ref}', ['ref' => (string) $t['note']]),
             'ad_refund'    => t('Devolución de anuncio {ref}', ['ref' => (string) $t['note']]),
             default        => t(Wallet::TYPES[$t['type']] ?? $t['type']),

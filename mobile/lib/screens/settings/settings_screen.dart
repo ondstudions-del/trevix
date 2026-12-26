@@ -214,6 +214,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  static String _norm(String s) => s
+      .trim()
+      .toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ü', 'u')
+      .replaceAll('ñ', 'n');
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -221,15 +232,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (me == null) return const Scaffold(body: Loading());
     final u = me.user;
     final cats = settingsCategories(isStaff: me.isStaff);
-    final q = _query.trim().toLowerCase();
+    final q = _norm(_query);
     final searching = q.isNotEmpty;
+    final tokens = searching ? q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList() : const <String>[];
     final hits = searching
-        ? settingsSearchIndex()
-            .where((h) {
-              final blob = '${h.label} ${h.keywords}'.toLowerCase();
-              return blob.contains(q) && cats.any((c) => c.id == h.category);
-            })
-            .toList()
+        ? (() {
+            final list = settingsSearchIndex().where((h) {
+              if (!cats.any((c) => c.id == h.category)) return false;
+              final cat = cats.firstWhere((c) => c.id == h.category);
+              final blob = _norm('${h.label} ${h.keywords} ${cat.title} ${cat.subtitle}');
+              return tokens.every((tok) => blob.contains(tok));
+            }).toList();
+            list.sort((a, b) {
+              final al = _norm(a.label);
+              final bl = _norm(b.label);
+              final aStart = al.startsWith(q) ? 0 : (al.contains(q) ? 1 : 2);
+              final bStart = bl.startsWith(q) ? 0 : (bl.contains(q) ? 1 : 2);
+              return aStart.compareTo(bStart);
+            });
+            return list;
+          })()
         : const <SettingsSearchHit>[];
     final sections = _sections(cats);
 
@@ -420,6 +442,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 }),
                 style: Tx.body(12, color: Tx.subtle),
               ),
+              const SizedBox(height: 18),
+              Text('from', style: Tx.body(11.5, color: Tx.subtle, weight: FontWeight.w500).copyWith(letterSpacing: .5)),
+              const SizedBox(height: 4),
+              const OoodaaaLogo(height: 26),
             ]),
           ),
         ),

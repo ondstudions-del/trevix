@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -391,15 +392,74 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
   late final _description = TextEditingController(text: _c.group?.description ?? '');
   late String _visibility = _c.group?.visibility ?? 'private';
   late String _sendPolicy = _c.group?.sendPolicy ?? 'all';
+  late bool _historyVisible = _c.group?.historyVisible ?? false;
   bool _saving = false;
   String? _busyImage;
   final Map<String, String> _errors = {};
+  Json? _verification;
+  bool _verificationLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_c.group?.isOwner == true) _loadVerification();
+  }
 
   @override
   void dispose() {
     _title.dispose();
     _description.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadVerification() async {
+    setState(() => _verificationLoading = true);
+    try {
+      final res = await api.get('groups/${_c.id}/verification');
+      if (mounted) setState(() => _verification = res.map);
+    } catch (_) {
+      if (mounted) setState(() => _verification = null);
+    }
+    if (mounted) setState(() => _verificationLoading = false);
+  }
+
+  Future<void> _requestVerification() async {
+    final note = await prompt(
+      context,
+      tr('Solicitar verificación'),
+      hint: tr('Cuéntanos por qué este grupo debería estar verificado'),
+      action: tr('Enviar'),
+      maxLength: 500,
+      multiline: true,
+      required: false,
+      message: tr('El equipo de TREVIX revisará la solicitud. Solo el administrador principal puede pedirla.'),
+    );
+    if (note == null || !mounted) return;
+    setState(() => _verificationLoading = true);
+    try {
+      final res = await api.post('groups/${_c.id}/verification', {'note': note.trim()});
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Solicitud enviada.')));
+      setState(() => _verification = asMapOrNull(res.map['verification']) ?? res.map);
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _verificationLoading = false);
+  }
+
+  Future<void> _cancelVerification() async {
+    final ok = await confirm(context, tr('Cancelar solicitud'), tr('¿Quieres cancelar la solicitud de verificación?'));
+    if (!ok || !mounted) return;
+    setState(() => _verificationLoading = true);
+    try {
+      final res = await api.delete('groups/${_c.id}/verification');
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Solicitud cancelada.')));
+      setState(() => _verification = asMapOrNull(res.map['verification']));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _verificationLoading = false);
   }
 
   void _apply(ApiResponse res) {
@@ -420,6 +480,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
         'description': _description.text.trim(),
         'visibility': _visibility,
         'send_policy': _sendPolicy,
+        'history_visible': _historyVisible,
       });
       if (!mounted) return;
       _apply(res);
@@ -546,6 +607,62 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
             const SizedBox(height: 8),
             _sendPolicyPicker(_sendPolicy, (v) => setState(() => _sendPolicy = v)),
             if (_errors['send_policy'] != null) Text(_errors['send_policy']!, style: Tx.body(13, color: Tx.danger)),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(Tx.radiusMd)),
+              child: Row(children: [
+                Icon(CupertinoIcons.clock_fill, size: 20, color: Tx.purple400),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('Los nuevos ven los mensajes anteriores'), style: Tx.body(14.5, weight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(
+                      _c.e2ee
+                          ? tr('No disponible en grupos cifrados: los nuevos no tienen las claves de antes.')
+                          : tr('Quienes entren podrán leer la conversación desde el inicio del grupo.'),
+                      style: Tx.body(12.5, color: Tx.muted),
+                    ),
+                  ]),
+                ),
+                CupertinoSwitch(
+                  value: _historyVisible && !_c.e2ee,
+                  activeTrackColor: Tx.purple500,
+                  onChanged: _c.e2ee ? null : (v) => setState(() => _historyVisible = v),
+                ),
+              ]),
+            ),
+            if (g?.isOwner == true) ...[
+              const SizedBox(height: 22),
+              Text(tr('Verificación'), style: Tx.body(14, weight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              if (_verificationLoading)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Center(child: CupertinoActivityIndicator()))
+              else
+                SoftButton(
+                  label: (g?.isVerified == true || asBool(_verification?['verified']))
+                      ? tr('Grupo verificado')
+                      : asStr(_verification?['status']) == 'pending'
+                          ? tr('Cancelar solicitud de verificación')
+                          : tr('Solicitar verificación'),
+                  icon: (g?.isVerified == true || asBool(_verification?['verified']))
+                      ? CupertinoIcons.checkmark_seal_fill
+                      : CupertinoIcons.checkmark_seal,
+                  expand: true,
+                  height: 46,
+                  onPressed: (g?.isVerified == true || asBool(_verification?['verified']))
+                      ? null
+                      : asStr(_verification?['status']) == 'pending'
+                          ? _cancelVerification
+                          : _requestVerification,
+                ),
+              if (asStr(_verification?['status']) == 'pending')
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(tr('Tu solicitud está en revisión.'), style: Tx.body(12.5, color: Tx.subtle)),
+                ),
+            ],
             const SizedBox(height: 8),
             Text(tr('El estilo del grupo y los mensajes temporales se cambian desde la información del chat.'), style: Tx.body(12.5, color: Tx.subtle)),
           ]),
@@ -599,6 +716,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
 
   bool get _admin => _c.group?.isAdmin ?? false;
   bool get _owner => _c.group?.isOwner ?? false;
+  bool get _moderator => _c.group?.isModerator ?? false;
 
   @override
   void initState() {
@@ -658,7 +776,23 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
   void _memberMenu(GroupMember m) {
     final actions = <SheetAction>[
       SheetAction(tr('Ver perfil'), CupertinoIcons.person, () => openProfile(context, m.user.username)),
-      if (_owner && m.role == 'member')
+      if (_admin && m.role == 'member')
+        SheetAction(tr('Nombrar moderador'), CupertinoIcons.hammer, () async {
+          try {
+            _apply(await api.post('groups/${_c.id}/moderators/${m.user.id}'));
+          } catch (e) {
+            if (mounted) toastError(context, e);
+          }
+        }),
+      if (_admin && m.role == 'moderator')
+        SheetAction(tr('Quitar como moderador'), CupertinoIcons.hammer, () async {
+          try {
+            _apply(await api.delete('groups/${_c.id}/moderators/${m.user.id}'));
+          } catch (e) {
+            if (mounted) toastError(context, e);
+          }
+        }),
+      if (_owner && (m.role == 'member' || m.role == 'moderator'))
         SheetAction(tr('Nombrar administrador'), CupertinoIcons.star, () async {
           try {
             _apply(await api.post('groups/${_c.id}/admins/${m.user.id}'));
@@ -674,7 +808,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
             if (mounted) toastError(context, e);
           }
         }),
-      if (_admin && m.role != 'owner' && !(m.role == 'admin' && !_owner))
+      if ((_admin && m.role != 'owner' && !(m.role == 'admin' && !_owner)) || (_moderator && m.role == 'member'))
         SheetAction(tr('Eliminar del grupo'), CupertinoIcons.person_badge_minus, () async {
           if (!await confirm(context, tr('Eliminar del grupo'), tr('{name} dejará de recibir los mensajes del grupo.', {'name': m.user.displayName}), action: tr('Eliminar'), destructive: true)) {
             return;
@@ -702,7 +836,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
           ? const Loading()
           : _error != null
               ? ErrorState(error: _error!, onRetry: _load)
-              : RefreshIndicator(
+              : TxRefresh(
                   onRefresh: _load,
                   child: ListView.builder(
                     itemCount: _members.length + (_next != null ? 1 : 0),
@@ -714,7 +848,6 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
                       final m = _members[i];
                       final parts = [
                         if (m.isMe) tr('Tú'),
-                        if (m.roleLabel.isNotEmpty) tr(m.roleLabel),
                         if (!m.hasKey) tr('Sin cifrado en la app'),
                       ];
                       return UserTile(
@@ -722,7 +855,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
                         showFollow: false,
                         subtitle: parts.isEmpty ? '@${m.user.username}' : parts.join(' · '),
                         onTap: m.isMe ? null : () => _memberMenu(m),
-                        trailing: m.isManager ? Icon(CupertinoIcons.star_fill, size: 16, color: Tx.warning) : null,
+                        trailing: m.roleLabel.isNotEmpty ? GroupRoleBadge(role: m.role) : null,
                       );
                     },
                   ),

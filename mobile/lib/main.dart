@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'core/adult_consent.dart';
 import 'core/app_lock.dart';
 import 'core/appearance.dart';
 import 'core/deeplinks.dart';
@@ -17,6 +18,7 @@ import 'core/session.dart';
 import 'core/share_in.dart';
 import 'core/perf.dart';
 import 'core/theme.dart';
+import 'core/twemoji.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +31,8 @@ Future<void> main() async {
     Appearance.instance.load(),
     AppLock.instance.load(),
     Lang.instance.load(),
+    AdultConsent.instance.load(),
+    TwemojiCatalog.ensureLoaded(),
   ]);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   if (Platform.isAndroid) {

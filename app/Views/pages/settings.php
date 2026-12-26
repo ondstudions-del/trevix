@@ -62,7 +62,7 @@ $toggle = static function (string $name, string $title, string $text, bool $chec
             </a>
             <a class="settings__link" href="<?= e(url('ads.php')) ?>">
                 <?= icon('megaphone') ?>
-                <span><?= e(t('OND-ADS (anuncios)')) ?></span>
+                <span><?= e(t('ODA-DS (anuncios)')) ?></span>
                 <?= icon('chevron-right', 'settings__chevron') ?>
             </a>
             <form method="post" action="<?= e(url('logout.php')) ?>">
@@ -200,7 +200,7 @@ $toggle = static function (string $name, string $title, string $text, bool $chec
                         <summary>
                             <span>
                                 <span class="setting-row__title"><?= e(t('Eliminar cuenta')) ?></span>
-                                <span class="setting-row__text"><?= e(t('Elimina de forma permanente tu cuenta y todo tu contenido. No se puede deshacer.')) ?></span>
+                                <span class="setting-row__text"><?= e(t('Tu cuenta queda oculta y se borra por completo, con todo tu contenido, a los 30 días. Hasta entonces puedes recuperarla iniciando sesión.')) ?></span>
                             </span>
                             <span class="btn btn--danger btn--sm"><?= e(t('Eliminar')) ?></span>
                         </summary>

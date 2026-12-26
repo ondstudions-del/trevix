@@ -18,6 +18,7 @@ use Trevix\Models\Follow;
 use Trevix\Models\Message;
 use Trevix\Models\PrivateChat;
 use Trevix\Models\User;
+use Trevix\Services\E2eeEscrow;
 use Trevix\Services\MediaUpload;
 use Trevix\Services\MessageService;
 use Trevix\Services\PrivateChatService;
@@ -101,6 +102,7 @@ final class MessageController extends Controller
         if ($conversationId > 0 && $active !== null) {
             $before = (int) Request::query('before');
             $page = Message::page($conversationId, $before ?: null, (int) Config::get('app.limits.messages_page', 40), $uid);
+            $page['messages'] = E2eeEscrow::revealForWeb($page['messages'], $uid);
             if ($this->isPartial()) {
                 $this->renderMessages($page['messages'], $uid, $active);
                 exit;
@@ -120,7 +122,7 @@ final class MessageController extends Controller
             $data['hasOlder'] = $page['hasMore'];
             $data['before'] = $before;
             $data['blockedReason'] = match (true) {
-                $active['e2ee']             => 'Este chat está cifrado de extremo a extremo. Ábrelo en la app TREVIX para leer los mensajes cifrados y escribir.',
+                $active['e2ee']             => 'Para escribir en este chat, usa la app TREVIX.',
                 $active['type'] === 'group' => null,
                 $active['available']        => Conversation::cannotMessage($uid, User::findByUsername((string) $active['user']['username']), $conversationId),
                 default                     => 'Esta cuenta ya no está disponible.',
@@ -161,6 +163,7 @@ final class MessageController extends Controller
             match (Request::query('action')) {
                 'poll'  => $this->poll($uid),
                 'media' => $this->media($uid),
+                'open'  => $this->openMedia($uid),
                 'stickers' => Response::json(['ok' => true, 'items' => MessageService::stickerFavorites($uid)]),
                 'share_targets' => $this->shareTargets($uid),
                 default => Response::json(['ok' => false, 'error' => 'Acción no válida.'], 400),
@@ -375,7 +378,7 @@ final class MessageController extends Controller
         $from = max(0, (int) Request::query('from'));
 
         Conversation::markDelivered($uid, $conversationId);
-        $messages = Message::since($conversationId, $after, 100, $uid);
+        $messages = E2eeEscrow::revealForWeb(Message::since($conversationId, $after, 100, $uid), $uid);
         $lastId = $messages !== [] ? (int) end($messages)['id'] : $after;
         if (Request::query('read') === '1' && $lastId > 0) {
             Conversation::markRead($conversationId, $uid, $lastId);
@@ -434,9 +437,35 @@ final class MessageController extends Controller
     {
         $isGroup = ($conversation['type'] ?? 'direct') === 'group';
         $partnerName = $conversation !== null && !$isGroup ? (string) (($conversation['nickname'] ?? null) ?: $conversation['user']['display_name']) : '';
-        foreach ($messages as $message) {
+        foreach (E2eeEscrow::revealForWeb($messages, $uid) as $message) {
             View::partial('message', ['message' => $message, 'viewerId' => $uid, 'partnerName' => $partnerName, 'isGroup' => $isGroup]);
         }
+    }
+
+    /** Archivo de un mensaje cifrado, ya abierto con la copia de la clave del chat. */
+    private function openMedia(int $uid): never
+    {
+        $messageId = (int) Request::query('id');
+        $message = Message::findVisible($messageId, $uid);
+        if ($message === null || $message['deleted_at'] !== null || $message['e2ee_epoch'] === null || !empty($message['view_once'])) {
+            Response::abort(404, 'Este mensaje ya no está disponible.');
+        }
+        $file = E2eeEscrow::openMedia($uid, $message);
+        if ($file === null) {
+            Response::abort(404, 'Este archivo ya no está disponible.');
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: ' . $file['mime']);
+        header('Content-Length: ' . (string) filesize($file['path']));
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        readfile($file['path']);
+        if (!empty($file['temp'])) {
+            @unlink($file['path']);
+        }
+        exit;
     }
 
     private function captureMessages(array $messages, int $uid, ?array $conversation = null): string

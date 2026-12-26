@@ -578,7 +578,7 @@ class _PhotoCommentsSheetState extends State<_PhotoCommentsSheet> {
   }
 
   Future<void> _pickGif() async {
-    final gif = await pickGif(context);
+    final gif = await pickGif(context, stickersOnly: true);
     if (gif != null && mounted) setState(() => _gif = gif);
   }
 
@@ -797,14 +797,7 @@ class _PhotoCommentsSheetState extends State<_PhotoCommentsSheet> {
                       height: 42,
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       alignment: Alignment.center,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Tx.accent, width: 1.4),
-                        ),
-                        child: Text('GIF', style: Tx.body(11.5, weight: FontWeight.w800, color: Tx.accent)),
-                      ),
+                      child: Icon(CupertinoIcons.smiley, size: 22, color: Tx.accent),
                     ),
                   ),
                 const SizedBox(width: 10),

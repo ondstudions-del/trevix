@@ -91,7 +91,7 @@ $gifs = Giphy::enabled();
                             data-autosize data-mention-input placeholder="<?= e(t('Responde a @{username}', ['username' => $author['username']])) ?>"><?= $isReply ? '@' . e($author['username']) . ' ' : '' ?></textarea>
                         <?php View::partial('gif-field'); ?>
                         <?php if ($gifs): ?>
-                            <button type="button" class="icon-btn icon-btn--sm js-only" data-gif-open aria-label="<?= e(t('Añadir GIF o sticker')) ?>" data-tooltip="<?= e(t('GIF y stickers')) ?>"><?= icon('sticker') ?></button>
+                            <button type="button" class="icon-btn icon-btn--sm js-only" data-gif-open data-stickers-only aria-label="<?= e(t('Añadir sticker')) ?>" data-tooltip="<?= e(t('Stickers')) ?>"><?= icon('sticker') ?></button>
                         <?php endif; ?>
                         <button type="submit" class="btn btn--primary btn--sm"><?= e(t('Responder')) ?></button>
                     </form>

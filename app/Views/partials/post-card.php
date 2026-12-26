@@ -9,7 +9,7 @@ use Trevix\Core\View;
  *
  * @var array      $post
  * @var array|null $viewer
- * @var int|null   $sponsoredId Campaña de OND-ADS cuando la publicación se muestra como anuncio en el feed.
+ * @var int|null   $sponsoredId Campaña de ODA-DS cuando la publicación se muestra como anuncio en el feed.
  */
 $sponsoredId ??= null;
 $author = $post['user'];
@@ -23,6 +23,13 @@ $postUrl = url('post.php', ['id' => $postId]);
 $canInteract = Auth::check();
 
 $song = $post['song'] ?? null;
+$songLyrics = trim((string) ($song['lyrics'] ?? ''));
+$bodyText = trim((string) ($post['body'] ?? ''));
+$bodyLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $bodyText) ?: [])));
+$lyricsFromBody = $song !== null && $mediaCount === 0 && $songLyrics === '' && count($bodyLines) >= 3;
+$postLyrics = $songLyrics !== '' ? $songLyrics : ($lyricsFromBody ? $bodyText : '');
+$noteBubble = $bodyText !== '' && $background === null && $mediaCount === 0 && $song === null && $gif === null && empty($post['poll'])
+    && empty($post['shared']) && mb_strlen($bodyText) <= 220;
 $gif = $post['gif'] ?? null;
 $event = $post['event'] ?? null;
 $lifeEvent = $post['life_event'] ?? null;
@@ -85,7 +92,7 @@ $playHint = t('Inicia sesión para reproducir');
             </div>
             <?php if (!empty($post['community'])): ?>
                 <a class="post__community" href="<?= e(community_url($post['community'])) ?>">
-                    <?= icon(($post['community']['visibility'] ?? 'public') === 'private' ? 'lock' : 'users-round') ?> <?= e($post['community']['name']) ?>
+                    <?= icon(($post['community']['visibility'] ?? 'public') === 'private' ? 'lock' : 'users-round') ?> <?= e($post['community']['name']) ?> <?= !empty($post['community']['is_verified']) ? icon('badge-check', 'verified', t('Comunidad verificada')) : '' ?>
                 </a>
             <?php elseif ($isThread): ?>
                 <span class="post__format"><?= icon('messages-square') ?> <?= e(t('Hilo')) ?></span>
@@ -111,7 +118,7 @@ $playHint = t('Inicia sesión para reproducir');
                         <a class="dropdown__item" role="menuitem" href="<?= e(url('playlist.php', ['add' => $postId])) ?>"><?= icon('list') ?> <?= e(t('Agregar a una lista')) ?></a>
                     <?php endif; ?>
                     <?php if (($post['visibility'] ?? '') === 'public' && empty($post['community']) && !$isRepost): ?>
-                        <a class="dropdown__item" role="menuitem" href="<?= e(url('ads.php', ['kind' => 'post', 'target' => $postId])) ?>"><?= icon('megaphone') ?> <?= e(t('Promocionar con OND-ADS')) ?></a>
+                        <a class="dropdown__item" role="menuitem" href="<?= e(url('ads.php', ['kind' => 'post', 'target' => $postId])) ?>"><?= icon('megaphone') ?> <?= e(t('Promocionar con ODA-DS')) ?></a>
                     <?php endif; ?>
                     <form method="post" action="<?= e(url('api/posts.php')) ?>" data-confirm="<?= e(t('¿Eliminar esta publicación? Se borrarán también sus comentarios y archivos. Esta acción no se puede deshacer.')) ?>" data-confirm-label="<?= e(t('Eliminar')) ?>">
                         <?= csrf_field() ?>
@@ -180,17 +187,6 @@ $playHint = t('Inicia sesión para reproducir');
         </div>
     </header>
 
-    <?php if ($song !== null): ?>
-        <?php
-        // Video grabado sobre la canción: el fragmento dura lo que el video (hasta 60 s) y suena a su compás.
-        $synced = $mediaCount === 1 && !empty($media[0]['song_sync']);
-        View::partial('post-song', [
-            'song'       => $song,
-            'video'      => array_filter($media, static fn (array $m): bool => $m['type'] === 'video') !== [],
-            'clipLength' => $synced && !empty($media[0]['duration']) ? (int) $media[0]['duration'] : null,
-        ]);
-        ?>
-    <?php endif; ?>
 
     <?php if ($lifeEvent !== null): ?>
         <div class="post-life">
@@ -199,9 +195,11 @@ $playHint = t('Inicia sesión para reproducir');
         </div>
     <?php endif; ?>
 
-    <?php if (($post['body'] ?? '') !== ''): ?>
+    <?php if (($post['body'] ?? '') !== '' && !$lyricsFromBody): ?>
         <?php if ($background !== null): ?>
             <div class="post__body post__body--bg story-bg--<?= e($background) ?>"><?= format_post_body($post['body']) ?></div>
+        <?php elseif ($noteBubble): ?>
+            <div class="post__body post__body--note" data-collapsible><?= format_post_body($post['body']) ?></div>
         <?php else: ?>
             <div class="post__body" data-collapsible><?= format_post_body($post['body']) ?></div>
         <?php endif; ?>
@@ -215,6 +213,42 @@ $playHint = t('Inicia sesión para reproducir');
         <?php endif; ?>
     <?php endif; ?>
 
+    <?php if (!empty($post['live']) && is_array($post['live'])): ?>
+        <?php
+        $live = $post['live'];
+        $liveId = (int) ($live['id'] ?? 0);
+        $liveTitle = trim((string) ($live['title'] ?? ''));
+        $liveUrl = $liveId > 0 ? url('livekit-live.php', ['id' => $liveId]) : $postUrl;
+        ?>
+        <a class="post__live" href="<?= e($liveUrl) ?>">
+            <span class="post__live-avatar"><?= avatar($author, 'sm') ?></span>
+            <span class="post__live-copy">
+                <strong><?= e(t('EN VIVO')) ?></strong>
+                <span><?= e($liveTitle !== '' ? $liveTitle : t('Entra a la transmisión')) ?></span>
+            </span>
+            <span class="post__live-go" aria-hidden="true"><?= icon('play') ?></span>
+        </a>
+    <?php endif; ?>
+
+    <?php
+    try {
+        $xmasTree = \Trevix\Models\Xmas::treesByPostIds([(int) $postId])[(int) $postId] ?? null;
+    } catch (\Throwable) {
+        $xmasTree = null;
+    }
+    ?>
+    <?php if ($xmasTree !== null): ?>
+        <?php if (empty($GLOBALS['__xmas_css'])): $GLOBALS['__xmas_css'] = true; ?><link rel="stylesheet" href="<?= e(asset('xmas/xmas.css')) ?>"><?php endif; ?>
+        <a class="post__xmas" href="<?= e(url('xmas.php', ['tree' => (int) $xmasTree['id']])) ?>">
+            <span class="post__xmas-icon" aria-hidden="true"><?= icon('tree-pine') ?></span>
+            <span class="post__xmas-copy">
+                <strong><?= e(t('REGALOS DE NAVIDAD')) ?></strong>
+                <span><?= e(t('{n} regalos bajo el árbol', ['n' => (int) $xmasTree['gifts_count']])) ?></span>
+            </span>
+            <span class="post__xmas-cta"><?= icon('gift') ?> <?= e(t('Dejar un regalo')) ?></span>
+        </a>
+    <?php endif; ?>
+
     <?php if ($gif !== null): ?>
         <div class="post__gif"><?php View::partial('gif', ['gif' => $gif]); ?></div>
     <?php endif; ?>
@@ -223,9 +257,23 @@ $playHint = t('Inicia sesión para reproducir');
         <?php View::partial('event-card', ['event' => $event]); ?>
     <?php endif; ?>
 
+    <?php if ($song !== null): ?>
+        <?php
+        $synced = $mediaCount === 1 && !empty($media[0]['song_sync']);
+        $hasVideo = array_filter($media, static fn (array $m): bool => $m['type'] === 'video') !== [];
+        View::partial('post-song', [
+            'song'       => $song,
+            'video'      => $hasVideo,
+            'clipLength' => $synced && !empty($media[0]['duration']) ? (int) $media[0]['duration'] : null,
+            'layout'     => $mediaCount > 0 ? 'chip' : 'deck',
+            'lyrics'     => $postLyrics,
+        ]);
+        ?>
+    <?php endif; ?>
+
     <?php if ($mediaCount > 0): ?>
-        <div class="post__media post__media--n<?= min($mediaCount, 4) ?>" data-lightbox-group>
-            <?php foreach (array_slice($media, 0, 4) as $i => $item): ?>
+        <div class="post__media <?= $mediaCount > 1 ? 'post__media--reel' : 'post__media--n1' ?>" data-lightbox-group>
+            <?php foreach ($media as $i => $item): ?>
                 <figure class="post__media-item">
                     <?php $filterClass = !empty($item['filter']) ? ' class="story-filter--' . e($item['filter']) . '"' : ''; ?>
                     <?php if ($item['type'] === 'video'): ?>
@@ -243,9 +291,6 @@ $playHint = t('Inicia sesión para reproducir');
                     <?php else: ?>
                         <button type="button" class="post__media-open" data-lightbox-index="<?= $i ?>" aria-label="<?= e(t('Ver imagen {i} de {n}', ['i' => $i + 1, 'n' => $mediaCount])) ?>">
                             <img src="<?= e(url($item['src'])) ?>" alt="<?= e($item['alt'] ?? '') ?>" loading="lazy" decoding="async"<?= $filterClass ?>>
-                            <?php if ($i === 3 && $mediaCount > 4): ?>
-                                <span class="post__media-more">+<?= $mediaCount - 4 ?></span>
-                            <?php endif; ?>
                         </button>
                     <?php endif; ?>
                 </figure>

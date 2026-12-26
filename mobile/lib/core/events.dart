@@ -22,3 +22,9 @@ final homeTabRequest = ValueNotifier<int>(-1);
 
 /// Los contadores de avisos/mensajes cambiaron: las pantallas de notificaciones pueden refrescar la lista.
 final activityPulse = ValueNotifier<int>(0);
+
+/// Pulso de chat: id de conversación a refrescar ya (0 = bandeja / cualquiera). Sube con FCM o al volver online.
+final chatPulse = ValueNotifier<int>(0);
+
+/// Profundidad de pantallas de mensajería abiertas (bandeja / chat). LiveAlert no molesta si > 0.
+final messagesSurfaceDepth = ValueNotifier<int>(0);

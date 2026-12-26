@@ -19,7 +19,7 @@ import 'story_viewer.dart';
 import '../ads/ads_screen.dart';
 import '../../widgets/ond_ad_meta.dart';
 
-/// true si en la posición [slot] (1-based entre historias ajenas) toca un anuncio OND-ADS.
+/// true si en la posición [slot] (1-based entre historias ajenas) toca un anuncio ODA-DS.
 bool _storyAdSlot(int slot, int total, int firstAt, int every) {
   if (total < 1 || every < 2) return slot == firstAt.clamp(1, total + 1);
   if (slot == firstAt.clamp(1, total + 1)) return true;
@@ -112,6 +112,25 @@ class StoriesBar extends StatelessWidget {
     );
   }
 
+  Widget _suggestedBadge() {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: -4,
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Tx.surface3,
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Tx.bg, width: 1.5),
+          ),
+          child: Text(tr('Sugerido'), style: Tx.body(9, weight: FontWeight.w700, color: Tx.muted)),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = context.watch<AppState>().me!;
@@ -126,6 +145,7 @@ class StoriesBar extends StatelessWidget {
             final aLive = controller.livesByHost.containsKey(a.user.id) ? 1 : 0;
             final bLive = controller.livesByHost.containsKey(b.user.id) ? 1 : 0;
             if (aLive != bLive) return bLive - aLive;
+            if (a.suggested != b.suggested) return a.suggested ? 1 : -1;
             return (b.hasUnseen ? 1 : 0) - (a.hasUnseen ? 1 : 0);
           });
         final ordered = [...own, ...others];
@@ -227,7 +247,7 @@ class StoriesBar extends StatelessWidget {
                         ring: live == null,
                         ringSeen: live == null && !g.hasUnseen,
                       ),
-                      if (live != null) _liveBadge(),
+                      if (live != null) _liveBadge() else if (g.suggested) _suggestedBadge(),
                     ]),
                     onTap: () => live != null ? _openLive(context, live) : _open(context, ordered, g),
                   );

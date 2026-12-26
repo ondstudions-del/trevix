@@ -79,6 +79,8 @@ class User {
     this.postsCount = 0,
     this.createdAt,
     this.extraDate,
+    this.isAdult = false,
+    this.adultLabel,
   });
 
   factory User.fromJson(Json j) => User(
@@ -107,6 +109,11 @@ class User {
         postsCount: asInt(j['posts_count']),
         createdAt: asDate(j['created_at']),
         extraDate: asDate(j['viewed_at'] ?? j['requested_at'] ?? j['blocked_at']),
+        isAdult: asBool(j['is_adult']),
+        adultLabel: () {
+          final l = asStr(j['adult_label']);
+          return l == 'explicit' || l == 'adult' ? l : (asBool(j['is_adult']) ? 'adult' : null);
+        }(),
       );
 
   final int id;
@@ -137,6 +144,12 @@ class User {
   /// viewed_at / requested_at / blocked_at según la lista.
   final DateTime? extraDate;
 
+  /// Perfil marcado +18 o con contenido explícito (moderación).
+  bool isAdult;
+
+  /// `adult` (+18) o `explicit` (contenido explícito).
+  String? adultLabel;
+
   bool get isStaffRole => role == 'moderator' || role == 'admin';
 
   /// Creador: tiene listas de reproducción y no publica hilos.
@@ -159,16 +172,18 @@ class Profile {
     this.collaborator,
     this.alerts = false,
     this.activeLive,
+    this.adultGate = false,
   });
 
   factory Profile.fromJson(Json j) {
     final message = asMap(j['message']);
     final stories = asMap(j['stories']);
+    final user = User.fromJson(j);
     return Profile(
       alerts: asBool(j['alerts']),
       collaborator: j['collaborator'] is Map ? CollaboratorOffer.fromJson(asMap(j['collaborator'])) : null,
       details: j['details'] is Map ? ProfileDetails.fromJson(asMap(j['details'])) : null,
-      user: User.fromJson(j),
+      user: user,
       isOwn: asBool(j['is_own']),
       isBlocked: asBool(j['is_blocked']),
       canView: j['can_view'] == null ? true : asBool(j['can_view']),
@@ -179,6 +194,7 @@ class Profile {
       webUrl: asStr(j['web_url']),
       note: Note.maybe(j['note']),
       activeLive: j['active_live'] is Map ? ActiveLiveSummary.fromJson(asMap(j['active_live'])) : null,
+      adultGate: asBool(j['adult_gate']) || user.isAdult,
     );
   }
 
@@ -206,6 +222,9 @@ class Profile {
 
   /// Live activo de esta cuenta (espectadores pueden unirse).
   final ActiveLiveSummary? activeLive;
+
+  /// Pedir confirmación +18 / explícito al abrir el perfil (una vez por autor).
+  final bool adultGate;
 }
 
 /// Resumen de live activo en el perfil (`active_live`).
@@ -278,10 +297,12 @@ class Money {
 
   /// Importe calculado en la app, con el mismo formato que el servidor: «US$ 4,00» o «US$4.00».
   factory Money.local(int cents) {
-    final whole = '${cents.abs() ~/ 100}'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => Lang.instance.en ? ',' : '.');
+    final en = Lang.instance.en;
+    final whole = '${cents.abs() ~/ 100}'.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => en ? ',' : '.');
     final dec = (cents.abs() % 100).toString().padLeft(2, '0');
     final sign = cents < 0 ? '−' : '';
-    return Money(cents, Lang.instance.en ? '${sign}US\$$whole.$dec' : '${sign}US\$ $whole,$dec');
+    // Inglés: US$4.00 · español/portugués: US$ 4,00
+    return Money(cents, en ? '${sign}US\$$whole.$dec' : '${sign}US\$ $whole,$dec');
   }
 
   /// «12», «12.5» o «12,50» (como lo acepta el servidor) en centavos; null si no es un importe.
@@ -575,6 +596,7 @@ class Song {
     this.available = true,
     this.title = '',
     this.featuring,
+    this.lyrics = '',
     this.genre = 'other',
     this.genreLabel = '',
     this.isExplicit = false,
@@ -602,6 +624,7 @@ class Song {
       available: j['available'] == null ? true : asBool(j['available']),
       title: asStr(j['title']),
       featuring: asStrOrNull(j['featuring']),
+      lyrics: asStr(j['lyrics']),
       genre: asStr(j['genre'], 'other'),
       genreLabel: asStr(j['genre_label']),
       isExplicit: asBool(j['is_explicit']),
@@ -634,6 +657,7 @@ class Song {
   /// Sonido original: la publicación con el video del que sale (null si el video ya se borró).
   final int? originPostId;
   final String? featuring;
+  final String lyrics;
   final String genre;
   final String genreLabel;
   final bool isExplicit;
@@ -1056,6 +1080,7 @@ class Post {
     this.event,
     this.featured = false,
     this.isAdult = false,
+    this.adultLabel,
     this.locked = false,
     this.adultGate = false,
     this.subscribePrice,
@@ -1063,14 +1088,17 @@ class Post {
     this.poll,
     this.listing,
     this.live,
+    this.xmas,
   });
 
   factory Post.fromJson(Json j) {
     final counts = asMap(j['counts']);
     final viewer = asMap(j['viewer']);
     final subscribe = asMap(j['subscribe']);
+    final labelRaw = asStr(j['adult_label']);
     return Post(
       isAdult: asBool(j['is_adult']),
+      adultLabel: labelRaw == 'explicit' || labelRaw == 'adult' ? labelRaw : (asBool(j['is_adult']) ? 'adult' : null),
       locked: asBool(j['locked']),
       adultGate: asBool(j['adult_gate']),
       subscribePrice: Money.maybe(subscribe['price']),
@@ -1105,10 +1133,14 @@ class Post {
       featured: asBool(j['featured']),
       listing: j['listing'] is Map ? PostListing.fromJson(asMap(j['listing'])) : null,
       live: j['live'] is Map ? ActiveLiveSummary.fromJson(asMap(j['live'])) : null,
+      xmas: j['xmas'] is Map ? PostXmas.fromJson(asMap(j['xmas'])) : null,
     );
   }
 
   final PostListing? listing;
+
+  /// Publicación de un árbol de REGALOS DE NAVIDAD (tarjeta festiva que abre el árbol 3D).
+  final PostXmas? xmas;
 
   /// Post de anuncio de un live activo (CTA «Entrar al vivo»).
   final ActiveLiveSummary? live;
@@ -1123,10 +1155,13 @@ class Post {
   /// Contenido para adultos (+18): el servidor no se lo envía a los menores de edad.
   final bool isAdult;
 
+  /// `adult` (+18) o `explicit` (contenido explícito).
+  final String? adultLabel;
+
   /// Publicación de suscriptores sin acceso: el medio va bloqueado con banner Suscríbete.
   bool locked;
 
-  /// Pedir confirmación «Mirar» antes de mostrar el medio +18.
+  /// Pedir confirmación «Mirar» antes de mostrar el medio +18 (una vez por autor en el cliente).
   final bool adultGate;
 
   final Money? subscribePrice;
@@ -1162,6 +1197,25 @@ class Post {
   bool get isThread => format == 'thread';
   bool get isShare => shared != null || sharedUnavailable;
   bool get hasVideo => media.any((m) => m.isVideo);
+}
+
+/// Árbol de Navidad enlazado a una publicación (sin nada secreto: solo cuántos regalos tiene).
+class PostXmas {
+  const PostXmas({required this.treeId, this.giftsCount = 0, this.seasonYear = 0, this.status = ''});
+
+  factory PostXmas.fromJson(Json j) => PostXmas(
+        treeId: asInt(j['tree_id']),
+        giftsCount: asInt(j['gifts_count']),
+        seasonYear: asInt(j['season_year']),
+        status: asStr(j['status']),
+      );
+
+  final int treeId;
+  final int giftsCount;
+  final int seasonYear;
+
+  /// active · opening · upcoming · disabled
+  final String status;
 }
 
 class PollOption {
@@ -1291,11 +1345,13 @@ class Comment {
     required this.postId,
     this.parentId,
     required this.body,
+    this.isEdited = false,
     this.createdAt,
     required this.user,
     this.repliesCount = 0,
     List<Comment>? replies,
     this.canDelete = false,
+    this.canEdit = false,
     this.gif,
     this.gift,
     this.media,
@@ -1312,6 +1368,7 @@ class Comment {
         postId: asInt(j['post_id']),
         parentId: asIntOrNull(j['parent_id']),
         body: asStr(j['body']),
+        isEdited: asBool(j['is_edited']),
         gif: Gif.maybe(j['gif']),
         gift: _commentGift(asMapOrNull(j['gift'])),
         media: CommentMedia.maybe(j['media']),
@@ -1320,18 +1377,21 @@ class Comment {
         repliesCount: asInt(j['replies_count']),
         replies: asList(j['replies'], Comment.fromJson),
         canDelete: asBool(j['can_delete']),
+        canEdit: asBool(j['can_edit']),
       );
 
   final int id;
   final int postId;
   final int? parentId;
   final String body;
+  final bool isEdited;
   final DateTime? createdAt;
   final User user;
   int repliesCount;
   final List<Comment> replies;
   final CommentMedia? media;
   final bool canDelete;
+  final bool canEdit;
   final Gif? gif;
 
   /// Regalo adjunto al comentario (sticker/GIF + precio).
@@ -1369,11 +1429,13 @@ class NotificationItem {
     this.commentId,
     this.communityId,
     this.refId,
+    this.entity,
     this.read = false,
     this.createdAt,
   });
 
   factory NotificationItem.fromJson(Json j) => NotificationItem(
+        entity: j['entity'] is Map ? asMap(j['entity']) : null,
         id: asInt(j['id']),
         type: asStr(j['type']),
         actor: j['actor'] is Map ? User.fromJson(asMap(j['actor'])) : null,
@@ -1400,10 +1462,14 @@ class NotificationItem {
   final int? commentId;
   final int? communityId;
   final int? refId;
+
+  /// Grupo o comunidad de un aviso de verificado: kind, id, name, avatar_url, slug, invite_code, verified.
+  final Json? entity;
   bool read;
   final DateTime? createdAt;
 
   bool get isMusic => type.startsWith('song_');
+  bool get isEntityVerification => type.startsWith('entity_verification_');
 }
 
 class Conversation {
@@ -1431,6 +1497,7 @@ class Conversation {
     this.searchMatch,
     this.nickname,
     this.wallpaper = 'default',
+    this.bubbleStyle = 'classic',
     this.disappearSeconds = 0,
     this.pinned = const [],
     this.options,
@@ -1488,6 +1555,7 @@ class Conversation {
         searchMatch: asStrOrNull(j['search_match']),
         nickname: asStrOrNull(j['nickname']),
         wallpaper: asStrOrNull(j['wallpaper']) ?? 'default',
+        bubbleStyle: asStrOrNull(j['bubble_style']) ?? 'classic',
         disappearSeconds: asInt(j['disappear_seconds']),
         pinned: asList(j['pinned'], Message.fromJson),
         options: j['options'] is Map ? ChatOptions.fromJson(asMap(j['options'])) : null,
@@ -1534,6 +1602,7 @@ class Conversation {
   /// Apodo de la otra persona (solo lo ve quien lo puso).
   String? nickname;
   String wallpaper;
+  String bubbleStyle;
   int disappearSeconds;
   List<Message> pinned;
   final ChatOptions? options;
@@ -1589,8 +1658,14 @@ class GroupInfo {
     this.coverUrl,
     this.visibility = 'private',
     this.sendPolicy = 'all',
+    this.isVerified = false,
     this.role = 'member',
     this.isAdmin = false,
+    this.adminIds = const [],
+    this.moderatorIds = const [],
+    this.ownerId,
+    this.historyVisible = false,
+    this.canShareOut = true,
     this.membersCount = 0,
     this.inviteUrl,
     this.inviteCode,
@@ -1603,8 +1678,14 @@ class GroupInfo {
         coverUrl: asStrOrNull(j['cover_url']),
         visibility: asStr(j['visibility'], 'private'),
         sendPolicy: asStr(j['send_policy'], 'all') == 'admins' ? 'admins' : 'all',
+        isVerified: asBool(j['is_verified']),
         role: asStr(j['role'], 'member'),
         isAdmin: asBool(j['is_admin']),
+        adminIds: j['admin_ids'] is List ? (j['admin_ids'] as List).map(asInt).toList() : const <int>[],
+        moderatorIds: j['moderator_ids'] is List ? (j['moderator_ids'] as List).map(asInt).toList() : const <int>[],
+        ownerId: j['owner_id'] == null ? null : asInt(j['owner_id']),
+        historyVisible: asBool(j['history_visible']),
+        canShareOut: j['can_share_out'] == null ? true : asBool(j['can_share_out']),
         membersCount: asInt(j['members_count']),
         inviteUrl: asStrOrNull(j['invite_url']),
         inviteCode: asStrOrNull(j['invite_code']),
@@ -1618,15 +1699,38 @@ class GroupInfo {
 
   /// `all` = todos escriben; `admins` = solo administradores.
   final String sendPolicy;
+  final bool isVerified;
   final String role;
   final bool isAdmin;
+  final List<int> adminIds;
+  final List<int> moderatorIds;
+  final int? ownerId;
+
+  /// Los nuevos miembros ven los mensajes anteriores a su entrada.
+  final bool historyVisible;
+
+  /// En los privados solo los administradores sacan mensajes del grupo (reenviar fuera, compartir, guardar).
+  final bool canShareOut;
+  bool isUserAdmin(int uid) => adminIds.contains(uid);
   final int membersCount;
   final String? inviteUrl;
   final String? inviteCode;
 
   bool get isPublic => visibility == 'public';
   bool get isOwner => role == 'owner';
+  bool get isModerator => role == 'moderator';
+
+  /// Administradores y moderadores: borran mensajes de otros, quitan miembros y aceptan solicitudes.
+  bool get canModerate => isAdmin || isModerator;
   bool get onlyAdminsCanSend => sendPolicy == 'admins';
+
+  /// Rol de un participante según los ids del grupo: `owner`, `admin`, `moderator` o `member`.
+  String roleOf(int uid) {
+    if (ownerId == uid) return 'owner';
+    if (adminIds.contains(uid)) return 'admin';
+    if (moderatorIds.contains(uid)) return 'moderator';
+    return 'member';
+  }
 }
 
 class ReadState {
@@ -1668,8 +1772,15 @@ class GroupMember {
   final DateTime? joinedAt;
 
   bool get isManager => role == 'owner' || role == 'admin';
-  String get roleLabel => switch (role) { 'owner' => tr('Creador'), 'admin' => tr('Administrador'), _ => '' };
+  String get roleLabel => groupRoleLabel(role);
 }
+
+String groupRoleLabel(String role) => switch (role) {
+      'owner' => tr('Creador'),
+      'admin' => tr('Administrador'),
+      'moderator' => tr('Moderador'),
+      _ => '',
+    };
 
 /// Opciones del chat que da el servidor: fondos, duraciones de los mensajes temporales y reacciones rápidas.
 class ChatOptions {
@@ -1686,7 +1797,7 @@ class ChatOptions {
     this.viewSeconds = const [0, 3, 5, 10],
   });
 
-  static const defaultQuickReactions = ['🖤', '😂', '😮', '😢', '😡', '👍'];
+  static const defaultQuickReactions = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 
   static List<String> _emojis(Object? v) => v is List ? v.map((e) => asStr(e)).where((e) => e.isNotEmpty).toList() : const [];
 
@@ -1710,7 +1821,7 @@ class ChatOptions {
   final List<MapEntry<String, String>> wallpapers;
   final List<MapEntry<int, String>> disappear;
 
-  /// Reacciones rápidas propias (PUT me/chat-reactions); la primera es la del doble toque (🖤 por defecto).
+  /// Reacciones rápidas propias (PUT me/chat-reactions); la primera es la del doble toque (❤️ por defecto).
   List<String> reactions;
   final List<String> defaultReactions;
   final int maxQuickReactions;
@@ -1980,11 +2091,13 @@ class Message {
     this.sharedPost,
     this.poll,
     this.editedAt,
+    this.raw,
   });
 
   factory Message.fromJson(Json j) {
     final giftMap = asMapOrNull(j['gift']);
-    return Message(
+    final message = Message(
+        raw: j,
         gift: _giftOf(giftMap),
         giftPrice: Money.maybe(giftMap?['price']),
         sharedPost: j['shared_post'] is Map ? SharedPostRef.fromJson(asMap(j['shared_post'])) : null,
@@ -2021,7 +2134,15 @@ class Message {
         noteText: asStrOrNull(j['note_text']),
         editedAt: asDate(j['edited_at']),
       );
+    final opened = j['e2ee'] is Map ? asMap(j['e2ee'])['opened'] : null;
+    if (opened is Map) {
+      message.payload = E2eePayload(asMap(opened));
+    }
+    return message;
   }
+
+  /// JSON del servidor tal como llegó (para guardar el chat en el teléfono).
+  final Json? raw;
 
   final int id;
   final int conversationId;
@@ -2110,6 +2231,15 @@ class Message {
   /// Envío optimista: se muestra al instante mientras el servidor lo confirma ([failed] si no se pudo enviar).
   bool pending = false;
   bool failed = false;
+
+  /// Archivo local (foto/video/voz) mientras sube o desde la caché del dispositivo.
+  String? localPath;
+
+  /// Miniatura local del video pendiente.
+  String? localPosterPath;
+
+  /// Progreso de subida 0–1; null si no hay subida en curso.
+  double? uploadProgress;
 
   /// Texto visible: el descifrado en los cifrados.
   String get text => cipher != null ? (payload?.body ?? '') : (body ?? '');
@@ -2371,11 +2501,12 @@ class StoryItem {
 }
 
 class StoryGroup {
-  StoryGroup({required this.user, this.own = false, this.replyBlocked, this.note, required this.items});
+  StoryGroup({required this.user, this.own = false, this.suggested = false, this.replyBlocked, this.note, required this.items});
 
   factory StoryGroup.fromJson(Json j) => StoryGroup(
         user: User.fromJson(asMap(j['user'])),
         own: asBool(j['own']),
+        suggested: asBool(j['suggested']),
         replyBlocked: asStrOrNull(j['reply_blocked']),
         note: Note.maybe(j['note']),
         items: asList(j['items'], StoryItem.fromJson),
@@ -2383,6 +2514,9 @@ class StoryGroup {
 
   final User user;
   final bool own;
+
+  /// Cuenta que no sigue, sugerida (va al final de la barra).
+  final bool suggested;
   final String? replyBlocked;
 
   /// Nota de 6 horas de esa persona (si quien mira puede verla).
@@ -2504,6 +2638,7 @@ class Community {
     this.visibility = 'public',
     this.membersCount = 0,
     this.postsCount = 0,
+    this.isVerified = false,
     this.createdAt,
     this.role,
     this.status,
@@ -2534,6 +2669,7 @@ class Community {
       visibility: asStr(j['visibility'], 'public'),
       membersCount: asInt(j['members_count']),
       postsCount: asInt(j['posts_count']),
+      isVerified: asBool(j['is_verified']),
       createdAt: asDate(j['created_at']),
       role: membership == null ? null : asStrOrNull(membership['role']),
       status: membership == null ? null : asStrOrNull(membership['status']),
@@ -2555,6 +2691,7 @@ class Community {
   final String visibility;
   final int membersCount;
   final int postsCount;
+  final bool isVerified;
   final DateTime? createdAt;
   final String? role;
   final String? status;

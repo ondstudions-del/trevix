@@ -25,9 +25,11 @@ final class StoryController extends ApiController
         $uid = $this->uid();
         Story::purgeExpired(50);
         $ids = array_map(static fn (array $g) => (int) $g['user']['id'], Story::tray($uid));
-        $groups = Story::groupsFor($ids, $uid);
+        $suggested = array_values(array_diff(Story::suggestedTray($uid), $ids));
+        $groups = Story::groupsFor(array_merge($ids, $suggested), $uid);
         $notes = Note::forAuthors($ids, $uid);
-        $tray = array_map(function (array $group) use ($uid, $notes): array {
+        $suggestedSet = array_flip($suggested);
+        $tray = array_map(function (array $group) use ($uid, $notes, $suggestedSet): array {
             $group['note'] = $notes[(int) $group['user']['id']] ?? null;
             $group['replyBlocked'] = (int) $group['user']['id'] === $uid ? null : Conversation::cannotMessage(
                 $uid,
@@ -36,6 +38,7 @@ final class StoryController extends ApiController
             );
             $out = Present::storyGroup($group);
             $out['has_unseen'] = !$out['own'] && in_array(false, array_column($out['items'], 'seen'), true);
+            $out['suggested'] = isset($suggestedSet[(int) $group['user']['id']]);
             return $out;
         }, $groups);
         // Primer anuncio en la 3.ª burbuja; se repite cada 8 historias al pasar la bandeja / el visor.

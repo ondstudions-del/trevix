@@ -22,6 +22,7 @@ Future<bool> ensureE2ee(BuildContext context, {bool optional = false}) async {
   final uid = context.read<AppState>().me?.user.id;
   if (uid == null) return false;
   try {
+    await e2ee.unlocking;
     await e2ee.load(uid);
   } catch (e) {
     if (e2ee.ready) return true;
@@ -29,26 +30,188 @@ Future<bool> ensureE2ee(BuildContext context, {bool optional = false}) async {
     return false;
   }
   if (e2ee.ready) return true;
+  if (e2ee.status?.escrowOn ?? false) {
+    // La clave llega sola de la copia del servidor (o se crea): nunca se pide contraseña ni PIN.
+    if (context.mounted && !optional) toastError(context, tr('No se pudieron preparar tus chats. Revisa tu conexión.'));
+    return false;
+  }
   if (!context.mounted) return false;
-  final s = e2ee.status;
-  final mode = s != null && s.configured && s.hasBackup ? PinMode.recover : PinMode.create;
-  final ok = await push<bool>(context, PinScreen(mode: mode, optional: optional), fullscreen: true);
+  if (e2ee.needsOldPin) {
+    // Ya escribió la contraseña al entrar: solo falta el PIN antiguo una vez.
+    final ok = await push<bool>(context, PinScreen(mode: PinMode.recover, optional: optional), fullscreen: true);
+    if (ok == true) await e2ee.migratePendingPassword();
+    return e2ee.ready;
+  }
+  final ok = await push<bool>(context, ChatUnlockScreen(optional: optional), fullscreen: true);
   return ok == true && e2ee.ready;
 }
 
-/// Al abrir Mensajes por primera vez en la sesión: pide crear o recuperar el PIN (con «Más tarde»).
+/// Desbloquea los chats en este teléfono con la contraseña de TREVIX (solo si la sesión se abrió sin escribirla:
+/// sesiones anteriores o vinculación por QR). Si la clave aún tenía el PIN antiguo, lo pide una vez y la pasa a la
+/// contraseña.
+class ChatUnlockScreen extends StatefulWidget {
+  const ChatUnlockScreen({super.key, this.optional = false});
+
+  final bool optional;
+
+  @override
+  State<ChatUnlockScreen> createState() => _ChatUnlockScreenState();
+}
+
+class _ChatUnlockScreenState extends State<ChatUnlockScreen> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  bool _show = false;
+  String? _error;
+
+  /// La copia de la clave no abre con la contraseña actual (se restableció): crear una clave nueva.
+  bool _stale = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pw = _password.text;
+    final uid = context.read<AppState>().me?.user.id;
+    if (pw.isEmpty || uid == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await e2ee.checkPassword(pw);
+      if (_stale) {
+        await e2ee.resetWithPassword(pw);
+      } else if (!await e2ee.unlockWithPassword(uid, pw)) {
+        // La clave aún estaba protegida con el PIN antiguo: se pide una vez y pasa a la contraseña.
+        if (!mounted) return;
+        final ok = await push<bool>(context, const PinScreen(mode: PinMode.recover), fullscreen: true);
+        if (ok == true) await e2ee.migratePendingPassword();
+      }
+      if (!mounted) return;
+      if (e2ee.ready) {
+        toast(context, tr('Listo: tus chats están cifrados y desbloqueados en este teléfono.'));
+        Navigator.of(context).pop(true);
+        return;
+      }
+      setState(() => _busy = false);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final wrongBackup = e.code == 'bad_pin' || e.field('pin') != null;
+      setState(() {
+        _busy = false;
+        _stale = _stale || wrongBackup;
+        _error = wrongBackup
+            ? tr('Tu contraseña cambió desde que se cifraron tus chats. Puedes crear una clave nueva: los mensajes cifrados anteriores no se podrán leer en este teléfono.')
+            : (e.field('password') ?? e.message);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = errorText(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Tx.overlay,
+      child: Scaffold(
+        backgroundColor: Tx.bg,
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+            children: [
+              SizedBox(
+                height: 52,
+                child: Row(children: [
+                  if (!widget.optional)
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+                      child: Icon(CupertinoIcons.xmark, color: Tx.text, size: 22),
+                    ),
+                  const Spacer(),
+                  if (widget.optional)
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+                      child: Text(tr('Más tarde'), style: Tx.body(16, weight: FontWeight.w600, color: Tx.accent)),
+                    ),
+                ]),
+              ),
+              const SizedBox(height: 40),
+              Center(
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(gradient: Tx.brand, shape: BoxShape.circle),
+                  child: const Icon(CupertinoIcons.lock_fill, color: Colors.white, size: 32),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(_stale ? tr('Crear clave nueva') : tr('Desbloquea tus chats'), style: Tx.display(24), textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              Text(
+                tr('Tus chats y grupos están cifrados con tu cuenta. Escribe tu contraseña de TREVIX una vez para leerlos en este teléfono.'),
+                style: Tx.body(14.5, color: Tx.muted, height: 1.4),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+              TextField(
+                controller: _password,
+                obscureText: !_show,
+                autofocus: true,
+                enabled: !_busy,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                style: Tx.body(16),
+                decoration: fieldDecoration(
+                  tr('Contraseña'),
+                  prefix: Icon(CupertinoIcons.lock, color: Tx.subtle, size: 20),
+                ).copyWith(
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => _show = !_show),
+                    icon: Icon(_show ? CupertinoIcons.eye_slash : CupertinoIcons.eye, color: Tx.subtle, size: 20),
+                  ),
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(_error!, style: Tx.body(13.5, color: Tx.danger, height: 1.35), textAlign: TextAlign.center),
+                ),
+              const SizedBox(height: 22),
+              GradientButton(
+                label: _stale ? tr('Crear clave nueva') : tr('Desbloquear'),
+                icon: CupertinoIcons.lock_open_fill,
+                loading: _busy,
+                onPressed: _busy ? null : _submit,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Al abrir Mensajes por primera vez en la sesión: carga la clave sin pedir nada. Se desbloquea sola al iniciar sesión
+/// con la contraseña o por VINCRIPTAR; la pantalla de contraseña solo aparece si la persona la abre desde un chat.
 Future<void> offerE2ee(BuildContext context) async {
   if (_offered) return;
   _offered = true;
   final uid = context.read<AppState>().me?.user.id;
   if (uid == null) return;
   try {
+    await e2ee.unlocking;
     await e2ee.load(uid);
-  } catch (_) {
-    return;
-  }
-  if (e2ee.ready || !context.mounted) return;
-  await ensureE2ee(context, optional: true);
+  } catch (_) {}
 }
 
 bool _weak(String pin) {
@@ -97,11 +260,11 @@ class _PinScreenState extends State<PinScreen> with SingleTickerProviderStateMix
 
   String get _subtitle => switch (_mode) {
         PinMode.recover =>
-          tr('Tus chats están cifrados de extremo a extremo. Escribe el PIN de 6 dígitos que creaste para leerlos en este teléfono.'),
+          tr('Último paso: escribe una vez el PIN de 6 dígitos que usabas antes. Después tus chats se desbloquearán solo con tu contraseña.'),
         PinMode.change => tr('El PIN protege la copia de tu clave. Lo necesitarás al instalar la app en otro teléfono.'),
         PinMode.create => _reset
             ? tr('Se creará una clave nueva. Los mensajes cifrados anteriores no se podrán leer en este teléfono.')
-            : tr('Tus mensajes se cifran en tu teléfono: nadie fuera del chat, ni siquiera TREVIX, puede leerlos. Con este PIN recuperas tus chats en otro teléfono.'),
+            : tr('Tus chats se cifran de extremo a extremo con la clave de tu cuenta.'),
       };
 
   void _fail(String message) {
@@ -406,7 +569,7 @@ class _SecurityCodeScreenState extends State<SecurityCodeScreen> {
                     Text(tr('Código de seguridad'), style: Tx.display(22), textAlign: TextAlign.center),
                     const SizedBox(height: 8),
                     Text(
-                      tr('Los mensajes y archivos de «{chat}» se cifran en los teléfonos. Para comprobarlo, comparen este código en persona o por otro medio: si es el mismo en todos los teléfonos, nadie más puede leerlos.', {'chat': widget.title}),
+                      tr('Los mensajes y archivos de «{chat}» se cifran en los teléfonos. Para comprobarlo, comparen este código en persona o por otro medio: si es el mismo en todos los teléfonos, nadie se metió en el chat.', {'chat': widget.title}),
                       style: Tx.body(14.5, color: Tx.muted, height: 1.4),
                       textAlign: TextAlign.center,
                     ),
@@ -447,7 +610,7 @@ class _SecurityCodeScreenState extends State<SecurityCodeScreen> {
                     ],
                     const SizedBox(height: 14),
                     Text(
-                      tr('El código cambia si alguien del chat instala la app de nuevo sin su PIN o crea una clave nueva.'),
+                      tr('El código cambia si alguien del chat crea una clave nueva.'),
                       style: Tx.body(12.5, color: Tx.subtle, height: 1.4),
                       textAlign: TextAlign.center,
                     ),
@@ -490,8 +653,8 @@ class _E2eeSettingsScreenState extends State<E2eeSettingsScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _open(PinMode mode) async {
-    await push<bool>(context, PinScreen(mode: mode), fullscreen: true);
+  Future<void> _unlock() async {
+    await push<bool>(context, const ChatUnlockScreen(), fullscreen: true);
     if (mounted) _load();
   }
 
@@ -531,10 +694,10 @@ class _E2eeSettingsScreenState extends State<E2eeSettingsScreen> {
                                 const SizedBox(height: 3),
                                 Text(
                                   e2ee.ready
-                                      ? tr('Tus chats con otras personas que usan la app se cifran de extremo a extremo.')
+                                      ? tr('Todos tus chats y grupos se cifran de extremo a extremo.')
                                       : s?.configured == true
-                                          ? tr('Escribe tu PIN para leer tus chats cifrados aquí.')
-                                          : tr('Crea un PIN para cifrar tus chats.'),
+                                          ? tr('Escribe tu contraseña para leer tus chats cifrados aquí.')
+                                          : tr('Escribe tu contraseña para activar el cifrado de tus chats.'),
                                   style: Tx.body(13.5, color: Tx.muted, height: 1.35),
                                 ),
                               ],
@@ -548,24 +711,17 @@ class _E2eeSettingsScreenState extends State<E2eeSettingsScreen> {
                       child: SettingsGroup(children: [
                       if (e2ee.ready)
                         SettingsRow(
-                          icon: CupertinoIcons.number_circle_fill,
+                          icon: CupertinoIcons.lock_shield_fill,
                           color: Tx.purple,
-                          label: tr('Cambiar PIN'),
-                          onTap: () => _open(PinMode.change),
-                        )
-                      else if (s?.configured == true && s?.hasBackup == true)
-                        SettingsRow(
-                          icon: CupertinoIcons.lock_rotation,
-                          color: Tx.purple,
-                          label: tr('Recuperar con mi PIN'),
-                          onTap: () => _open(PinMode.recover),
+                          label: tr('Protegido con tu contraseña'),
+                          subtitle: tr('Al iniciar sesión en otro teléfono tus chats se desbloquean solos.'),
                         )
                       else
                         SettingsRow(
-                          icon: CupertinoIcons.lock_fill,
+                          icon: CupertinoIcons.lock_open_fill,
                           color: Tx.purple,
-                          label: tr('Activar el cifrado'),
-                          onTap: () => _open(PinMode.create),
+                          label: tr('Desbloquear con mi contraseña'),
+                          onTap: _unlock,
                         ),
                       ]),
                     ),

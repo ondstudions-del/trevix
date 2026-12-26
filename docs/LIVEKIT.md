@@ -59,12 +59,17 @@ Migraciones: `050_livekit_live_ux.sql`, `051_live_stream_setup.sql`, `054_live_o
 
 1. En LiveKit Cloud, activa **Ingress** en el proyecto.
 2. En la app: configurar LIVE → modo **OBS Studio** → **Iniciar LIVE** → copiar **Servidor** y **Clave** en OBS (como en la captura de «Personalizado…»).
-3. En OBS, **Iniciar transmisión**. El video entra a la misma sala; espectadores y overlay del live no cambian (`VideoViewFit.cover`).
-4. **Browser Source (opcional):** tras iniciar el live, copia las dos URLs en OBS → fuente «Navegador» 1280×720:
+3. En OBS, **Iniciar transmisión**. El video entra a la misma sala; en la app se ve en **16:9** (letterbox).
+4. **Ajustes OBS recomendados** (Ingress `H264_720P_30FPS_3_LAYERS_HIGH_MOTION` ~2,5 Mbps):
+   - Lienzo / salida: **1280×720**, 16:9, **30 fps**
+   - Control de tasa: **CBR**, bitrate **2500–2800 kbps**
+   - Fotograma clave: **cada 2 s** · B-frames: **0**
+   - Codificador: x264 `veryfast` o NVENC · evita 1080p (reescala en servidor y se traba)
+5. **Browser Source (opcional):** tras iniciar el live, copia las dos URLs en OBS → fuente «Navegador» 1280×720:
    - Comentarios: `live-obs-comments.php?t=…`
    - Regalos: `live-obs-gifts.php?t=…` (texto tipo «Pepito te regaló 1 rosas»).
-5. Al elegir modo OBS, la app reserva RTMP y muestra **Servidor** + **Clave** antes de «Iniciar LIVE» (`POST /livekit/live/obs/prepare`).
-4. El host no publica cámara desde el móvil (`canPublish: false`); solo controla chat, regalos y cerrar.
+6. Al elegir modo OBS, la app reserva RTMP y muestra **Servidor** + **Clave** antes de «Iniciar LIVE» (`POST /livekit/live/obs/prepare`). Si el perfil de Ingress cambia, se recrea el punto RTMP (vuelve a copiar la clave).
+7. El host no publica cámara desde el móvil (`canPublish: false`); solo controla chat, regalos y cerrar.
 
 ## App móvil (Alpha 3.0.6+)
 

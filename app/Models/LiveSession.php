@@ -194,6 +194,70 @@ final class LiveSession extends Model
     }
 
     /**
+     * Adjunta el live activo a cada post de anuncio (`$post['live']`) para la web y la API.
+     *
+     * @param list<array<string, mixed>> $posts
+     * @return list<array<string, mixed>>
+     */
+    public static function attachAnnounceToPosts(array $posts): array
+    {
+        $ids = [];
+        foreach ($posts as $post) {
+            $id = (int) ($post['id'] ?? 0);
+            if ($id > 0) {
+                $ids[] = $id;
+            }
+        }
+        $announce = self::activeAnnounceByPostIds($ids);
+        if ($announce === []) {
+            return $posts;
+        }
+        foreach ($posts as $i => $post) {
+            $pid = (int) ($post['id'] ?? 0);
+            if ($pid > 0 && isset($announce[$pid])) {
+                $posts[$i]['live'] = $announce[$pid];
+            }
+        }
+        return $posts;
+    }
+
+    /**
+     * Lives activos indexados por host (barra de historias / perfil).
+     *
+     * @return array<int, array{id:int, title:?string, cover_url:?string, live_mode:string, is_adult:bool, user:array}>
+     */
+    public static function activeLivesByHost(int $viewerId, int $limit = 40): array
+    {
+        $rows = self::activeLives($viewerId, $limit);
+        $adultOk = $viewerId > 0 && Post::viewerIsAdult($viewerId);
+        $out = [];
+        foreach ($rows as $row) {
+            if (!empty($row['is_adult']) && !$adultOk) {
+                continue;
+            }
+            $hostId = (int) $row['host_user_id'];
+            if ($hostId < 1 || isset($out[$hostId])) {
+                continue;
+            }
+            $out[$hostId] = [
+                'id'        => (int) $row['id'],
+                'title'     => $row['title'] !== null ? (string) $row['title'] : null,
+                'cover_url' => $row['cover_url'] !== null ? (string) $row['cover_url'] : null,
+                'live_mode' => (string) ($row['live_mode'] ?? 'camera'),
+                'is_adult'  => !empty($row['is_adult']),
+                'user'      => [
+                    'id'           => $hostId,
+                    'username'     => (string) $row['username'],
+                    'display_name' => (string) $row['display_name'],
+                    'avatar_path'  => $row['avatar_path'] ?? null,
+                    'is_verified'  => !empty($row['is_verified']),
+                ],
+            ];
+        }
+        return $out;
+    }
+
+    /**
      * @return array<int, array{id:int, title:?string, cover_url:?string, live_mode:string, is_adult:bool}>
      *         keyed by announce_post_id
      */

@@ -11,7 +11,7 @@
 ## Qué es TREVIX
 - Red social para conectar, compartir y descubrir: publicaciones con fotos y videos, Reels, hilos de texto,
   historias de 24 horas, notas de 6 horas, mensajes privados y grupos, comunidades, eventos y música.
-- La opera OND-S (Colombia); su fundador y propietario es Carlos Eduardo Solorzano Torres.
+- La opera OOODAAA (Colombia); su fundador y propietario es Carlos Eduardo Solorzano Torres.
 - Web: https://treviix.app · App para Android y iPhone (mismas funciones; algunas son solo de la app).
 - Es gratis, no muestra publicidad y no vende datos.
 - Correo de soporte y privacidad: soporte.trevix@ond-s.com.
@@ -97,7 +97,7 @@
   Fragmentos de 30 s en publicaciones, historias, notas y perfil. Los artistas suben MP3 o M4A desde el Panel de
   artista; el equipo revisa cada canción antes de publicarla.
 
-## Portal OND-S (ond-s.com)
+## Portal OOODAAA (ond-s.com)
 - Sitio oficial de la empresa creadora de TREVIX: novedades de @onds, contador de visitas, ByPeron 4.0+, acceso anticipado y SEO.
 - Vista previa: treviix.app/onds.php. El usuario debe existir como @onds y publicar en modo público para que aparezcan los posts.
 

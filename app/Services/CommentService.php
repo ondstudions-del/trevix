@@ -35,10 +35,13 @@ final class CommentService
         $body = Guard::cleanText($body);
         $max = (int) Config::get('app.limits.comment_body');
         if ($body === '' && trim($gifId) === '' && $media === null) {
-            throw ActionError::field('body', 'Escribe tu comentario, elige un GIF o adjunta una foto.');
+            throw ActionError::field('body', 'Escribe tu comentario, elige un sticker o adjunta una foto.');
         }
         if (mb_strlen($body) > $max) {
             throw ActionError::field('body', t('El comentario no puede superar los {n} caracteres.', ['n' => $max]));
+        }
+        if (trim($gifId) !== '' && $gifKind !== 'sticker') {
+            throw ActionError::field('gif', 'En los comentarios solo puedes usar stickers.');
         }
 
         $parentId = null;
@@ -92,6 +95,36 @@ final class CommentService
             Notification::remove($authorId, $uid, 'comment_like', $postId, $commentId);
         }
         return $result;
+    }
+
+    /**
+     * Edita el texto de un comentario propio (sin límite de tiempo). Conserva media/GIF/regalo.
+     * @return array{comment: array, post_owner_id: int}
+     */
+    public static function edit(int $uid, int $commentId, string $body): array
+    {
+        $comment = $commentId > 0 ? Comment::find($commentId) : null;
+        $post = $comment !== null ? Post::findRaw((int) $comment['post_id']) : null;
+        if ($comment === null || $post === null || (int) $comment['user_id'] !== $uid) {
+            throw new ActionError('No puedes editar este comentario.', 403);
+        }
+        $body = Guard::cleanText($body);
+        $max = (int) Config::get('app.limits.comment_body');
+        if (mb_strlen($body) > $max) {
+            throw ActionError::field('body', t('El comentario no puede superar los {n} caracteres.', ['n' => $max]));
+        }
+        $hasMedia = !empty($comment['media_path']) || !empty($comment['gif_id']) || !empty($comment['gift_send_id']);
+        if ($body === '' && !$hasMedia) {
+            throw ActionError::field('body', 'Escribe tu comentario.');
+        }
+        if (!Comment::editBody($commentId, $uid, $body)) {
+            throw new ActionError('No puedes editar este comentario.', 403);
+        }
+        $shaped = Comment::findShaped($commentId, $uid);
+        if ($shaped === null) {
+            throw new ActionError('No se pudo cargar el comentario.', 500);
+        }
+        return ['comment' => $shaped, 'post_owner_id' => (int) $post['user_id']];
     }
 
     /** Puede borrar el autor del comentario o el autor de la publicación. Devuelve el id de la publicación. */

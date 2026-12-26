@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../core/adult_consent.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/events.dart';
@@ -63,15 +65,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final Map<String, Paged<dynamic>> _lists = {};
   final _scroll = ScrollController();
   final _postAds = OndAdBinding();
+  bool _adultPrompted = false;
+  bool _adultBlocked = false;
 
   @override
   void initState() {
     super.initState();
     _load();
     notesChanged.addListener(_load);
+    AdultConsent.instance.addListener(_onAdultConsent);
     if (widget.asTab) {
       tabReselect.addListener(_onReselect);
       postCreated.addListener(_onCreated);
+    }
+  }
+
+  void _onAdultConsent() {
+    if (!mounted) return;
+    if (_adultBlocked && AdultConsent.instance.accepted(_profile?.user.id ?? 0)) {
+      setState(() => _adultBlocked = false);
+    } else {
+      setState(() {});
     }
   }
 
@@ -93,6 +107,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     tabReselect.removeListener(_onReselect);
     postCreated.removeListener(_onCreated);
     notesChanged.removeListener(_load);
+    AdultConsent.instance.removeListener(_onAdultConsent);
     final id = _profile?.user.id;
     if (id != null && songPlayer.currentKey == 'profile:$id') songPlayer.stop();
     _scroll.dispose();
@@ -126,8 +141,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profile = Profile.fromJson(res.map);
         _error = null;
       });
+      _maybeAdultGate();
     } catch (e) {
       if (mounted) setState(() => _error = e);
+    }
+  }
+
+  /// Advertencia +18 / explícito una sola vez al entrar al perfil (por autor).
+  void _maybeAdultGate() {
+    final p = _profile;
+    if (p == null || p.isOwn || _adultPrompted) return;
+    if (!p.adultGate || AdultConsent.instance.accepted(p.user.id)) {
+      _adultBlocked = false;
+      return;
+    }
+    _adultPrompted = true;
+    _adultBlocked = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _profile?.user.id != p.user.id) return;
+      final explicit = p.user.adultLabel == 'explicit';
+      final ok = await confirm(
+        context,
+        explicit ? tr('Contenido explícito') : tr('Contenido para adulto'),
+        explicit
+            ? tr('Este perfil puede tener contenido explícito. Solo se te pedirá una vez. ¿Quieres seguir?')
+            : tr('Este perfil tiene contenido +18. Solo se te pedirá una vez. ¿Quieres seguir?'),
+        action: tr('Mirar'),
+      );
+      if (!mounted) return;
+      if (ok) {
+        await AdultConsent.instance.accept(p.user.id);
+        setState(() => _adultBlocked = false);
+      } else if (!widget.asTab && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      } else {
+        setState(() => _adultBlocked = true);
+      }
+    });
+  }
+
+  Future<void> _setUserAdult(Profile p, String? label) async {
+    try {
+      final res = await api.post('admin/users/${p.user.id}/adult', {'label': label ?? 'none'});
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Listo.')));
+      await _load();
+    } catch (e) {
+      if (mounted) toastError(context, e);
     }
   }
 
@@ -314,6 +374,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _menu(Profile p) {
     final me = context.read<AppState>().me;
     final canWarn = !p.isOwn && me != null && me.isStaff && (me.isAdmin ? p.user.role != 'admin' : !p.user.isStaffRole);
+    final canAdult = !p.isOwn && me != null && me.isStaff && (me.isAdmin || !p.user.isStaffRole);
     actionSheet(context, [
       SheetAction(tr('Compartir perfil'), CupertinoIcons.share, () => showShareSheet(
             context,
@@ -334,6 +395,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         SheetAction(p.isBlocked ? tr('Desbloquear') : tr('Bloquear'), CupertinoIcons.nosign, () => _toggleBlock(p), destructive: !p.isBlocked),
       if (!p.isOwn) SheetAction(tr('Reportar cuenta'), CupertinoIcons.flag, () => showReportSheet(context, 'user', p.user.id), destructive: true),
       if (canWarn) SheetAction(tr('Advertir (equipo)'), CupertinoIcons.exclamationmark_triangle, () => _warn(p), destructive: true),
+      if (canAdult) ...[
+        SheetAction(tr('Marcar perfil +18'), CupertinoIcons.exclamationmark_shield, () => _setUserAdult(p, 'adult')),
+        SheetAction(tr('Marcar contenido explícito'), CupertinoIcons.eye_slash, () => _setUserAdult(p, 'explicit')),
+        if (p.user.isAdult)
+          SheetAction(tr('Quitar marca +18 del perfil'), CupertinoIcons.checkmark_shield, () => _setUserAdult(p, null)),
+      ],
     ]);
   }
 
@@ -345,32 +412,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
         appBar: GlassBar(title: '@${widget.username}', showBack: !widget.asTab),
         body: _error != null
             ? (_error is ApiException && (_error as ApiException).status == 404
-                ? EmptyState(icon: CupertinoIcons.person_crop_circle_badge_xmark, title: tr('Esta cuenta no está disponible'), message: tr('Puede que no exista o que no tengas acceso.'))
+                ? NotFoundState(
+                    title: tr('Esta cuenta no está disponible'),
+                    message: tr('Puede que no exista o que no tengas acceso.'),
+                    onBack: widget.asTab ? null : () => Navigator.of(context).maybePop(),
+                  )
                 : ErrorState(error: _error!, onRetry: () {
                     setState(() => _error = null);
                     _load();
                   }))
-            : const Loading(),
+            : const Center(child: TrevixLogoDraw(size: 64)),
       );
     }
     final tabs = _tabs(p);
     if (!tabs.containsKey(_tab)) _tab = 'posts';
     final list = _list(_listKey);
     final locked = p.isBlocked || (!p.canView && !(p.collaborator?.hasAccess ?? false));
+    final adultHold = _adultBlocked && !p.isOwn;
     final localList = _tab == 'drafts' || (_tab == 'saved' && _savedKind == 'stories');
 
     return Scaffold(
       body: Stack(children: [
         NotificationListener<ScrollNotification>(
         onNotification: (n) {
-          if (!locked && !localList && n.metrics.extentAfter < 700) list.loadMore();
+          if (!locked && !adultHold && !localList && n.metrics.extentAfter < 700) list.loadMore();
           return false;
         },
         child: CustomScrollView(
           controller: _scroll,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-            CupertinoSliverRefreshControl(onRefresh: _refresh),
+            TxSliverRefresh(onRefresh: _refresh),
             SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_cover(p), _header(p)])),
             if (locked)
               SliverToBoxAdapter(
@@ -386,6 +458,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         title: tr('Esta cuenta es privada'),
                         message: tr('Síguela para ver sus publicaciones e historias.'),
                       ),
+              )
+            else if (adultHold)
+              SliverToBoxAdapter(
+                child: EmptyState(
+                  icon: CupertinoIcons.exclamationmark_triangle_fill,
+                  title: p.user.adultLabel == 'explicit' ? tr('Contenido explícito') : tr('Contenido para adulto'),
+                  message: tr('Confirma que quieres ver este perfil. Solo se te pedirá una vez.'),
+                  action: SoftButton(
+                    label: tr('Mirar'),
+                    onPressed: () async {
+                      await AdultConsent.instance.accept(p.user.id);
+                      if (mounted) setState(() => _adultBlocked = false);
+                    },
+                  ),
+                ),
               )
             else ...[
               SliverPersistentHeader(delegate: _TabsHeader(tabs: tabs, selected: _tab, onSelect: (t) => setState(() => _tab = t))),
@@ -423,6 +510,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   }
                   return PagedSliver<dynamic>(
                     paged: list,
+                    skeleton: _tab != 'lists' && _tab != 'music',
                     empty: _tab == 'saved' ? _emptySaved() : _emptyFor(_tab, p),
                     itemBuilder: (context, item, i) {
                       if (item is Song) return SongTile(song: item, playKeyPrefix: 'profile');
@@ -479,24 +567,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
               bottom: false,
               child: SizedBox(
                 height: 52,
-                child: Row(children: [
-                  const SizedBox(width: 10),
-                  if (!widget.asTab) _CircleIcon(icon: CupertinoIcons.chevron_back, onTap: () => Navigator.of(context).maybePop()),
-                  Expanded(
-                    child: Opacity(
-                      opacity: t,
-                      child: Text(p.user.displayName, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17)),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 96),
+                      child: Opacity(
+                        opacity: t,
+                        child: Text(
+                          p.user.displayName,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.display(17),
+                        ),
+                      ),
                     ),
-                  ),
-                  if (p.isOwn) ...[
-                    if ((LiveKitConfig.of(context)?.live ?? false) && context.read<AppState>().me!.user.isStreamer)
-                      _CircleIcon(icon: CupertinoIcons.dot_radiowaves_left_right, onTap: _startLive, live: true),
-                    _CircleIcon(icon: CupertinoIcons.gear_alt, onTap: () => push(context, const SettingsScreen())),
-                    const SizedBox(width: 8),
+                    Row(children: [
+                      const SizedBox(width: 10),
+                      if (!widget.asTab) _CircleIcon(icon: CupertinoIcons.chevron_back, onTap: () => Navigator.of(context).maybePop()),
+                      const Spacer(),
+                      if (p.isOwn) ...[
+                        if ((LiveKitConfig.of(context)?.live ?? false) && context.read<AppState>().me!.user.isStreamer)
+                          _CircleIcon(icon: CupertinoIcons.dot_radiowaves_left_right, onTap: _startLive, live: true),
+                        _CircleIcon(icon: CupertinoIcons.gear_alt, onTap: () => push(context, const SettingsScreen())),
+                        const SizedBox(width: 8),
+                      ],
+                      _CircleIcon(icon: CupertinoIcons.ellipsis, onTap: () => _menu(p)),
+                      const SizedBox(width: 10),
+                    ]),
                   ],
-                  _CircleIcon(icon: CupertinoIcons.ellipsis, onTap: () => _menu(p)),
-                  const SizedBox(width: 10),
-                ]),
+                ),
               ),
             ),
           );

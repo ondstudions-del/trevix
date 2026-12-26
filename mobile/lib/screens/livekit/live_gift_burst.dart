@@ -18,7 +18,7 @@ class LiveGiftBurstOverlay extends StatefulWidget {
 }
 
 class _LiveGiftBurstOverlayState extends State<LiveGiftBurstOverlay> with TickerProviderStateMixin {
-  static const _duration = Duration(milliseconds: 3000);
+  static const _duration = Duration(milliseconds: 6000);
 
   late final AnimationController _main = AnimationController(vsync: this, duration: _duration)..forward();
   late final AnimationController _pulse = AnimationController(

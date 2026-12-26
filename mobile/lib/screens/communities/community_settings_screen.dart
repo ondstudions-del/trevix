@@ -30,6 +30,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
   String? _savedLocation;
   String? _welcome;
   String? _savedWelcome;
+  bool _isVerified = false;
+  Json? _verification;
   String _query = '';
   bool _busy = false;
   bool _loading = true;
@@ -48,6 +50,25 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
       (_welcome ?? '') != (_savedWelcome ?? '') ||
       _encode(_settings) != _encode(_savedSettings);
 
+  bool get _isOwner => _c.access?.owner == true || _c.role == 'owner';
+
+  static Json _clone(Json m) {
+    final out = <String, dynamic>{};
+    for (final e in m.entries) {
+      final v = e.value;
+      if (v is Map) {
+        out[e.key] = _clone(Map<String, dynamic>.from(v));
+      } else if (v is List) {
+        out[e.key] = [
+          for (final item in v) item is Map ? _clone(Map<String, dynamic>.from(item)) : item,
+        ];
+      } else {
+        out[e.key] = v;
+      }
+    }
+    return out;
+  }
+
   static String _encode(Json m) {
     final keys = m.keys.toList()..sort();
     final buf = StringBuffer('{');
@@ -60,6 +81,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
         buf.write(_encode(Map<String, dynamic>.from(v)));
       } else if (v is List) {
         buf.write(v.map((e) => e is Map ? _encode(Map<String, dynamic>.from(e)) : '$e').join(','));
+      } else if (v is bool) {
+        buf.write(v ? '1' : '0');
       } else {
         buf.write('$v');
       }
@@ -84,20 +107,29 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
       final res = await api.get('communities/${_c.id}');
       if (!mounted) return;
       final c = Community.fromJson(res.map);
-      final settings = Map<String, dynamic>.from(asMap(res.map['settings']));
+      final settings = _clone(asMap(res.map['settings']));
       final hidden = asBool(res.map['hidden']);
       final location = asStrOrNull(res.map['location']);
       final welcome = asStrOrNull(res.map['welcome_message']);
+      Json? verification;
+      if (_isOwner || c.access?.owner == true) {
+        try {
+          final v = await api.get('communities/${_c.id}/verification');
+          if (mounted) verification = v.map;
+        } catch (_) {}
+      }
       setState(() {
         _c = c;
         _settings = settings;
-        _savedSettings = Map<String, dynamic>.from(settings);
+        _savedSettings = _clone(settings);
         _hidden = hidden;
         _savedHidden = hidden;
         _location = location;
         _savedLocation = location;
         _welcome = welcome;
         _savedWelcome = welcome;
+        _isVerified = asBool(res.map['is_verified']);
+        _verification = verification;
         _rules = asList(res.map['rules'], (j) => j);
         _loading = false;
         _error = null;
@@ -114,7 +146,7 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
 
   void _setSetting(String key, dynamic value) {
     setState(() {
-      _settings = Map<String, dynamic>.from(_settings)..[key] = value;
+      _settings = _clone(_settings)..[key] = value;
     });
   }
 
@@ -136,7 +168,65 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
       });
       if (!mounted) return;
       toast(context, asStr(res.map['message'], tr('Guardado.')));
-      await _reload();
+      final community = asMapOrNull(res.map['community']);
+      if (community != null) {
+        final settings = _clone(asMap(community['settings']));
+        setState(() {
+          _c = Community.fromJson(community);
+          _settings = settings;
+          _savedSettings = _clone(settings);
+          _hidden = asBool(community['hidden']);
+          _savedHidden = _hidden;
+          _location = asStrOrNull(community['location']);
+          _savedLocation = _location;
+          _welcome = asStrOrNull(community['welcome_message']);
+          _savedWelcome = _welcome;
+          _isVerified = asBool(community['is_verified']);
+        });
+      } else {
+        await _reload();
+      }
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _requestVerification() async {
+    if (_busy || !_isOwner) return;
+    final note = await prompt(
+      context,
+      tr('Solicitar verificación'),
+      hint: tr('Cuéntanos por qué esta comunidad debería estar verificada'),
+      action: tr('Enviar'),
+      maxLength: 500,
+      multiline: true,
+      required: false,
+      message: tr('El equipo de TREVIX revisará la solicitud. Solo el administrador principal puede pedirla.'),
+    );
+    if (note == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await api.post('communities/${_c.id}/verification', {'note': note.trim()});
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Solicitud enviada.')));
+      setState(() => _verification = asMapOrNull(res.map['verification']) ?? asMapOrNull(res.map));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _cancelVerification() async {
+    if (_busy || !_isOwner) return;
+    final ok = await confirm(context, tr('Cancelar solicitud'), tr('¿Quieres cancelar la solicitud de verificación?'));
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final res = await api.delete('communities/${_c.id}/verification');
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Solicitud cancelada.')));
+      setState(() => _verification = asMapOrNull(res.map['verification']));
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -179,9 +269,21 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
     return label.toLowerCase().contains(q) || (subtitle?.toLowerCase().contains(q) ?? false);
   }
 
+  String _verificationSubtitle() {
+    if (_isVerified) return tr('Comunidad verificada');
+    final status = asStr(_verification?['status']);
+    return switch (status) {
+      'pending' => tr('Solicitud en revisión'),
+      'rejected' => tr('Solicitud rechazada · puedes volver a pedirla'),
+      'cancelled' => tr('Sin solicitud activa'),
+      _ => tr('Pide la insignia de verificado para esta comunidad'),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final formats = asMap(_settings['formats']);
+    final owner = _isOwner || (_c.access?.owner ?? false);
     return Scaffold(
       appBar: GlassBar(
         title: tr('Configuración de la comunidad'),
@@ -246,6 +348,29 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
                             ),
                           ),
                     ],
+                    if (owner && _match(tr('Verificación'))) ...[
+                      SectionTitle(tr('Verificación'), padding: const EdgeInsets.fromLTRB(4, 22, 4, 10)),
+                      SettingsGroup(children: [
+                        SettingsRow(
+                          icon: CupertinoIcons.checkmark_seal_fill,
+                          color: Tx.accentSoft,
+                          label: tr('Verificación de la comunidad'),
+                          subtitle: _verificationSubtitle(),
+                          onTap: _isVerified
+                              ? null
+                              : asStr(_verification?['status']) == 'pending'
+                                  ? _cancelVerification
+                                  : _requestVerification,
+                          trailing: _isVerified
+                              ? const VerifiedBadge(size: 18)
+                              : Icon(
+                                  asStr(_verification?['status']) == 'pending' ? CupertinoIcons.clock : CupertinoIcons.chevron_right,
+                                  size: 16,
+                                  color: Tx.subtle,
+                                ),
+                        ),
+                      ]),
+                    ],
                     if (_match(tr('Configurar comunidad'))) ...[
                       SectionTitle(tr('Configurar comunidad'), padding: const EdgeInsets.fromLTRB(4, 22, 4, 10)),
                       SettingsGroup(children: [
@@ -262,10 +387,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
                             color: Tx.muted,
                             label: tr('Ocultar comunidad'),
                             subtitle: _hidden ? tr('Oculto en descubrir') : tr('Visible'),
-                            trailing: CupertinoSwitch(
-                              value: _hidden,
-                              onChanged: (v) => setState(() => _hidden = v),
-                            ),
+                            onTap: () => setState(() => _hidden = !_hidden),
+                            trailing: TxSwitch(value: _hidden, onChanged: (v) => setState(() => _hidden = v)),
                           ),
                         if (_match(tr('Ubicación')))
                           SettingsRow(
@@ -322,7 +445,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
                           color: Tx.muted,
                           label: tr('Aprobación de publicaciones'),
                           subtitle: asBool(_settings['post_approval']) ? tr('Activado') : tr('Desactivado'),
-                          trailing: CupertinoSwitch(
+                          onTap: () => _setSetting('post_approval', !asBool(_settings['post_approval'])),
+                          trailing: TxSwitch(
                             value: asBool(_settings['post_approval']),
                             onChanged: (v) => _setSetting('post_approval', v),
                           ),
@@ -332,7 +456,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
                           color: Tx.muted,
                           label: tr('Participación anónima'),
                           subtitle: asBool(_settings['anonymous']) ? tr('Activado') : tr('Desactivado'),
-                          trailing: CupertinoSwitch(
+                          onTap: () => _setSetting('anonymous', !asBool(_settings['anonymous'])),
+                          trailing: TxSwitch(
                             value: asBool(_settings['anonymous']),
                             onChanged: (v) => _setSetting('anonymous', v),
                           ),
@@ -374,7 +499,12 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
       onTap: () => actionSheet(
         context,
         [
-          for (final e in options.entries) SheetAction(e.value, CupertinoIcons.circle, () => onPick(e.key)),
+          for (final e in options.entries)
+            SheetAction(
+              e.value,
+              value == e.key ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+              () => onPick(e.key),
+            ),
         ],
         title: label,
       ),
@@ -389,7 +519,8 @@ class _CommunitySettingsScreenState extends State<CommunitySettingsScreen> {
       color: color,
       label: label,
       subtitle: subtitle,
-      trailing: CupertinoSwitch(value: on, onChanged: (_) => _toggleFormat(key)),
+      onTap: () => _toggleFormat(key),
+      trailing: TxSwitch(value: on, onChanged: (_) => _toggleFormat(key)),
     );
   }
 }

@@ -228,7 +228,7 @@ final class SettingsController extends Controller
         ), $this->sectionUrl('account'));
         Auth::logout();
         Session::start();
-        Session::flash('success', 'Tu cuenta y tu contenido se eliminaron de forma permanente.');
+        Session::flash('success', 'Tu cuenta entró en fase de eliminación y se borrará por completo en 30 días. Si cambias de opinión, inicia sesión desde la app antes de esa fecha para recuperarla.');
         Response::redirect(url('login.php'));
     }
 

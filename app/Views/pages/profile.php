@@ -36,8 +36,20 @@ $canAct = Auth::check() && !$isOwn;
         <?php endif; ?>
     </div>
 
+    <?php
+    $activeLive = $activeLive ?? null;
+    $liveUrl = is_array($activeLive) && !empty($activeLive['id'])
+        ? url('livekit-live.php', ['id' => (int) $activeLive['id']])
+        : null;
+    ?>
     <div class="profile__head">
-        <?php if (!empty($storyRing)): ?>
+        <?php if ($liveUrl !== null): ?>
+            <a class="profile__avatar profile__avatar--live" href="<?= e($liveUrl) ?>"
+                aria-label="<?= e($isOwn ? t('Estás en vivo') : t('Ver live de {name}', ['name' => $profile['display_name']])) ?>">
+                <?= avatar($profile, 'xl') ?>
+                <span class="profile__live-badge"><?= e(t('EN VIVO')) ?></span>
+            </a>
+        <?php elseif (!empty($storyRing)): ?>
             <a class="<?= cx('profile__avatar', 'profile__avatar--story', ['is-seen' => !$storyRing['unseen'] && !$isOwn]) ?>"
                 href="<?= e(url('stories.php', ['u' => $profile['username']])) ?>" aria-label="<?= e(t('Ver la historia de {name}', ['name' => $profile['display_name']])) ?>">
                 <?= avatar($profile, 'xl') ?>
@@ -46,6 +58,9 @@ $canAct = Auth::check() && !$isOwn;
             <div class="profile__avatar"><?= avatar($profile, 'xl') ?></div>
         <?php endif; ?>
         <div class="profile__actions">
+            <?php if ($liveUrl !== null && !$isOwn): ?>
+                <a class="btn btn--primary" href="<?= e($liveUrl) ?>"><?= icon('radio') ?> <?= e(t('Ver en vivo')) ?></a>
+            <?php endif; ?>
             <?php if ($isOwn): ?>
                 <a class="btn btn--secondary" href="<?= e(url('edit-profile.php')) ?>"><?= icon('pencil') ?> <?= e(t('Editar perfil')) ?></a>
             <?php elseif (!$isBlocked): ?>
@@ -146,9 +161,9 @@ $canAct = Auth::check() && !$isOwn;
         </ul>
 
         <ul class="profile__stats">
-            <li><a href="<?= e($tabUrl('posts')) ?>"><?= tn((int) $profile['posts_count'], '{n} publicación', '{n} publicaciones', ['n' => '<strong>' . e(compact_number((int) $profile['posts_count'])) . '</strong>']) ?></a></li>
-            <li><a href="<?= e($tabUrl('followers')) ?>"><?= tn((int) $profile['followers_count'], '{n} seguidor', '{n} seguidores', ['n' => '<strong data-followers-count="' . (int) $profile['id'] . '">' . e(compact_number((int) $profile['followers_count'])) . '</strong>']) ?></a></li>
-            <li><a href="<?= e($tabUrl('following')) ?>"><?= tn((int) $profile['following_count'], '{n} seguido', '{n} seguidos', ['n' => '<strong>' . e(compact_number((int) $profile['following_count'])) . '</strong>']) ?></a></li>
+            <li><a href="<?= e($tabUrl('posts')) ?>"><strong><?= e(compact_number((int) $profile['posts_count'])) ?></strong><span><?= e(t('publicaciones')) ?></span></a></li>
+            <li><a href="<?= e($tabUrl('followers')) ?>"><strong data-followers-count="<?= (int) $profile['id'] ?>"><?= e(compact_number((int) $profile['followers_count'])) ?></strong><span><?= e((int) $profile['followers_count'] === 1 ? t('seguidor') : t('seguidores')) ?></span></a></li>
+            <li><a href="<?= e($tabUrl('following')) ?>"><strong><?= e(compact_number((int) $profile['following_count'])) ?></strong><span><?= e(t('siguiendo')) ?></span></a></li>
         </ul>
     </div>
 

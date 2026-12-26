@@ -33,9 +33,12 @@ final class Wallet extends Model
         'adjustment'        => 'Ajuste',
         'gift_purchase'     => 'Compra de regalos',
         'gift_received'     => 'Regalo recibido',
-        'ad_payment'        => 'Pago de anuncio (OND-ADS)',
-        'ad_refund'         => 'Devolución de OND-ADS',
+        'ad_payment'        => 'Pago de anuncio (ODA-DS)',
+        'ad_refund'         => 'Devolución de ODA-DS',
         'subscription_refund' => 'Reembolso de suscripción',
+        'xmas_gift_sent'    => 'Regalo de Navidad enviado',
+        'xmas_gift_opened'  => 'Regalo de Navidad abierto',
+        'xmas_gift_refund'  => 'Reembolso de regalo de Navidad',
     ];
 
     public static function balance(int $userId): int
@@ -104,7 +107,7 @@ final class Wallet extends Model
     public static function withdrawable(int $userId): int
     {
         $row = self::fetchOne(
-            "SELECT COALESCE(SUM(CASE WHEN type IN ('earning', 'gift_received') THEN amount_cents ELSE 0 END), 0) AS earned,
+            "SELECT COALESCE(SUM(CASE WHEN type IN ('earning', 'gift_received', 'xmas_gift_opened') THEN amount_cents ELSE 0 END), 0) AS earned,
                     COALESCE(SUM(CASE WHEN type IN ('withdrawal', 'withdrawal_refund') THEN amount_cents ELSE 0 END), 0) AS withdrawn
              FROM wallet_transactions WHERE user_id = ?",
             [$userId]

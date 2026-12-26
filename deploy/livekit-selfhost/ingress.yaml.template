@@ -1,0 +1,20 @@
+# LiveKit Ingress (RTMP de OBS → sala WebRTC) — generado por install.sh.
+# Corre con network_mode host: escucha RTMP en 1935 y WHIP en 8080 del VPS.
+api_key: __API_KEY__
+api_secret: __API_SECRET__
+
+# El servidor LiveKit comparte host (publicado en 127.0.0.1:7880).
+ws_url: ws://127.0.0.1:7880
+
+redis:
+  address: 127.0.0.1:6379
+
+rtmp_port: 1935
+whip_port: 8080
+
+rtc_config:
+  udp_port: 7885
+  use_external_ip: true
+
+logging:
+  level: info

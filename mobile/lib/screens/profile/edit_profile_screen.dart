@@ -16,6 +16,7 @@ import '../../widgets/common.dart';
 import '../../widgets/country_picker.dart';
 import '../../widgets/settings_tiles.dart';
 import '../music/music_picker.dart';
+import 'avatar_editor.dart';
 import 'personal_data_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
@@ -140,8 +141,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   Future<void> _upload(String kind, ImageSource source) async {
     try {
-      final file = await pickProfileImage(source, maxWidthCamera: kind == 'avatar' ? 1200.0 : 2400.0);
-      if (file == null) return;
+      var file = await pickProfileImage(source, maxWidthCamera: kind == 'avatar' ? 1200.0 : 2400.0);
+      if (file == null || !mounted) return;
+      // Los GIF se suben tal cual para conservar la animación.
+      if (kind == 'avatar' && !isGifFile(file)) {
+        final edited = await editAvatar(context, file.path);
+        if (edited == null || !mounted) return;
+        file = XFile(edited, name: 'avatar.png', mimeType: 'image/png');
+      }
       setState(() => _imageBusy = kind);
       final res = await api.upload('me/$kind', files: [await profileImageUpload(kind, file)]);
       if (!mounted) return;

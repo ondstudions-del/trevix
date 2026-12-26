@@ -66,41 +66,44 @@ class SettingsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(children: [
-            leading ??
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(color: Tx.alpha(color, .16), borderRadius: BorderRadius.circular(9)),
-                  child: Icon(icon, size: 17, color: color),
-                ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label, style: Tx.body(15.5, weight: FontWeight.w500, color: destructive ? Tx.danger : Tx.text)),
-                if (subtitle != null) Text(subtitle!, style: Tx.body(12.5, color: Tx.muted)),
-              ]),
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(children: [
+        leading ??
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(color: Tx.alpha(color, .16), borderRadius: BorderRadius.circular(9)),
+              child: Icon(icon, size: 17, color: color),
             ),
-            if (value != null) ...[
-              const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .38),
-                child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: Tx.body(14, color: Tx.muted)),
-              ),
-            ],
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!] else if (onTap != null && !destructive) ...[
-              const SizedBox(width: 6),
-              Icon(CupertinoIcons.chevron_right, size: 15, color: Tx.subtle),
-            ],
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: Tx.body(15.5, weight: FontWeight.w500, color: destructive ? Tx.danger : Tx.text)),
+            if (subtitle != null) Text(subtitle!, style: Tx.body(12.5, color: Tx.muted)),
           ]),
         ),
-      ),
+        if (value != null) ...[
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .38),
+            child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: Tx.body(14, color: Tx.muted)),
+          ),
+        ],
+        if (trailing != null) ...[
+          const SizedBox(width: 8),
+          // Evita que InkWell/Material se coma el gesto del interruptor.
+          GestureDetector(onTap: () {}, behavior: HitTestBehavior.opaque, child: trailing!),
+        ] else if (onTap != null && !destructive) ...[
+          const SizedBox(width: 6),
+          Icon(CupertinoIcons.chevron_right, size: 15, color: Tx.subtle),
+        ],
+      ]),
+    );
+    if (onTap == null) return row;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(onTap: onTap, child: row),
     );
   }
 }

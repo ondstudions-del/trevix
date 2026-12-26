@@ -14,6 +14,7 @@ use Trevix\Models\ApiToken;
 use Trevix\Models\DeviceLink;
 use Trevix\Models\RateLimit;
 use Trevix\Models\User;
+use Trevix\Services\AccountDeletionService;
 use Trevix\Services\AccountService;
 use Trevix\Services\AppealService;
 use Trevix\Services\SettingsService;
@@ -59,6 +60,21 @@ final class AuthController extends ApiController
             'appeal_id' => $id,
             'message'   => 'Recibimos tu apelación. Te escribiremos al correo de tu cuenta cuando el equipo la revise.',
         ], [], 201);
+    }
+
+    /**
+     * POST /auth/restore {identifier, password, device_name?} — recupera una cuenta que la persona eliminó
+     * (dentro de los 30 días y sin retención legal) e inicia sesión.
+     */
+    public function restore(): never
+    {
+        AccountDeletionService::restoreBySelf(Input::str('identifier'), Input::str('password', false));
+        $result = AccountService::authenticate(Input::str('identifier'), Input::str('password', false));
+        $user = $result['user'];
+        Reply::ok($this->session((int) $user['id'], (string) $user['password_hash']) + [
+            'restored' => true,
+            'message'  => '¡Recuperaste tu cuenta! Ya no se eliminará.',
+        ]);
     }
 
     /** POST /auth/logout — cierra la sesión de este dispositivo. */
@@ -126,7 +142,7 @@ final class AuthController extends ApiController
         if ($name === '') {
             $name = 'Dispositivo TREVIX';
         }
-        $challenge = DeviceLink::startGuest($name, Input::str('device_type') ?: null, $ip);
+        $challenge = DeviceLink::startGuest($name, Input::str('device_type') ?: null, $ip, Input::str('e2ee_public') ?: null);
         Reply::ok([
             'id'         => $challenge['id'],
             'code'       => $challenge['code'],
@@ -156,17 +172,18 @@ final class AuthController extends ApiController
         ];
 
         if ($row['status'] === 'approved' && $row['host_user_id'] !== null) {
-            $plain = DeviceLink::takeToken((int) $row['id']);
-            if ($plain !== null) {
+            $taken = DeviceLink::takeToken((int) $row['id']);
+            if ($taken !== null) {
                 $user = User::findForSession((int) $row['host_user_id']);
                 if ($user === null) {
                     throw new ActionError('No se pudo completar la vinculación.', 500);
                 }
                 unset($user['password_hash']);
                 Auth::actingAs($user);
-                $payload['token'] = $plain;
+                $payload['token'] = $taken['token'];
                 $payload['token_type'] = 'Bearer';
                 $payload['user'] = Present::me($user);
+                $payload['e2ee_box'] = $taken['e2ee_box'];
             }
         }
         Reply::ok($payload);
@@ -192,6 +209,7 @@ final class AuthController extends ApiController
             'expires_at'        => Present::date($row['expires_at']),
             'guest_device_name' => $row['guest_device_name'],
             'guest_device_type' => $row['guest_device_type'],
+            'guest_e2ee_public' => $row['guest_e2ee_public'] ?? null,
             'message'           => 'Confirma para vincular este dispositivo a tu cuenta.',
         ]);
     }
@@ -214,7 +232,9 @@ final class AuthController extends ApiController
             (string) ($row['guest_device_name'] ?: 'Dispositivo vinculado'),
             $row['guest_device_type'] ?? 'other'
         );
-        if (!DeviceLink::approve($id, $issued['id'], $issued['token'])) {
+        $box = Input::str('e2ee_box');
+        $box = $box !== '' && strlen($box) <= 2048 && preg_match('#^[A-Za-z0-9+/=]+$#', $box) && !empty($row['guest_e2ee_public']) ? $box : null;
+        if (!DeviceLink::approve($id, $issued['id'], $issued['token'], $box)) {
             ApiToken::revoke($issued['id']);
             throw new ActionError('Esa vinculación ya no está disponible.', 409);
         }

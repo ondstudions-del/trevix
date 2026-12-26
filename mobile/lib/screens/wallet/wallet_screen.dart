@@ -169,7 +169,7 @@ class _WalletScreenState extends State<WalletScreen> {
           const SizedBox(height: 4),
           Text(
             infinite
-                ? tr('Modo demostración (administrador): saldo ilimitado para probar OND-ADS, regalos, suscripciones y más. No se descuenta dinero real ni se acredita a otras cuentas.')
+                ? tr('Modo demostración (administrador): saldo ilimitado para probar ODA-DS, regalos, suscripciones y más. No se descuenta dinero real ni se acredita a otras cuentas.')
                 : withdrawable.cents > 0
                     ? tr('Puedes retirar {amount} de lo ganado como colaborador y con regalos.', {'amount': withdrawable.formatted})
                     : tr('Recarga para suscribirte a colaboradores y enviar regalos. El saldo de recargas no se puede retirar.'),
@@ -222,7 +222,7 @@ class _WalletScreenState extends State<WalletScreen> {
         SettingsRow(
           icon: CupertinoIcons.speaker_2_fill,
           color: const Color(0xFF8B5CF6),
-          label: 'OND-ADS',
+          label: 'ODA-DS',
           subtitle: tr('Anuncia o promociona tu publicación, comunidad o grupo.'),
           onTap: () async {
             await push(context, const AdsScreen());
@@ -287,7 +287,8 @@ class _TransactionTile extends StatelessWidget {
         'earning' => CupertinoIcons.money_dollar_circle_fill,
         'withdrawal' => CupertinoIcons.arrow_up_circle_fill,
         'withdrawal_refund' => CupertinoIcons.arrow_uturn_left_circle_fill,
-        'gift_purchase' || 'gift_received' => CupertinoIcons.gift_fill,
+        'gift_purchase' || 'gift_received' || 'xmas_gift_sent' || 'xmas_gift_opened' => CupertinoIcons.gift_fill,
+        'xmas_gift_refund' => CupertinoIcons.arrow_uturn_left_circle_fill,
         _ => CupertinoIcons.slider_horizontal_3,
       };
 

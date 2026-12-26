@@ -43,7 +43,8 @@ class LiveKitIncoming extends ChangeNotifier {
     if (!state.signedIn) return;
     final lk = LiveKitConfig.fromAppConfig(state.config);
     if (lk == null || !lk.ready) return;
-    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    // Las llamadas entrantes llegan al instante por push (hintFromPush); el sondeo es solo de respaldo.
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _poll());
     _poll();
   }
 

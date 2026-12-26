@@ -62,6 +62,10 @@ SQL;
             $base['pendingOauthApps'] = (int) self::fetchValue("SELECT COUNT(*) FROM oauth_apps WHERE status = 'pending'");
         } catch (\Throwable) {
         }
+        try {
+            $base['pendingVerifications'] += (int) self::fetchValue("SELECT COUNT(*) FROM entity_verification_requests WHERE status = 'pending'");
+        } catch (\Throwable) {
+        }
 
         return $base;
     }

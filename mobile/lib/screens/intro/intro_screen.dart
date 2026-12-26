@@ -41,7 +41,7 @@ const _slides = [
 ];
 
 const _musicKey = 'intro';
-const _musicAsset = 'assets/audio/bienvenida.mp3';
+const _musicAsset = 'assets/audio/bienvenida.m4a';
 
 class _IntroScreenState extends State<IntroScreen> with TickerProviderStateMixin, WidgetsBindingObserver {
   final _page = PageController();

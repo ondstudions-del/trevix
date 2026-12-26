@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,7 +12,10 @@ import '../models/models.dart';
 import 'accounts.dart';
 import 'api.dart';
 import 'background.dart';
+import 'chat_cache.dart';
+import 'chat_translation.dart';
 import 'device.dart';
+import 'inbox_cache.dart';
 import 'e2ee.dart';
 import 'fcm.dart';
 import 'i18n.dart';
@@ -182,17 +187,49 @@ class AppState extends ChangeNotifier {
       'device_type': Platform.isIOS || Platform.isAndroid ? 'phone' : 'other',
     });
     await _signIn(res.map);
+    _unlockChats(password);
     return res.map;
   }
 
-  /// Inicia sesión con la respuesta de vinculación por QR (`token` + `user`).
-  Future<void> loginWithLink(Json data) async {
+  /// Recupera una cuenta en fase de eliminación que la persona eliminó (dentro de los 30 días) e inicia sesión.
+  Future<Json> restoreAccount(String identifier, String password) async {
+    final res = await api.post('auth/restore', {
+      'identifier': identifier,
+      'password': password,
+      'device_name': deviceName,
+      'device_type': Platform.isIOS || Platform.isAndroid ? 'phone' : 'other',
+    });
+    await _signIn(res.map);
+    _unlockChats(password);
+    return res.map;
+  }
+
+  /// Los chats se cifran con la contraseña de la cuenta: al entrar quedan listos sin pedir PIN.
+  void _unlockChats(String password) {
+    final uid = me?.id;
+    if (uid == null) return;
+    final job = e2ee.unlockWithPassword(uid, password).catchError((_) => false);
+    e2ee.unlocking = job;
+    unawaited(job);
+  }
+
+  /// Inicia sesión con la respuesta de vinculación por QR (`token` + `user`). Si el teléfono que autorizó envió la
+  /// clave de los chats (`e2ee_box`), se abre con [linkPair] y los chats quedan desbloqueados sin contraseña.
+  Future<void> loginWithLink(Json data, {SimpleKeyPair? linkPair}) async {
     await _signIn(data);
+    final uid = me?.id;
+    final box = asStr(data['e2ee_box']);
+    if (uid == null || linkPair == null || box.isEmpty) return;
+    final job = e2ee.openFromLink(uid, box, linkPair).catchError((_) => false);
+    e2ee.unlocking = job;
+    unawaited(job);
   }
 
   Future<Json> register(Json fields) async {
     final res = await api.post('auth/register', {...fields, 'terms': true, 'device_name': deviceName});
     await _signIn(res.map);
+    final password = fields['password'];
+    if (password is String && password.isNotEmpty) _unlockChats(password);
     // _signIn recarga el flag; forzamos true para registro recién hecho.
     final id = me?.id;
     if (id != null) {
@@ -269,6 +306,9 @@ class AppState extends ChangeNotifier {
     e2ee.forget();
     privateChats.lock();
     await recentSearches.clear();
+    await ChatCache.wipe();
+    await InboxCache.clear();
+    await ChatTranslation.instance.wipe();
     await BackgroundNotices.reset();
     BackgroundNotices.instant = false;
     await AndroidPush.stop(forget: true);
@@ -483,23 +523,60 @@ class AppState extends ChangeNotifier {
       if (changed) _alertNew(before, next);
       if (changed || fromPush) {
         activityPulse.value++;
+        // Push o contador de mensajes: refrescar chat/bandeja abiertos al instante.
+        if (fromPush || next.messages != before.messages) {
+          chatPulse.value++;
+        }
         notifyListeners();
       }
+    } on ApiException catch (e) {
+      if (e.status == 401) return;
+      if (e.status == 503) unawaited(refreshConfig());
+    } catch (_) {}
+  }
+
+  /// Relee `app/config` (p. ej. modo mantenimiento) sin cerrar la sesión.
+  Future<void> refreshConfig() async {
+    try {
+      final cfg = (await api.get('app/config')).map;
+      config = cfg;
+      FcmPush.config = asMap(cfg['push']);
+      await _persistConfigSnapshot(cfg);
+      notifyListeners();
     } on ApiException catch (e) {
       if (e.status == 401) return;
     } catch (_) {}
   }
 
   /// Aviso del sistema cuando llegan mensajes o notificaciones nuevas (si el usuario dio permiso).
+  /// En primer plano lo cubre [LiveAlertHost]; aquí solo se notifica con la app en segundo plano
+  /// y sin push instantáneo (para no duplicar avisos).
   void _alertNew(Counts before, Counts after) {
     if (BackgroundNotices.instant) return;
-    if (after.messages > before.messages) {
-      DeviceAccess.notify(1, tr('Mensajes nuevos'),
-          after.messages == 1 ? tr('Tienes 1 conversación sin leer.') : tr('Tienes {n} conversaciones sin leer.', {'n': after.messages}));
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life == null || life == AppLifecycleState.resumed) return;
+    if (after.messages > before.messages && messagesSurfaceDepth.value == 0) {
+      final delta = after.messages - before.messages;
+      DeviceAccess.notify(
+        1,
+        delta == 1 ? tr('Mensaje nuevo') : tr('Mensajes nuevos'),
+        after.messages == 1
+            ? tr('Tienes 1 conversación sin leer.')
+            : tr('Tienes {n} conversaciones sin leer.', {'n': after.messages}),
+      );
     }
     final pending = after.notifications + after.followRequests;
-    if (pending > before.notifications + before.followRequests) {
-      DeviceAccess.notify(2, 'TREVIX', pending == 1 ? tr('Tienes 1 notificación nueva.') : tr('Tienes {n} notificaciones nuevas.', {'n': pending}));
+    final beforePending = before.notifications + before.followRequests;
+    if (pending > beforePending) {
+      final requests = after.followRequests;
+      final title = requests > before.followRequests && after.notifications <= before.notifications
+          ? tr('Solicitud de seguimiento')
+          : 'TREVIX';
+      DeviceAccess.notify(
+        2,
+        title,
+        pending == 1 ? tr('Tienes 1 notificación nueva.') : tr('Tienes {n} notificaciones nuevas.', {'n': pending}),
+      );
     }
   }
 
@@ -518,12 +595,25 @@ class AppState extends ChangeNotifier {
     _poll?.cancel();
     LiveKitIncoming.instance.bind(this);
     FcmPush.onActivitySync = () {
+      chatPulse.value++;
       if (me != null) refreshCounts(fromPush: true);
     };
-    // Contadores cada 3 s con la app abierta: likes, comentarios, mensajes, seguidores, etc.
-    _poll = Timer.periodic(const Duration(seconds: 3), (_) async {
-      await verifySession();
-      if (me != null) await refreshCounts();
+    var tick = 0;
+    var busy = false;
+    // El hosting limita las conexiones nuevas por segundo de toda la plataforma: contadores cada 5 s,
+    // sesión cada 30 s y config cada 60 s (en mantenimiento, config en cada vuelta para quitar el aviso).
+    _poll = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (busy) return;
+      busy = true;
+      try {
+        tick++;
+        if (maintenance || tick % 12 == 0) await refreshConfig();
+        if (maintenance) return;
+        if (tick % 6 == 0) await verifySession();
+        if (me != null) await refreshCounts();
+      } finally {
+        busy = false;
+      }
     });
   }
 

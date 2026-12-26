@@ -64,7 +64,8 @@ final class ProfilePhotoController extends ApiController
     public function comment(string $id, string $kind): never
     {
         $media = null;
-        if (!empty($_FILES['image']['error']) && (int) $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $imgErr = (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (isset($_FILES['image']) && $imgErr !== UPLOAD_ERR_NO_FILE) {
             try {
                 $stored = \Trevix\Services\MediaUpload::storeCommentImage('image');
                 $media = [

@@ -8,7 +8,7 @@ import '../../widgets/common.dart';
 import '../../widgets/settings_tiles.dart';
 import 'ads_screen.dart';
 
-/// OND-ADS en ajustes: dónde aparecen los anuncios (fijos) y acceso a crear campañas con botón de acción.
+/// ODA-DS en ajustes: dónde aparecen los anuncios (fijos) y acceso a crear campañas con botón de acción.
 class AdsSettingsScreen extends StatefulWidget {
   const AdsSettingsScreen({super.key});
 
@@ -37,7 +37,7 @@ class _AdsSettingsScreenState extends State<AdsSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: GlassBar(title: tr('OND-ADS')),
+      appBar: GlassBar(title: tr('ODA-DS')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
         children: [

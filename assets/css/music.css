@@ -213,6 +213,96 @@ a.song-chip__title:hover {
     color: var(--text);
 }
 
+.post-song--deck {
+    display: block;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--surface-2);
+}
+
+.post-song__deck {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.post-song__art {
+    position: relative;
+    width: 7.2rem;
+    height: 4.5rem;
+    flex: none;
+}
+
+.post-song__cover,
+.post-song__vinyl {
+    position: absolute;
+    top: 0;
+    width: 4.5rem;
+    height: 4.5rem;
+}
+
+.post-song__cover {
+    left: 0;
+    z-index: 1;
+    border-radius: 10px;
+    object-fit: cover;
+    background: var(--surface-3);
+}
+
+.post-song__cover--empty {
+    display: grid;
+    place-items: center;
+    color: var(--text-muted);
+}
+
+.post-song__vinyl {
+    left: 2.6rem;
+    border-radius: 50%;
+    background: #111114 center / 1.6rem no-repeat;
+}
+
+.post-song__meta {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+}
+
+.post-song__meta span {
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+}
+
+.post-song__lyrics {
+    margin-top: 0.75rem;
+}
+
+.post-song__lyrics p {
+    margin: 0 0 0.25rem;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.post-song__lyrics .is-now {
+    display: inline;
+    padding: 0 0.25rem;
+    border-radius: 4px;
+    background: #fde047;
+    color: #1c1917;
+    font-weight: 600;
+}
+
+.post-song__foot {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.55rem;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
 .post-song__name .icon {
     flex: none;
     width: 0.85rem;

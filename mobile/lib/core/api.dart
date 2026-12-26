@@ -155,7 +155,7 @@ class Api {
 
     final http.Response res;
     try {
-      final streamed = await _client.send(req).timeout(Duration(seconds: multipart ? 900 : 30));
+      final streamed = await _client.send(req).timeout(Duration(seconds: multipart ? 3 * 3600 : 30));
       res = await http.Response.fromStream(streamed);
     } on TimeoutException {
       throw ApiException(0, 'timeout', tr('La conexión tardó demasiado. Inténtalo de nuevo.'));
@@ -236,6 +236,43 @@ class Api {
       onUnauthorized?.call();
     }
     throw ApiException(res.statusCode, code, message);
+  }
+
+  /// Descarga un archivo protegido directo a disco (archivos grandes que no caben en memoria).
+  Future<void> download(String url, String path, {void Function(double)? onProgress}) async {
+    final req = http.Request('GET', Uri.parse(url));
+    req.headers['Accept-Language'] = Lang.instance.code;
+    final t = token;
+    if (t != null) req.headers['Authorization'] = 'Bearer $t';
+    final http.StreamedResponse res;
+    try {
+      res = await _client.send(req).timeout(const Duration(seconds: 60));
+    } on TimeoutException {
+      throw ApiException(0, 'timeout', tr('La descarga tardó demasiado. Inténtalo de nuevo.'));
+    } on SocketException {
+      throw ApiException(0, 'offline', tr('Sin conexión a internet. Revisa tu red e inténtalo de nuevo.'));
+    } on http.ClientException {
+      throw ApiException(0, 'offline', tr('No pudimos conectar con TREVIX. Inténtalo de nuevo.'));
+    }
+    if (res.statusCode != 200) {
+      await res.stream.drain<void>();
+      throw ApiException(res.statusCode, 'server_error', tr('No se pudo abrir el archivo ({status}).', {'status': res.statusCode}));
+    }
+    final total = res.contentLength ?? 0;
+    final sink = File(path).openWrite();
+    var got = 0;
+    try {
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 60))) {
+        sink.add(chunk);
+        got += chunk.length;
+        if (total > 0) onProgress?.call(got / total);
+      }
+      await sink.flush();
+    } on TimeoutException {
+      throw ApiException(0, 'timeout', tr('La descarga tardó demasiado. Inténtalo de nuevo.'));
+    } finally {
+      await sink.close();
+    }
   }
 
   /// Códigos de error que sí significan «tu sesión de TREVIX ya no vale».

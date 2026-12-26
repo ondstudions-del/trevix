@@ -8,12 +8,16 @@ import '../core/routes.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'skeleton.dart';
 
 /// Carril horizontal: publicaciones de comunidades recomendadas (diseño compacto, no PostCard completa).
 class FeedRecommendedRail extends StatefulWidget {
-  const FeedRecommendedRail({super.key, required this.enabled});
+  const FeedRecommendedRail({super.key, required this.enabled, this.skeleton = false});
 
   final bool enabled;
+
+  /// Skeleton con shimmer (solo durante el arranque de la app).
+  final bool skeleton;
 
   @override
   State<FeedRecommendedRail> createState() => _FeedRecommendedRailState();
@@ -48,6 +52,7 @@ class _FeedRecommendedRailState extends State<FeedRecommendedRail> {
   @override
   Widget build(BuildContext context) {
     if (!widget.enabled) return const SliverToBoxAdapter(child: SizedBox.shrink());
+    if (widget.skeleton && _error == null) return const SliverToBoxAdapter(child: CommunityRailSkeleton());
     final posts = _posts;
     if (_error != null || posts == null || posts.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());

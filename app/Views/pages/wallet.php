@@ -52,7 +52,7 @@ $cents = static fn (array $amount): string => number_format($amount['cents'] / 1
         </p>
         <p>
             <a class="btn btn--secondary btn--sm" href="<?= e(url('gifts.php')) ?>"><?= icon('gift') ?> <?= e(t('Regalos')) ?></a>
-            <a class="btn btn--secondary btn--sm" href="<?= e(url('ads.php')) ?>"><?= icon('megaphone') ?> OND-ADS</a>
+            <a class="btn btn--secondary btn--sm" href="<?= e(url('ads.php')) ?>"><?= icon('megaphone') ?> ODA-DS</a>
         </p>
     </section>
 

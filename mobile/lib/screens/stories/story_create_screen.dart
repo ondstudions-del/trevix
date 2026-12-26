@@ -237,18 +237,19 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
         if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
         return;
       }
-      if (controller.value.duration > const Duration(seconds: _maxVideoSeconds + 1)) {
-        final durSec = controller.value.duration.inMilliseconds / 1000.0;
-        controller.dispose();
-        if (!mounted) return;
+      final durSec = controller.value.duration.inMilliseconds / 1000.0;
+      controller.dispose();
+      if (!mounted) return;
+      // Igual que publicaciones/reels: editar y recortar duración antes de continuar.
+      if (durSec > 0.5) {
         final trimmed = await trimVideoForPublish(context, path, seconds: durSec, maxSeconds: _maxVideoSeconds);
         if (trimmed == null || !mounted) return;
         path = trimmed.path;
-        controller = await _player(path, muted: _song != null);
-        if (controller == null) {
-          if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
-          return;
-        }
+      }
+      controller = await _player(path, muted: _song != null);
+      if (controller == null) {
+        if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
+        return;
       }
     } else if (livePath != null) {
       controller = await _player(livePath, muted: true);
@@ -267,6 +268,44 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     });
   }
 
+  /// Vuelve a abrir el recorte de duración del video de la historia.
+  Future<void> _retrimVideo() async {
+    final file = _file;
+    if (file == null || !_isVideo) return;
+    final current = _video;
+    var seconds = current != null && current.value.isInitialized
+        ? current.value.duration.inMilliseconds / 1000.0
+        : 0.0;
+    if (seconds <= 0.5) {
+      final probe = await _player(file.path, muted: true);
+      if (probe == null) return;
+      seconds = probe.value.duration.inMilliseconds / 1000.0;
+      probe.dispose();
+    }
+    if (!mounted || seconds <= 0.5) return;
+    final trimmed = await trimVideoForPublish(context, file.path, seconds: seconds, maxSeconds: _maxVideoSeconds);
+    if (trimmed == null || !mounted) return;
+    // Aplicar el archivo ya recortado sin volver a abrir el trimmer.
+    _dropVideo();
+    final controller = await _player(trimmed.path, muted: _song != null);
+    if (controller == null) {
+      if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
+      return;
+    }
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
+    setState(() {
+      _file = XFile(trimmed.path);
+      _isVideo = true;
+      _livePath = null;
+      _live = false;
+      _video = controller;
+      _textMode = false;
+    });
+  }
+
   /// Foto en movimiento: alterna entre publicar el video corto en bucle o la foto fija.
   void _toggleLive() {
     final v = _video;
@@ -279,7 +318,11 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     final picker = ImagePicker();
     try {
       final file = video
-          ? await picker.pickVideo(source: source, maxDuration: const Duration(seconds: _maxVideoSeconds))
+          // Cámara: tope de grabación. Galería (si se usa): sin tope; se recorta después.
+          ? await picker.pickVideo(
+              source: source,
+              maxDuration: source == ImageSource.camera ? const Duration(seconds: _maxVideoSeconds) : null,
+            )
           : await picker.pickImage(source: source, maxWidth: 2160, imageQuality: 90);
       if (file == null) return;
       await _useMedia(file.path, video: video);
@@ -1048,6 +1091,8 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         _SideTool(icon: CupertinoIcons.textformat, label: tr('Texto'), onTap: _addText),
         _SideTool(icon: CupertinoIcons.smiley, label: tr('Stickers'), onTap: _openStickers),
+        if (_isVideo)
+          _SideTool(icon: CupertinoIcons.scissors, label: tr('Recortar'), onTap: _retrimVideo),
         _SideTool(icon: CupertinoIcons.music_note_2, label: _song == null ? tr('Música') : tr('Cambiar'), onTap: _chooseSong),
         _SideTool(
           icon: CupertinoIcons.wand_stars,
@@ -1160,7 +1205,7 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
           ),
           Expanded(
             child: PhoneGallery(
-              maxVideoSeconds: _maxVideoSeconds,
+              // Sin tope aquí: videos largos se recortan en el editor (máx. 30 s).
               onPick: (p) => _useMedia(p.path, video: p.isVideo, livePath: p.livePath),
               leading: [
                 GestureDetector(

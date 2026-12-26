@@ -98,13 +98,35 @@ final class Kernel
         }
     }
 
-    /** En mantenimiento solo el equipo (moderadores y administradores) puede usar la API; el resto recibe 503. */
+    /**
+     * En mantenimiento el equipo sigue con la API completa.
+     * El resto recibe 503 en acciones normales, pero puede seguir con sesión (config, me, push, logout)
+     * para ver el aviso en pantalla sin que la app los saque.
+     */
     private static function maintenance(string $access): void
     {
         if (!AppSetting::flag('maintenance_mode') || $access === 'guest' || Auth::hasRole('moderator')) {
             return;
         }
+        if (self::maintenanceAllowed(self::path())) {
+            return;
+        }
         throw new ActionError('TREVIX está en mantenimiento. Vuelve a intentarlo en unos minutos.', 503);
+    }
+
+    private static function maintenanceAllowed(string $path): bool
+    {
+        static $exact = [
+            'app/config' => true,
+            'me' => true,
+            'me/counts' => true,
+            'me/presence' => true,
+            'auth/logout' => true,
+        ];
+        if (isset($exact[$path])) {
+            return true;
+        }
+        return str_starts_with($path, 'me/push') || str_starts_with($path, 'auth/sessions');
     }
 
     private static function authorizationHeader(): ?string

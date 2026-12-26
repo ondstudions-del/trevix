@@ -60,7 +60,7 @@ class _AdminAdsScreenState extends State<AdminAdsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: GlassBar(title: tr('OND-ADS')),
+      appBar: GlassBar(title: tr('ODA-DS')),
       body: PagedView<Json>(
         paged: _list,
         header: [

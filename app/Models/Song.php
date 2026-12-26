@@ -105,7 +105,7 @@ final class Song extends Model
     private const ORIGIN_OK = "(s.origin_post_id IS NULL OR EXISTS (SELECT 1 FROM posts op WHERE op.id = s.origin_post_id
             AND op.status = 'published' AND op.visibility = 'public' AND op.community_id IS NULL))";
 
-    private const CARD_COLUMNS = 's.id, s.source, s.external_id, s.artist_id, s.external_artist, s.external_url, s.title, s.featuring,
+    private const CARD_COLUMNS = 's.id, s.source, s.external_id, s.artist_id, s.external_artist, s.external_url, s.title, s.featuring, s.lyrics,
             s.genre, s.is_explicit, s.audio_path, s.audio_mime, s.duration_seconds, s.cover_path, s.cover_custom, s.status, s.uses_count, s.library_hidden, s.published_at,
             s.origin_post_id, ' . self::ORIGIN_OK . ' AS origin_ok,
             u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS artist_status';
@@ -319,14 +319,14 @@ final class Song extends Model
     // Escritura
     // -------------------------------------------------------------------------
 
-    /** @param array{title:string, featuring:?string, genre:string, explicit:bool, audio:array, cover:?string} $data */
+    /** @param array{title:string, featuring:?string, lyrics?:?string, genre:string, explicit:bool, audio:array, cover:?string} $data */
     public static function create(int $artistId, array $data): int
     {
         self::execute(
-            'INSERT INTO songs (artist_id, title, featuring, genre, is_explicit, audio_path, audio_mime, size_bytes, duration_seconds, cover_path)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO songs (artist_id, title, featuring, lyrics, genre, is_explicit, audio_path, audio_mime, size_bytes, duration_seconds, cover_path)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
-                $artistId, $data['title'], $data['featuring'], $data['genre'], $data['explicit'] ? 1 : 0,
+                $artistId, $data['title'], $data['featuring'], $data['lyrics'] ?? null, $data['genre'], $data['explicit'] ? 1 : 0,
                 $data['audio']['path'], $data['audio']['mime'], $data['audio']['size'], $data['audio']['duration'], $data['cover'],
             ]
         );
@@ -696,6 +696,7 @@ final class Song extends Model
             'title'       => $r['source'] === 'original' && $r['title'] === self::ORIGINAL_TITLE ? t(self::ORIGINAL_TITLE) : $r['title'],
             'origin_post_id' => isset($r['origin_post_id']) ? (int) $r['origin_post_id'] : null,
             'featuring'   => $r['featuring'],
+            'lyrics'      => trim((string) ($r['lyrics'] ?? '')),
             'genre'       => $r['genre'],
             'is_explicit' => (bool) $r['is_explicit'],
             'duration'    => (int) $r['duration_seconds'],

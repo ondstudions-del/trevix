@@ -1,0 +1,61 @@
+# TREVIX · LiveKit autogestionado (servidor WebRTC + Ingress RTMP para OBS).
+# Sin cuotas: cámara, audio, voz en vivo y OBS contra este servidor propio.
+# Instalación: ver docs/LIVEKIT_SELFHOST.md (o scripts/deploy-livekit-selfhost.ps1).
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_CONFIG: /etc/livekit.yaml
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      # Señalización/API: solo tras Caddy (TLS). El Ingress (host network) usa 127.0.0.1:7880.
+      - "127.0.0.1:7880:7880"
+      # ICE TCP de respaldo (si UDP está bloqueado).
+      - "7881:7881/tcp"
+      # ICE UDP (media en vivo).
+      - "7882:7882/udp"
+    depends_on:
+      - redis
+
+  ingress:
+    image: livekit/ingress:latest
+    restart: unless-stopped
+    # Host network: GStreamer enlaza RTMP 1935, WHIP 8080 y UDP 7885 directamente.
+    network_mode: host
+    command: --config /etc/ingress.yaml
+    volumes:
+      - ./ingress.yaml:/etc/ingress.yaml:ro
+    depends_on:
+      - livekit
+      - redis
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - livekit
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:

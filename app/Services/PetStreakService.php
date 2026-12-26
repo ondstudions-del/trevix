@@ -11,7 +11,7 @@ use Trevix\Models\ConversationPet;
 /** Rachas con mascota: invitación, actividad diaria, misiones y activos 3D. */
 final class PetStreakService
 {
-    public const ASSET_VERSION = 2;
+    public const ASSET_VERSION = 3;
 
     /** Zona por defecto (producto CO): medianoche del iniciador de la mascota. */
     public const DEFAULT_TIMEZONE = 'America/Bogota';

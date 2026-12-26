@@ -33,12 +33,12 @@ class GifView extends StatelessWidget {
 }
 
 /// Buscador de GIF y stickers (a través del servidor de TREVIX; la clave de GIPHY no está en la app).
-Future<Gif?> pickGif(BuildContext context, {String kind = 'sticker'}) {
+Future<Gif?> pickGif(BuildContext context, {String kind = 'sticker', bool stickersOnly = false}) {
   return showModalBottomSheet<Gif>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _GifPicker(initialKind: kind),
+    builder: (_) => _GifPicker(initialKind: kind, stickersOnly: stickersOnly),
   );
 }
 
@@ -229,8 +229,17 @@ class _GifPickerState extends State<_GifPicker> {
                     itemCount: _list.items.length,
                     itemBuilder: (_, i) {
                       final gif = _list.items[i];
+                      if (widget.stickersOnly && _onFavorites && !gif.isSticker) {
+                        return const SizedBox.shrink();
+                      }
                       return GestureDetector(
-                        onTap: () => Navigator.pop(context, gif),
+                        onTap: () {
+                          if (widget.stickersOnly && !gif.isSticker) {
+                            toast(context, tr('En los comentarios solo puedes usar stickers.'));
+                            return;
+                          }
+                          Navigator.pop(context, gif);
+                        },
                         onLongPress: () => _itemMenu(gif),
                         child: Stack(fit: StackFit.expand, children: [
                           Container(

@@ -24,6 +24,7 @@ final class NoteService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'posts');
         $body = trim((string) preg_replace('/\s+/u', ' ', Guard::cleanText($body)));
         $stickerId = trim($stickerId);
         $max = (int) Config::get('app.notes.max_length', 60);

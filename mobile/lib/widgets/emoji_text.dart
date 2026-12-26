@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// Estilo para dibujar emojis con la fuente del sistema (evita rayas/tofu al heredar Inter).
+import '../core/twemoji.dart';
+import 'twemoji_emoji.dart';
+
+/// Estilo para dibujar emojis con la fuente del sistema (fallback si no hay glifo propio).
 TextStyle emojiGlyphStyle({double fontSize = 28, Color? color, double height = 1.15}) => TextStyle(
       inherit: false,
       fontSize: fontSize,
       height: height,
       color: color ?? const Color(0xFF000000),
       fontFamilyFallback: const [
+        'Twemoji',
         'Apple Color Emoji',
         'Segoe UI Emoji',
         'Noto Color Emoji',
@@ -31,21 +35,51 @@ bool isOnlyEmoji(String text, {int max = 3}) {
   return runs <= max;
 }
 
-/// Parte [text] en tramos de texto y de emoji. Los emojis no llevan las sombras de [style]: en iOS una sombra
-/// difuminada sobre un emoji de color lo deja manchado.
+/// Parte [text] en tramos de texto y de emoji TREVIX (WidgetSpan) cuando el catálogo está listo.
 List<InlineSpan> emojiSpans(String text, {TextStyle? style}) {
+  final size = style?.fontSize ?? 16;
   final spans = <InlineSpan>[];
   var last = 0;
   for (final m in emojiRun.allMatches(text)) {
     if (m.start > last) spans.add(TextSpan(text: text.substring(last, m.start), style: style));
-    spans.add(TextSpan(
-      text: m.group(0),
-      style: emojiGlyphStyle(
-        fontSize: style?.fontSize ?? 16,
-        color: style?.color,
-        height: style?.height ?? 1.15,
-      ).copyWith(shadows: const []),
-    ));
+    final run = m.group(0)!;
+    if (TwemojiCatalog.loaded) {
+      var i = 0;
+      while (i < run.length) {
+        var matched = false;
+        final max = (i + 32).clamp(0, run.length);
+        for (var end = max; end > i; end--) {
+          final slice = run.substring(i, end);
+          if (TwemojiCatalog.isAllowed(slice)) {
+            spans.add(WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: size * .04),
+                child: TwemojiEmoji(slice, size: size * 1.15),
+              ),
+            ));
+            i = end;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          final c = run.codeUnitAt(i);
+          final take = (c >= 0xD800 && c <= 0xDBFF && i + 1 < run.length) ? 2 : 1;
+          final slice = run.substring(i, i + take);
+          spans.add(TextSpan(
+            text: slice,
+            style: emojiGlyphStyle(fontSize: size, color: style?.color, height: style?.height ?? 1.15).copyWith(shadows: const []),
+          ));
+          i += take;
+        }
+      }
+    } else {
+      spans.add(TextSpan(
+        text: run,
+        style: emojiGlyphStyle(fontSize: size, color: style?.color, height: style?.height ?? 1.15).copyWith(shadows: const []),
+      ));
+    }
     last = m.end;
   }
   if (last < text.length) spans.add(TextSpan(text: text.substring(last), style: style));

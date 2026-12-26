@@ -1,4 +1,4 @@
-/* OND-ADS: el formulario muestra solo la sección del tipo elegido y el total según los días.
+/* ODA-DS: el formulario muestra solo la sección del tipo elegido y el total según los días.
    Sin JavaScript todas las secciones quedan visibles y el servidor usa la del tipo marcado. */
 (() => {
     'use strict';

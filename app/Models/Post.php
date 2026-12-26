@@ -33,11 +33,12 @@ final class Post extends Model
     ];
 
     private const SELECT = 'SELECT p.id, p.user_id, p.community_id, p.shared_post_id, p.song_id, p.song_start, p.format, p.body, p.visibility, p.is_edited, p.is_adult,
+            p.adult_label, p.adult_source,
             p.background, p.life_event, p.location_name, p.location_lat, p.location_lng, p.event_id, p.featured_at,
             p.gif_id, p.gif_kind, p.gif_url, p.gif_width, p.gif_height, p.gif_title,
             p.created_at, p.likes_count, p.comments_count, p.shares_count, p.saves_count,
-            u.username, u.display_name, u.avatar_path, u.is_verified, u.is_private,
-            c.slug AS community_slug, c.name AS community_name, c.visibility AS community_visibility, c.kind AS community_kind,
+            u.username, u.display_name, u.avatar_path, u.is_verified, u.is_private, u.is_adult AS author_is_adult, u.adult_label AS author_adult_label,
+            c.slug AS community_slug, c.name AS community_name, c.visibility AS community_visibility, c.kind AS community_kind, c.is_verified AS community_verified,
             EXISTS (SELECT 1 FROM likes l WHERE l.user_id = ? AND l.post_id = p.id) AS viewer_liked,
             EXISTS (SELECT 1 FROM saved_posts sp WHERE sp.user_id = ? AND sp.post_id = p.id) AS viewer_saved,
             EXISTS (SELECT 1 FROM follows vf WHERE vf.follower_id = ? AND vf.following_id = p.user_id) AS viewer_follows,
@@ -61,7 +62,7 @@ final class Post extends Model
         $sql = "p.status = 'published' AND u.status = 'active' AND (p.user_id = ? OR (
                 NOT EXISTS (SELECT 1 FROM blocks b
                     WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id) OR (b.blocker_id = p.user_id AND b.blocked_id = ?))
-                AND (p.is_adult = 0 OR EXISTS (SELECT 1 FROM users va
+                AND ((p.is_adult = 0 AND COALESCE(u.is_adult, 0) = 0) OR EXISTS (SELECT 1 FROM users va
                     WHERE va.id = ? AND va.birth_date IS NOT NULL AND va.birth_date <= CURDATE() - INTERVAL " . self::ADULT_AGE . " YEAR))
                 AND (
                     (p.community_id IS NULL AND (
@@ -483,7 +484,8 @@ final class Post extends Model
                 'gif'            => \Trevix\Services\Giphy::fromRow($r),
                 'event'          => $events[(int) $r['event_id']] ?? null,
                 'featured'       => $r['featured_at'] !== null,
-                'is_adult'       => (bool) $r['is_adult'],
+                'is_adult'       => !empty($r['is_adult']) || !empty($r['author_is_adult']),
+                'adult_label'    => self::resolveAdultLabel($r),
                 'poll'           => $polls[$id] ?? null,
                 'visibility'     => $r['visibility'],
                 'created_at'     => $r['created_at'],
@@ -494,6 +496,7 @@ final class Post extends Model
                     'name'       => $r['community_name'],
                     'visibility' => $r['community_visibility'],
                     'kind'       => $r['community_kind'] ?? 'club',
+                    'is_verified' => !empty($r['community_verified']),
                 ] : null,
                 'listing'        => $listings[$id] ?? null,
                 'media'          => $postMedia,
@@ -585,8 +588,8 @@ final class Post extends Model
             self::execute(
                 'INSERT INTO posts (user_id, community_id, shared_post_id, song_id, song_start, event_id, format, background, life_event, body,
                                     location_name, location_lat, location_lng, gif_id, gif_kind, gif_url, gif_width, gif_height, gif_title, visibility,
-                                    is_adult, adult_source)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                    is_adult, adult_source, adult_label)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $userId, $communityId, $sharedPostId, $song['id'] ?? null, $song['start'] ?? null, $extras['event_id'] ?? null,
                     $format, $extras['background'] ?? null, $extras['life_event'] ?? null, $body,
@@ -594,7 +597,9 @@ final class Post extends Model
                     $gif['gif_id'] ?? null, $gif['gif_kind'] ?? null, $gif['gif_url'] ?? null,
                     $gif['gif_width'] ?? null, $gif['gif_height'] ?? null, $gif['gif_title'] ?? null,
                     $visibility,
-                    !empty($extras['is_adult']) ? 1 : 0, !empty($extras['is_adult']) ? 'author' : null,
+                    !empty($extras['is_adult']) ? 1 : 0,
+                    !empty($extras['is_adult']) ? 'author' : null,
+                    !empty($extras['is_adult']) ? 'adult' : null,
                 ]
             );
             $postId = (int) self::db()->lastInsertId();
@@ -827,6 +832,39 @@ final class Post extends Model
             }
             return true;
         });
+    }
+
+    /** Moderación: marca o quita +18 / contenido explícito en una publicación. */
+    public static function setAdultFlag(int $postId, bool $on, string $label = 'adult'): bool
+    {
+        $label = $label === 'explicit' ? 'explicit' : 'adult';
+        if (!$on) {
+            return self::execute(
+                'UPDATE posts SET is_adult = 0, adult_source = NULL, adult_label = NULL WHERE id = ? AND status <> \'removed\'',
+                [$postId]
+            ) > 0;
+        }
+        return self::execute(
+            'UPDATE posts SET is_adult = 1, adult_source = \'moderator\', adult_label = ? WHERE id = ? AND status <> \'removed\'',
+            [$label, $postId]
+        ) > 0;
+    }
+
+    /** @param array<string, mixed> $r */
+    private static function resolveAdultLabel(array $r): ?string
+    {
+        if (empty($r['is_adult']) && empty($r['author_is_adult'])) {
+            return null;
+        }
+        $label = (string) ($r['adult_label'] ?? '');
+        if ($label === 'explicit' || $label === 'adult') {
+            return $label;
+        }
+        $author = (string) ($r['author_adult_label'] ?? '');
+        if ($author === 'explicit' || $author === 'adult') {
+            return $author;
+        }
+        return 'adult';
     }
 
     /**

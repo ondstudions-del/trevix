@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -30,6 +31,9 @@ class E2eePayload {
   Map<String, dynamic>? get location => raw['l'] is Map ? Map<String, dynamic>.from(raw['l'] as Map) : null;
   SharedPostRef? get sharedPost => type == 'post' && raw['p'] is Map ? SharedPostRef.fromJson(Map<String, dynamic>.from(raw['p'] as Map)) : null;
   String? get fileKey => file?['k'] is String ? file!['k'] as String : null;
+
+  /// Archivo cifrado por partes (videos grandes): se descifra en streaming a disco.
+  bool get fileChunked => file?['c'] == 1;
   String get mime => '${file?['m'] ?? ''}';
   int get duration => (file?['d'] as num?)?.toInt() ?? 0;
   double? get aspect {
@@ -68,13 +72,19 @@ class E2eeStatus {
         keyId = (j['key_id'] as num?)?.toInt(),
         publicKey = j['public_key'] as String?,
         hasBackup = j['has_backup'] == true,
-        salt = j['salt'] as String?;
+        salt = j['salt'] as String?,
+        escrow = j['escrow'] == true,
+        escrowOn = j['escrow_on'] == true;
 
   final bool configured;
   final int? keyId;
   final String? publicKey;
   final bool hasBackup;
   final String? salt;
+
+  /// El servidor guarda la clave de los chats: cualquier sesión de la cuenta la recibe sin pedir nada.
+  final bool escrow;
+  final bool escrowOn;
 }
 
 class ChatMember {
@@ -109,11 +119,98 @@ class ChatKeys {
 
 /// Archivo cifrado listo para subir (se borra después del envío).
 class SealedFile {
-  SealedFile(this.path, this.key, this.size);
+  SealedFile(this.path, this.key, this.size, {this.chunked = false});
 
   final String path;
   final String key;
   final int size;
+  final bool chunked;
+}
+
+/// Formato por partes: «TXC1» ‖ tamaño de parte (4 B) ‖ nonce base (12 B) y luego cada parte cifrada con AES-GCM
+/// (cifrado ‖ etiqueta de 16 B). El nonce de la parte i es el base con sus últimos 4 bytes XOR i, y el AAD es i ‖
+/// «es la última», así no se pueden reordenar, quitar ni añadir partes.
+const _chunkMagic = [0x54, 0x58, 0x43, 0x31];
+const _chunkSize = 1 << 20;
+
+/// A partir de este tamaño el archivo se cifra por partes (los más chicos siguen el formato de siempre).
+const e2eeChunkedFrom = 48 * 1024 * 1024;
+
+List<int> _chunkNonce(List<int> base, int i) {
+  final n = List<int>.from(base);
+  n[8] ^= (i >> 24) & 0xff;
+  n[9] ^= (i >> 16) & 0xff;
+  n[10] ^= (i >> 8) & 0xff;
+  n[11] ^= i & 0xff;
+  return n;
+}
+
+List<int> _chunkAad(int i, bool last) => [(i >> 24) & 0xff, (i >> 16) & 0xff, (i >> 8) & 0xff, i & 0xff, last ? 1 : 0];
+
+Future<int> _sealChunked(String inPath, String outPath, List<int> key, List<int> nonce) async {
+  final aes = AesGcm.with256bits();
+  final secret = SecretKey(key);
+  final input = await File(inPath).open();
+  final out = await File(outPath).open(mode: FileMode.write);
+  try {
+    final total = await input.length();
+    await out.writeFrom([
+      ..._chunkMagic,
+      (_chunkSize >> 24) & 0xff,
+      (_chunkSize >> 16) & 0xff,
+      (_chunkSize >> 8) & 0xff,
+      _chunkSize & 0xff,
+      ...nonce,
+    ]);
+    var read = 0;
+    var i = 0;
+    while (read < total || (total == 0 && i == 0)) {
+      final clear = await input.read(_chunkSize);
+      read += clear.length;
+      final last = read >= total;
+      final box = await aes.encrypt(clear, secretKey: secret, nonce: _chunkNonce(nonce, i), aad: _chunkAad(i, last));
+      await out.writeFrom(box.cipherText);
+      await out.writeFrom(box.mac.bytes);
+      i++;
+      if (last) break;
+    }
+    await out.flush();
+    return total;
+  } finally {
+    await input.close();
+    await out.close();
+  }
+}
+
+Future<void> _openChunked(String inPath, String outPath, List<int> key) async {
+  final aes = AesGcm.with256bits();
+  final secret = SecretKey(key);
+  final input = await File(inPath).open();
+  final out = await File(outPath).open(mode: FileMode.write);
+  try {
+    final total = await input.length();
+    final header = await input.read(20);
+    if (header.length < 20 || !List.generate(4, (k) => header[k] == _chunkMagic[k]).every((x) => x)) {
+      throw const FormatException('chunked');
+    }
+    final size = (header[4] << 24) | (header[5] << 16) | (header[6] << 8) | header[7];
+    final nonce = header.sublist(8, 20);
+    var pos = 20;
+    var i = 0;
+    while (pos < total) {
+      final take = min(size + 16, total - pos);
+      final part = await input.read(take);
+      pos += part.length;
+      final last = pos >= total;
+      final box = SecretBox(part.sublist(0, part.length - 16), nonce: _chunkNonce(nonce, i), mac: Mac(part.sublist(part.length - 16)));
+      await out.writeFrom(await aes.decrypt(box, secretKey: secret, aad: _chunkAad(i, last)));
+      i++;
+    }
+    await out.flush();
+  } finally {
+    await input.close();
+    await out.close();
+  }
 }
 
 /// La cuenta aún no tiene la clave en este teléfono (hay que crear o recuperar el PIN).
@@ -121,7 +218,7 @@ class E2eeLocked implements Exception {
   const E2eeLocked();
 
   @override
-  String toString() => tr('Configura el cifrado con tu PIN para usar este chat.');
+  String toString() => tr('Escribe tu contraseña para desbloquear tus chats cifrados.');
 }
 
 /// Cifrado de extremo a extremo de los chats.
@@ -153,6 +250,7 @@ class E2ee {
   final Map<int, Map<int, SecretKey>> _epochKeys = {};
   final Map<int, ChatKeys> _chatKeys = {};
   final Map<int, E2eePayload?> _plain = {};
+  final Set<String> _keptEpochs = {};
 
   bool get ready => _identity != null;
   String? get publicKey => _publicKey;
@@ -164,9 +262,12 @@ class E2ee {
     _publicKey = null;
     _keyId = null;
     status = null;
+    _pendingPassword = null;
+    unlocking = null;
     _epochKeys.clear();
     _chatKeys.clear();
     _plain.clear();
+    _keptEpochs.clear();
   }
 
   String _privKey(int uid) => 'trevix_e2ee_priv_$uid';
@@ -174,8 +275,31 @@ class E2ee {
 
   Uint8List _bytes(int n) => Uint8List.fromList(List<int>.generate(n, (_) => _random.nextInt(256)));
 
-  /// Carga la clave de este teléfono y comprueba con el servidor que sigue siendo la de la cuenta.
-  Future<E2eeStatus> load(int uid) async {
+  Future<E2eeStatus>? _loading;
+
+  /// Carga la clave de este teléfono y comprueba con el servidor que sigue siendo la de la cuenta. Las llamadas
+  /// simultáneas comparten la misma carga (si no, dos podrían crear claves nuevas a la vez).
+  ///
+  /// [create]: si no hay clave aquí ni copia en el servidor, crea una nueva. Lo desactivan los flujos que recuperan
+  /// la clave por su cuenta (contraseña al entrar, VINCRIPTAR), y antes de crear se espera a que terminen.
+  Future<E2eeStatus> load(int uid, {bool create = true}) {
+    if (!create) return _load(uid, create: false);
+    final running = _loading;
+    if (running != null && _uid == uid) return running;
+    final job = () async {
+      try {
+        await unlocking;
+      } catch (_) {}
+      return _load(uid, create: true);
+    }();
+    _loading = job;
+    job.then((_) {}, onError: (_) {}).whenComplete(() {
+      if (identical(_loading, job)) _loading = null;
+    });
+    return job;
+  }
+
+  Future<E2eeStatus> _load(int uid, {required bool create}) async {
     if (_uid != uid) {
       forget();
       _uid = uid;
@@ -206,8 +330,39 @@ class E2ee {
     } else {
       _keyId = s.keyId;
     }
+    if (s.escrowOn) {
+      try {
+        await _syncEscrow(s, create: create);
+      } on ApiException {
+        // Sin conexión o la cuenta no usa cifrado (soporte): sigue como antes.
+      }
+    }
     await _shareWithNotifications();
-    return s;
+    return status ?? s;
+  }
+
+  /// Copia de la clave en el servidor: la sube si este teléfono la tiene, la baja si falta aquí y, si no hay copia,
+  /// crea una clave nueva. Así todas las sesiones leen los chats sin contraseña ni PIN.
+  Future<void> _syncEscrow(E2eeStatus s, {required bool create}) async {
+    final mine = _identity;
+    if (mine != null) {
+      if (!s.escrow) await api.put('me/keys/escrow', {'seed': base64Encode(await mine.extractPrivateKeyBytes())});
+      return;
+    }
+    if (s.configured && s.escrow) {
+      final res = (await api.get('me/keys/escrow')).map;
+      final pair = await _x25519.newKeyPairFromSeed(base64Decode('${res['seed']}'));
+      if (base64Encode((await pair.extractPublicKey()).bytes) != s.publicKey) return;
+      await _keep(pair, (res['key_id'] as num?)?.toInt() ?? s.keyId, escrowed: true);
+      return;
+    }
+    if (!create) return;
+    // Sin clave en la cuenta, o con una que ningún teléfono subió (solo protegida con PIN o contraseña): clave nueva,
+    // sin pedir nada. Los mensajes cifrados con la anterior quedan como «Mensaje no disponible».
+    final pair = await _x25519.newKeyPair();
+    final pub = base64Encode((await pair.extractPublicKey()).bytes);
+    status = E2eeStatus((await api.put('me/keys', {'public_key': pub})).map);
+    await _keep(pair, status!.keyId);
   }
 
   /// Las notificaciones de Android (PushService) descifran y responden con la misma clave que la app.
@@ -220,9 +375,16 @@ class E2ee {
     await AndroidPush.shareKey(uid, keyId, base64Encode(await pair.extractPrivateKeyBytes()));
   }
 
-  Future<void> _keep(SimpleKeyPair pair, int? keyId) async {
+  Future<void> _keep(SimpleKeyPair pair, int? keyId, {bool escrowed = false}) async {
     final uid = _uid!;
     final seed = await pair.extractPrivateKeyBytes();
+    if (!escrowed && status?.escrowOn == true) {
+      try {
+        await api.put('me/keys/escrow', {'seed': base64Encode(seed)});
+      } on ApiException {
+        // Se vuelve a intentar en la próxima carga (load).
+      }
+    }
     await _storage.write(key: _privKey(uid), value: base64Encode(seed));
     if (keyId != null) await _storage.write(key: _idKey(uid), value: '$keyId');
     _identity = pair;
@@ -247,8 +409,8 @@ class E2ee {
         return [Uint8List.fromList(await auth.extractBytes()), Uint8List.fromList(await enc.extractBytes())];
       });
 
-  Future<Map<String, String>> _backup(SimpleKeyPair pair, String pin) async {
-    final salt = _bytes(16);
+  Future<Map<String, String>> _backup(SimpleKeyPair pair, String pin, {int saltLength = 16}) async {
+    final salt = _bytes(saltLength);
     final keys = await _pinKeys(pin, salt);
     final box = await _aes.encrypt(await pair.extractPrivateKeyBytes(),
         secretKey: SecretKey(keys[1]), nonce: _bytes(12), aad: utf8.encode('trevix-key-backup'));
@@ -261,10 +423,10 @@ class E2ee {
 
   /// Primera vez (o clave nueva tras olvidar el PIN): par nuevo, copia con el PIN y clave pública al servidor.
   /// Con una clave nueva, los mensajes cifrados anteriores ya no se pueden leer en este teléfono.
-  Future<void> create(String pin) async {
+  Future<void> create(String pin, {int saltLength = 16}) async {
     final pair = await _x25519.newKeyPair();
     final pub = base64Encode((await pair.extractPublicKey()).bytes);
-    final res = await api.put('me/keys', {'public_key': pub, 'backup': await _backup(pair, pin)});
+    final res = await api.put('me/keys', {'public_key': pub, 'backup': await _backup(pair, pin, saltLength: saltLength)});
     final s = E2eeStatus(res.map);
     status = s;
     await _keep(pair, s.keyId);
@@ -300,6 +462,131 @@ class E2ee {
     status = E2eeStatus((await api.put('me/keys/backup', await _backup(pair, pin))).map);
   }
 
+  // ---- Contraseña de la cuenta ----
+  //
+  // La copia de la clave se protege con la contraseña de TREVIX: al iniciar sesión los chats quedan cifrados y
+  // legibles sin pedir nada más. Las cuentas que tenían PIN pasan a la contraseña la primera vez que se desbloquean.
+
+  /// Las copias con la contraseña usan una sal de 24 bytes; las del PIN antiguo, de 16.
+  static const _passwordSalt = 24;
+
+  /// Contraseña escrita en este inicio de sesión (solo en memoria) para pasar a ella una clave que tenía PIN.
+  String? _pendingPassword;
+
+  bool get needsOldPin => _pendingPassword != null;
+
+  /// Desbloqueo automático en curso tras iniciar sesión (para no pedir la contraseña mientras termina).
+  Future<bool>? unlocking;
+
+  /// La copia de la clave en el servidor ya está protegida con la contraseña de la cuenta.
+  bool get backupUsesPassword {
+    final salt = status?.salt;
+    if (salt == null) return false;
+    try {
+      return base64Decode(salt).length == _passwordSalt;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Protege la copia de la clave con [password] (tras iniciar sesión o cambiar la contraseña).
+  Future<void> rewrapWithPassword(String password) async {
+    final pair = _identity;
+    if (pair == null) return;
+    status = E2eeStatus((await api.put('me/keys/backup', await _backup(pair, password, saltLength: _passwordSalt))).map);
+    _pendingPassword = null;
+  }
+
+  /// Comprueba que [password] es la contraseña de la cuenta (422 en «password» si no).
+  Future<void> checkPassword(String password) => api.post('me/keys/password', {'password': password});
+
+  /// Clave nueva protegida con la contraseña (si la copia no se puede abrir). Los mensajes cifrados anteriores ya no
+  /// se podrán leer en este teléfono.
+  Future<void> resetWithPassword(String password) => create(password, saltLength: _passwordSalt);
+
+  /// Tras recuperar la clave con el PIN antiguo: si hay contraseña pendiente, la copia pasa a la contraseña.
+  Future<void> migratePendingPassword() async {
+    final pw = _pendingPassword;
+    if (pw != null && ready) await rewrapWithPassword(pw);
+  }
+
+  /// Al iniciar sesión con contraseña: crea la clave si la cuenta no tiene, la recupera con la contraseña si falta
+  /// en este teléfono y, si la copia aún usa el PIN antiguo, la pasa a la contraseña. Devuelve true si quedó lista;
+  /// false si la copia es de un PIN antiguo y hay que escribirlo una vez (la contraseña queda pendiente).
+  Future<bool> unlockWithPassword(int uid, String password) async {
+    final s = await load(uid, create: false);
+    if (ready) {
+      // También si la contraseña se restableció por correo: la copia queda con la contraseña con la que entró.
+      await rewrapWithPassword(password);
+      return true;
+    }
+    if (!s.configured || !s.hasBackup) {
+      await create(password, saltLength: _passwordSalt);
+      return true;
+    }
+    if (!backupUsesPassword) {
+      if (s.escrowOn) {
+        // Copia solo con el PIN antiguo y ningún teléfono con la clave: clave nueva sin pedir el PIN.
+        await resetWithPassword(password);
+        return true;
+      }
+      _pendingPassword = password;
+      return false;
+    }
+    try {
+      await recover(password);
+    } on ApiException catch (e) {
+      // La copia se hizo con una contraseña anterior (se restableció): la que acaba de escribir es la buena.
+      if (e.code != 'bad_pin' && e.code != 'key_mismatch') rethrow;
+      await resetWithPassword(password);
+    }
+    return true;
+  }
+
+  // ---- VINCRIPTAR ----
+  //
+  // El teléfono que autoriza la vinculación envía la clave de la cuenta cifrada para una clave efímera del teléfono
+  // nuevo (ECDH X25519 + HKDF + AES-GCM): el servidor solo guarda la caja, que no puede abrir.
+
+  /// Par efímero del teléfono nuevo mientras espera la autorización.
+  Future<SimpleKeyPair> linkKeyPair() => _x25519.newKeyPair();
+
+  Future<String> linkPublic(SimpleKeyPair pair) async => base64Encode((await pair.extractPublicKey()).bytes);
+
+  Future<SecretKey> _linkKey(List<int> shared, List<int> guestPublic) => Hkdf(hmac: Hmac.sha256(), outputLength: 32)
+      .deriveKey(secretKey: SecretKey(shared), nonce: guestPublic, info: utf8.encode('trevix-vincriptar-key'));
+
+  /// Teléfono que autoriza: la clave de la cuenta sellada para [guestPublic] (null si aquí no está desbloqueada).
+  Future<String?> sealForLink(String guestPublic) async {
+    final mine = _identity;
+    if (mine == null) return null;
+    final remote = base64Decode(guestPublic);
+    if (remote.length != 32) return null;
+    final eph = await _x25519.newKeyPair();
+    final key = await _linkKey(await _ecdh(eph, remote), remote);
+    final box = await _aes.encrypt(await mine.extractPrivateKeyBytes(),
+        secretKey: key, nonce: _bytes(12), aad: utf8.encode('trevix-vincriptar'));
+    return base64Encode(utf8.encode(jsonEncode({
+      'v': 1,
+      'epk': base64Encode((await eph.extractPublicKey()).bytes),
+      'box': base64Encode(box.concatenation()),
+    })));
+  }
+
+  /// Teléfono nuevo: abre la caja con su par efímero y guarda la clave si es la de la cuenta.
+  Future<bool> openFromLink(int uid, String sealed, SimpleKeyPair pair) async {
+    final m = jsonDecode(utf8.decode(base64Decode(sealed))) as Map<String, dynamic>;
+    final mine = base64Decode(await linkPublic(pair));
+    final key = await _linkKey(await _ecdh(pair, base64Decode('${m['epk']}')), mine);
+    final box = SecretBox.fromConcatenation(base64Decode('${m['box']}'), nonceLength: 12, macLength: 16);
+    final seed = await _aes.decrypt(box, secretKey: key, aad: utf8.encode('trevix-vincriptar'));
+    final s = await load(uid, create: false);
+    final account = await _x25519.newKeyPairFromSeed(seed);
+    if (!s.configured || base64Encode((await account.extractPublicKey()).bytes) != s.publicKey) return false;
+    await _keep(account, s.keyId);
+    return true;
+  }
+
   // ---- Código de seguridad ----
 
   /// 60 cifras en 12 grupos de 5, iguales en los teléfonos de todo el chat mientras nadie cambie de clave.
@@ -330,7 +617,10 @@ class E2ee {
         final epoch = (w['epoch'] as num).toInt();
         if (epochs.containsKey(epoch) || (w['key_id'] as num?)?.toInt() != _keyId) continue;
         final key = await _unwrap(conversationId, epoch, '${w['wrapped']}', '${w['wrapper_public']}', mine);
-        if (key != null) epochs[epoch] = key;
+        if (key != null) {
+          epochs[epoch] = key;
+          unawaited(_keepEpoch(conversationId, epoch, key));
+        }
       }
     }
     return keys;
@@ -415,6 +705,20 @@ class E2ee {
   /// Llamar cuando el servidor responde 409 en «e2ee_epoch»: la próxima vez se vuelven a pedir las claves.
   void invalidate(int conversationId) => _chatKeys.remove(conversationId);
 
+  /// Si este teléfono todavía abre la época, deja la clave en el servidor para que la web y las demás sesiones lean esos mensajes.
+  Future<void> _keepEpoch(int conversationId, int epoch, SecretKey key) async {
+    final tag = '$conversationId:$epoch';
+    if (!_keptEpochs.add(tag)) return;
+    try {
+      await api.post('conversations/$conversationId/keys/keep', {
+        'epoch': epoch,
+        'key': base64Encode(await key.extractBytes()),
+      });
+    } catch (_) {
+      _keptEpochs.remove(tag);
+    }
+  }
+
   // ---- Mensajes ----
 
   List<int> _aad(int conversationId, int epoch, int senderId) => utf8.encode('msg:$conversationId:$epoch:$senderId');
@@ -428,6 +732,11 @@ class E2ee {
   /// Ya descifrado (sin esperar). null si no está en memoria o no se pudo descifrar.
   E2eePayload? cached(int messageId) => _plain[messageId];
   bool isKnown(int messageId) => _plain.containsKey(messageId);
+
+  /// Mensaje ya descifrado guardado en el teléfono (el chat abre sin volver a descifrar ni pedir claves).
+  void remember(int messageId, Map<String, dynamic> raw) {
+    if (messageId > 0 && _plain[messageId] == null) _plain[messageId] = E2eePayload(raw);
+  }
 
   /// Descifra un mensaje; null si falta la clave de su época (otra clave de la cuenta o no estaba en el chat).
   Future<E2eePayload?> open(int conversationId, int messageId, int epoch, int senderId, String ciphertext) async {
@@ -468,6 +777,10 @@ class E2ee {
     final outPath = '${dir.path}/e2ee_${DateTime.now().microsecondsSinceEpoch}.bin';
     final key = _bytes(32);
     final nonce = _bytes(12);
+    if (await File(path).length() >= e2eeChunkedFrom) {
+      final total = await Isolate.run(() => _sealChunked(path, outPath, key, nonce));
+      return SealedFile(outPath, base64Encode(key), total, chunked: true);
+    }
     final length = await Isolate.run(() async {
       final clear = await File(path).readAsBytes();
       final aes = AesGcm.with256bits();
@@ -476,6 +789,12 @@ class E2ee {
       return clear.length;
     });
     return SealedFile(outPath, base64Encode(key), length);
+  }
+
+  /// Descifra un archivo cifrado por partes de disco a disco, sin cargarlo entero en memoria.
+  Future<void> openFileChunked(String inPath, String outPath, String key) {
+    final keyBytes = base64Decode(key);
+    return Isolate.run(() => _openChunked(inPath, outPath, keyBytes));
   }
 
   /// Descifra un archivo en un Isolate secundario para no bloquear el hilo de UI (evita ANR en DartAesGcm._ghash).

@@ -11,19 +11,23 @@ use Trevix\Core\ActionError;
 use Trevix\Core\Auth;
 use Trevix\Core\Config;
 use Trevix\Core\Request;
+use Trevix\Models\AccountDeletion;
 use Trevix\Models\AdminStats;
 use Trevix\Models\Appeal;
 use Trevix\Models\AuditLog;
 use Trevix\Models\Support;
 use Trevix\Models\Comment;
+use Trevix\Models\Follow;
 use Trevix\Models\Post;
 use Trevix\Models\RateLimit;
 use Trevix\Models\Report;
 use Trevix\Models\User;
 use Trevix\Models\VerificationRequest;
 use Trevix\Models\Warning;
+use Trevix\Services\AccountDeletionService;
 use Trevix\Services\AdminBadges;
 use Trevix\Services\AppealService;
+use Trevix\Services\FollowerAdminService;
 use Trevix\Services\Guard;
 use Trevix\Services\Moderation;
 use DomainException;
@@ -168,6 +172,60 @@ final class ModerationController extends ApiController
         Reply::ok(['message' => 'Publicación eliminada definitivamente.']);
     }
 
+    /**
+     * POST /admin/posts/{id}/adult {label: adult|explicit|none}
+     * Marca la publicación como +18 o contenido explícito (moderadores).
+     */
+    public function postAdult(string $id): never
+    {
+        $staff = $this->begin();
+        $target = Report::preview('post', (int) $id) ?? throw new ActionError('La publicación ya no existe.', 404);
+        $label = Input::str('label');
+        if ($label === '' && Input::has('on')) {
+            $label = Input::bool('on') ? 'adult' : 'none';
+        }
+        $label = match ($label) {
+            'adult', 'explicit' => $label,
+            default => null,
+        };
+        Moderation::setPostAdult($staff, $target, $label);
+        Reply::ok([
+            'is_adult'    => $label !== null,
+            'adult_label' => $label,
+            'message'     => $label === 'explicit'
+                ? 'Publicación marcada como contenido explícito.'
+                : ($label === 'adult' ? 'Publicación marcada como +18.' : 'Se quitó la marca +18 de la publicación.'),
+        ]);
+    }
+
+    /**
+     * POST /admin/users/{id}/adult {label: adult|explicit|none}
+     * Marca el perfil como +18 o contenido explícito (moderadores).
+     */
+    public function userAdult(string $id): never
+    {
+        $staff = $this->begin();
+        $target = $this->target((int) $id);
+        $label = Input::str('label');
+        if ($label === '' && Input::has('on')) {
+            $label = Input::bool('on') ? 'adult' : 'none';
+        }
+        $label = match ($label) {
+            'adult', 'explicit' => $label,
+            default => null,
+        };
+        Moderation::setUserAdult($staff, $target, $label);
+        Reply::ok([
+            'is_adult'    => $label !== null,
+            'adult_label' => $label,
+            'message'     => $label === 'explicit'
+                ? t('Perfil de @{username} marcado como contenido explícito.', ['username' => $target['username']])
+                : ($label === 'adult'
+                    ? t('Perfil de @{username} marcado como +18.', ['username' => $target['username']])
+                    : t('Se quitó la marca +18 del perfil de @{username}.', ['username' => $target['username']])),
+        ]);
+    }
+
     /** DELETE /admin/comments/{id} {note?} */
     public function deleteComment(string $id): never
     {
@@ -188,7 +246,7 @@ final class ModerationController extends ApiController
         $result = User::adminList(
             mb_substr(Request::query('q'), 0, 100),
             isset(User::ROLE_LABELS[$role]) ? $role : null,
-            isset(User::STATUS_LABELS[$status]) ? $status : null,
+            isset(User::STATUS_LABELS[$status]) || $status === 'restricted' ? $status : null,
             $this->pageNumber(),
             $this->perPage()
         );
@@ -209,7 +267,132 @@ final class ModerationController extends ApiController
             'history'      => AuditLog::forTarget('user', (int) $id),
             'durations'    => ReportDecision::durations($staff),
             'warnings'     => Warning::forUser((int) $id, true),
+            'can_review'   => $target['status'] === 'pending_deletion' && AccountDeletionService::canReview($staff, (int) $id),
+            'deletion_access' => $target['status'] === 'pending_deletion' ? AccountDeletion::accessLog((int) $id) : [],
+            'is_anchored'  => Follow::isAnchored((int) $id),
         ]));
+    }
+
+    /** POST /admin/users/{id}/followers {usernames: string[]|string, count: int} — solo administradores. */
+    public function addFollowers(string $id): never
+    {
+        $staff = $this->begin();
+        $target = User::findForAdmin((int) $id) ?? throw new ActionError('Esta cuenta no existe.', 404);
+        $usernames = Input::has('usernames') ? Input::raw('usernames') : [];
+        if (is_string($usernames)) {
+            $usernames = preg_split('/[\s,;]+/u', $usernames) ?: [];
+        }
+        $result = $this->domain(static fn () => FollowerAdminService::addFollowers($staff, $target, is_array($usernames) ? $usernames : [], Input::int('count')));
+        Reply::ok($result + [
+            'message' => t('Sumamos {n} seguidores a @{username}.', ['n' => $result['added'], 'username' => $target['username']]),
+        ]);
+    }
+
+    /** POST|DELETE /admin/users/{id}/anchor — cuenta anclada: las cuentas nuevas la siguen al registrarse. */
+    public function anchor(string $id): never
+    {
+        $staff = $this->begin();
+        $target = User::findForAdmin((int) $id) ?? throw new ActionError('Esta cuenta no existe.', 404);
+        if (Request::method() === 'DELETE') {
+            $this->domain(static fn () => FollowerAdminService::unanchor($staff, $target));
+            Reply::ok(['anchored' => false, 'message' => t('@{username} ya no está anclada.', ['username' => $target['username']])]);
+        }
+        $this->domain(static fn () => FollowerAdminService::anchor($staff, $target));
+        Reply::ok(['anchored' => true, 'message' => t('@{username} anclada: las cuentas nuevas la seguirán.', ['username' => $target['username']])]);
+    }
+
+    /** GET /admin/anchored — cuentas ancladas. */
+    public function anchored(): never
+    {
+        Reply::ok(array_map(
+            static fn (array $u): array => Present::user($u) + ['anchored_at' => $u['anchored_at'], 'anchored_by' => $u['anchored_by']],
+            Follow::anchoredList()
+        ), ['max' => FollowerAdminService::MAX_ANCHORED]);
+    }
+
+    /** GET /admin/deletions?filter=all|hold — cuentas en fase de eliminación (la que se borra antes primero). */
+    public function deletions(): never
+    {
+        AccountDeletionService::purgeDueLater();
+        $filter = Request::queryIn('filter', ['all', 'hold'], 'all');
+        $result = AccountDeletion::pendingList($filter, $this->pageNumber(), $this->perPage());
+        Reply::ok(Present::admin($result['users']), $this->nextPage($result['hasMore']) + [
+            'total'      => AccountDeletion::pendingCount(),
+            'grace_days' => AccountDeletionService::GRACE_DAYS,
+        ]);
+    }
+
+    /** POST /admin/users/{id}/delete {reason} — la cuenta entra en fase de eliminación (30 días). */
+    public function deleteUser(string $id): never
+    {
+        $staff = $this->begin();
+        $target = $this->target((int) $id);
+        Reply::ok(['message' => $this->domain(static fn () => AccountDeletionService::requestByStaff($staff, $target, (string) Input::str('reason', false)))]);
+    }
+
+    /** POST /admin/users/{id}/restore {note?} — cancela la eliminación. */
+    public function restoreUser(string $id): never
+    {
+        $staff = $this->begin();
+        $target = $this->target((int) $id);
+        $note = $this->note();
+        Reply::ok(['message' => $this->domain(static fn () => AccountDeletionService::restoreByStaff($staff, $target, $note))]);
+    }
+
+    /** POST|DELETE /admin/users/{id}/legal-hold {reason} — retención legal (solo administradores). */
+    public function legalHold(string $id): never
+    {
+        $staff = $this->begin();
+        $target = $this->target((int) $id);
+        $reason = Request::method() === 'DELETE' ? null : (string) $this->note('reason');
+        Reply::ok(['message' => $this->domain(static fn () => AccountDeletionService::setHold($staff, $target, $reason))]);
+    }
+
+    /** POST /admin/users/{id}/review-code {purpose?} — código de verificador (se muestra una sola vez). */
+    public function reviewCode(string $id): never
+    {
+        $staff = $this->begin();
+        $target = $this->target((int) $id);
+        $purpose = $this->note('purpose');
+        $code = $this->domain(static fn () => AccountDeletionService::createCode($staff, $target, $purpose));
+        Reply::ok([
+            'code'       => $code['code'],
+            'expires_at' => Present::date($code['expires_at']),
+            'hours'      => AccountDeletionService::CODE_HOURS,
+            'message'    => t('Entrega este código al verificador. Vale {n} horas y un solo uso.', ['n' => AccountDeletionService::CODE_HOURS]),
+        ], [], 201);
+    }
+
+    /** POST /admin/review/redeem {code} — el verificador entra a la revisión de la cuenta. */
+    public function redeemReview(): never
+    {
+        $staff = $this->begin();
+        $userId = $this->domain(static fn () => AccountDeletionService::redeemCode($staff, Input::str('code')));
+        Reply::ok([
+            'user_id' => $userId,
+            'hours'   => AccountDeletionService::REVIEW_HOURS,
+            'message' => t('Acceso de verificador activo durante {n} horas. Queda registrado.', ['n' => AccountDeletionService::REVIEW_HOURS]),
+        ]);
+    }
+
+    /** GET /admin/users/{id}/review — contenido de la cuenta para el verificador (solo lectura). */
+    public function review(string $id): never
+    {
+        Reply::ok(Present::admin(AccountDeletionService::review($this->user(), (int) $id)));
+    }
+
+    /**
+     * @template T
+     * @param callable(): T $fn
+     * @return T
+     */
+    private function domain(callable $fn): mixed
+    {
+        try {
+            return $fn();
+        } catch (DomainException $e) {
+            throw new ActionError($e->getMessage(), 409);
+        }
     }
 
     /** POST /admin/users/{id}/suspend {days: 0 = sin fecha de fin, reason} — cierra sus sesiones web y de la app. */
@@ -326,6 +509,31 @@ final class ModerationController extends ApiController
     {
         VerificationService::reject($this->begin(), (int) $id, (string) $this->note('reason'));
         Reply::ok(['message' => 'Solicitud rechazada. Le avisamos con el motivo.']);
+    }
+
+    /** GET /admin/entity-verification — solicitudes de verificado de comunidades y grupos. */
+    public function entityVerifications(): never
+    {
+        $status = Request::queryIn('status', array_keys(\Trevix\Models\EntityVerificationRequest::STATUSES), 'pending');
+        $result = \Trevix\Models\EntityVerificationRequest::adminList($status, $this->pageNumber(), $this->perPage());
+        Reply::ok(
+            Present::admin($result['requests']),
+            $this->nextPage($result['hasMore']) + ['counts' => \Trevix\Models\EntityVerificationRequest::counts()]
+        );
+    }
+
+    /** POST /admin/entity-verification/{id}/approve {note?} */
+    public function approveEntityVerification(string $id): never
+    {
+        \Trevix\Services\EntityVerificationService::approve($this->begin(), (int) $id, $this->note());
+        Reply::ok(['message' => 'Solicitud aprobada. La insignia ya está activa.']);
+    }
+
+    /** POST /admin/entity-verification/{id}/reject {reason} */
+    public function rejectEntityVerification(string $id): never
+    {
+        \Trevix\Services\EntityVerificationService::reject($this->begin(), (int) $id, (string) $this->note('reason'));
+        Reply::ok(['message' => 'Solicitud rechazada. Avisamos al administrador.']);
     }
 
     /** Escritura: límite de acciones del panel por persona (el mismo que en la web). */

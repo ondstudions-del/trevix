@@ -56,9 +56,10 @@ final class ExploreController extends ApiController
     {
         $uid = $this->uid();
         Reply::ok([
-            'people'      => array_map([self::class, 'suggestion'], Follow::suggestions($uid, 6)),
+            'people'      => array_map([self::class, 'suggestion'], Follow::suggestions($uid, 8)),
             'hashtags'    => array_map([self::class, 'tag'], Hashtag::trending(10)),
-            'communities' => array_map([Present::class, 'community'], Community::discover($uid, '', null, 1, 4)['communities']),
+            'communities' => array_map([Present::class, 'community'], Community::discover($uid, '', null, 1, 6)['communities']),
+            'groups'      => array_map([Present::class, 'publicGroup'], Group::searchPublic('', $uid, 6)),
             'media'       => Present::posts(Post::recentMedia($uid, 12)),
             'featured'    => Present::posts(Post::featured($uid, 1, 3)['posts']),
         ]);

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Regalo · TREVIX</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0B1424; }
+  body {
+    background:
+      radial-gradient(60% 70% at 50% 62%, rgba(245, 197, 66, .20), transparent 70%),
+      radial-gradient(50% 60% at 12% 10%, rgba(226, 55, 68, .30), transparent 70%),
+      radial-gradient(50% 60% at 90% 15%, rgba(30, 140, 85, .32), transparent 70%),
+      linear-gradient(180deg, #101C38 0%, #070B1A 100%);
+  }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="three.min.js"></script>
+<script src="xmas-scene.js"></script>
+<script>
+  (function () {
+    function send(msg) {
+      try { window.TrevixXmas && window.TrevixXmas.postMessage(JSON.stringify(msg)); } catch (e) {}
+    }
+    var p = XmasScene.preview(document.getElementById('c'), {});
+    window.xmasPreview = {
+      set: function (g) { p.set(g); },
+      pause: function () { p.pause(); },
+      resume: function () { p.resume(); },
+    };
+    send({ t: 'ready' });
+  })();
+</script>
+</body>
+</html>

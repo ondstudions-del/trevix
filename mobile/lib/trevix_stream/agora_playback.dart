@@ -35,6 +35,12 @@ class _AgoraObsPlaybackState extends State<AgoraObsPlayback> {
       await engine.initialize(RtcEngineContext(appId: p.appId));
       await engine.setChannelProfile(ChannelProfileType.channelProfileLiveBroadcasting);
       await engine.setClientRole(role: ClientRoleType.clientRoleAudience);
+      // Bocinas / media — no modo llamada (auricular).
+      await engine.setAudioProfile(
+        profile: AudioProfileType.audioProfileMusicHighQualityStereo,
+        scenario: AudioScenarioType.audioScenarioGameStreaming,
+      );
+      await engine.setDefaultAudioRouteToSpeakerphone(true);
       engine.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (_, __) {

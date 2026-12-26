@@ -60,14 +60,38 @@ final class ProfileAlert extends Model
             if (!$visible) {
                 continue;
             }
-            if ($type !== 'new_post') {
-                self::execute('DELETE FROM notifications WHERE user_id = ? AND actor_id = ? AND type = ? AND read_at IS NULL', [$userId, $authorId, $type]);
-            }
+            // Un aviso sin leer del mismo tipo/autor se reemplaza (push más clara, sin saturar la bandeja).
+            self::execute(
+                'DELETE FROM notifications WHERE user_id = ? AND actor_id = ? AND type = ? AND read_at IS NULL',
+                [$userId, $authorId, $type]
+            );
             self::execute(
                 'INSERT INTO notifications (user_id, actor_id, type, post_id, ref_id) VALUES (?, ?, ?, ?, ?)',
                 [$userId, $authorId, $type, $type === 'new_post' ? $id : null, $type === 'new_post' ? null : $id]
             );
             PushNotifier::user($userId);
+        }
+
+        // Sin la campana también se avisa a quienes siguen la cuenta (primero amigos y los más activos); cada
+        // persona recibe como mucho uno de estos avisos cada 3 h (Notification::notifyFriendPost).
+        if ($type === 'new_post') {
+            $bellSet = array_flip($ids);
+            $friends = array_map('intval', array_column(self::fetchAll(
+                "SELECT f1.follower_id AS uid
+                 FROM follows f1
+                 LEFT JOIN follows f2 ON f2.follower_id = f1.following_id AND f2.following_id = f1.follower_id
+                 JOIN users u ON u.id = f1.follower_id AND u.status = 'active' AND u.notify_follows = 1
+                 WHERE f1.following_id = ?
+                 ORDER BY (f2.follower_id IS NOT NULL) DESC, u.last_seen_at DESC
+                 LIMIT 400",
+                [$authorId]
+            ), 'uid'));
+            foreach ($friends as $friendId) {
+                if (isset($bellSet[$friendId]) || Post::findVisible($id, $friendId) === null) {
+                    continue;
+                }
+                Notification::notifyFriendPost($friendId, $authorId, $id);
+            }
         }
     }
 }

@@ -43,9 +43,10 @@ final class MusicController extends ApiController
     public function browse(): never
     {
         $result = MusicService::browse($this->uid(), [
-            'term'  => Request::query('q'),
-            'genre' => Request::query('genre'),
-            'sort'  => Request::query('sort'),
+            'term'   => Request::query('q'),
+            'genre'  => Request::query('genre'),
+            'sort'   => Request::query('sort'),
+            'source' => Request::query('source'),
         ], $this->pageNumber());
         Reply::ok(array_map(static fn (array $item): array => [
             'source'       => $item['source'],

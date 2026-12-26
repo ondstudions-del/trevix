@@ -30,7 +30,9 @@ def sub(pattern: str, repl: str, text: str, what: str, flags: int = 0) -> str:
 
 PACKAGING_BLOCK = """packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // Solo el APK (tareas assemble*): .so comprimidas, descarga ~50 % menor.
+            // El AAB las deja sin comprimir: Google Play ya optimiza la descarga por dispositivo.
+            useLegacyPackaging = gradle.startParameter.taskNames.any { it.contains("assemble", ignoreCase = true) }
             // Extensiones opcionales de Agora que TREVIX no usa (solo audiencia live OBS: audio/video básico).
             // Ninguna biblioteca base depende de ellas (verificado con llvm-readelf). Ahorra ~36 MB por ABI.
             excludes += setOf(

@@ -47,6 +47,13 @@ final class GroupService
         }
     }
 
+    private static function moderatorOrManager(array $group): void
+    {
+        if (!Group::canModerate($group['viewer_role'])) {
+            throw new ActionError('Solo los administradores y moderadores del grupo pueden hacer esto.', 403);
+        }
+    }
+
     private static function title(string $title): string
     {
         $max = (int) Config::get('app.chat.group_title_max', 80);
@@ -149,6 +156,9 @@ final class GroupService
             ImageUpload::delete($avatar);
             throw $e;
         }
+        foreach ($people['ok'] as $person) {
+            \Trevix\Models\Notification::notifyGroupEvent((int) $person['id'], $uid, 'group_added', $id);
+        }
         return ['id' => $id, 'failed' => $people['failed']];
     }
 
@@ -193,6 +203,15 @@ final class GroupService
                 $notices[] = 'group:send:' . $policy;
             }
         }
+        $historyOn = null;
+        if (array_key_exists('history_visible', $changes)) {
+            $on = filter_var($changes['history_visible'], FILTER_VALIDATE_BOOLEAN);
+            if ($on !== !empty($group['history_visible'])) {
+                $fields['history_visible'] = $on ? 1 : 0;
+                $notices[] = 'group:history:' . ($on ? 'on' : 'off');
+                $historyOn = $on;
+            }
+        }
         $theme = null;
         if (array_key_exists('theme', $changes)) {
             $theme = (string) $changes['theme'];
@@ -208,14 +227,23 @@ final class GroupService
             }
         }
         self::action($uid);
-        Database::transaction(static function () use ($groupId, $uid, $fields, $notices): void {
+        Database::transaction(static function () use ($groupId, $uid, $fields, $notices, $historyOn): void {
             Group::update($groupId, $fields);
+            if ($historyOn === true) {
+                Group::openHistory($groupId);
+            }
             foreach ($notices as $code) {
                 Conversation::notice($groupId, $uid, $code);
             }
         });
         if ($theme !== null) {
             Conversation::setTheme($groupId, $uid, $theme);
+        }
+        if (array_key_exists('bubble_style', $changes)) {
+            $bs = (string) ($changes['bubble_style'] ?? 'classic');
+            if (in_array($bs, ['classic', 'pill', 'sharp', 'outline', 'glass'], true)) {
+                Conversation::setBubbleStyle($groupId, $uid, $bs);
+            }
         }
         if ($disappear !== null) {
             Conversation::setDisappear($groupId, $uid, $disappear);
@@ -276,13 +304,19 @@ final class GroupService
                 Conversation::notice($groupId, $uid, 'group:add:' . (int) $person['id']);
             }
         });
+        foreach ($people['ok'] as $person) {
+            \Trevix\Models\Notification::notifyGroupEvent((int) $person['id'], $uid, 'group_added', $groupId);
+        }
         return ['added' => array_map(static fn (array $p) => (string) $p['username'], $people['ok']), 'failed' => $people['failed']];
     }
 
-    /** Quitar a alguien: los administradores quitan participantes; solo el dueño quita administradores. */
+    /**
+     * Quitar a alguien: los moderadores quitan participantes, los administradores también a moderadores y solo el
+     * dueño quita administradores.
+     */
     public static function removeMember(int $uid, array $group, int $targetId): void
     {
-        self::manager($group);
+        self::moderatorOrManager($group);
         $groupId = (int) $group['id'];
         if ($targetId === $uid) {
             throw new ActionError('Para irte del grupo usa «Salir del grupo».');
@@ -293,6 +327,9 @@ final class GroupService
         }
         if ($role === 'owner' || ($role === 'admin' && $group['viewer_role'] !== 'owner')) {
             throw new ActionError('Solo el creador del grupo puede quitar a un administrador.', 403);
+        }
+        if ($role === 'moderator' && !Group::isManager($group['viewer_role'])) {
+            throw new ActionError('Solo los administradores pueden quitar a un moderador.', 403);
         }
         self::action($uid);
         Database::transaction(static function () use ($groupId, $uid, $targetId): void {
@@ -335,6 +372,31 @@ final class GroupService
             Group::setRole($groupId, $targetId, $admin ? 'admin' : 'member');
             Conversation::notice($groupId, $uid, ($admin ? 'group:admin:' : 'group:unadmin:') . $targetId);
         });
+        if ($admin) {
+            \Trevix\Models\Notification::notifyGroupEvent($targetId, $uid, 'group_admin', $groupId);
+        }
+    }
+
+    /** Nombrar ($on = true) o quitar moderador: lo hacen el dueño y los administradores, solo sobre participantes. */
+    public static function setModerator(int $uid, array $group, int $targetId, bool $on): void
+    {
+        self::manager($group);
+        $groupId = (int) $group['id'];
+        $role = Group::role($groupId, $targetId);
+        if ($role === null) {
+            throw new ActionError('Esa persona ya no está en el grupo.', 404);
+        }
+        if ($role === 'owner' || $role === 'admin') {
+            throw new ActionError('Los administradores ya pueden moderar el grupo.');
+        }
+        if (($role === 'moderator') === $on) {
+            throw new ActionError($on ? 'Ya es moderador.' : 'No es moderador.');
+        }
+        self::action($uid);
+        Database::transaction(static function () use ($groupId, $uid, $targetId, $on): void {
+            Group::setRole($groupId, $targetId, $on ? 'moderator' : 'member');
+            Conversation::notice($groupId, $uid, ($on ? 'group:mod:' : 'group:unmod:') . $targetId);
+        });
     }
 
     /** Nuevo enlace de invitación (el anterior deja de funcionar). */
@@ -375,6 +437,7 @@ final class GroupService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'communities');
         $preview = self::preview($uid, $code);
         $group = $preview['group'];
         $groupId = (int) $group['id'];
@@ -396,13 +459,16 @@ final class GroupService
             return ['state' => 'member', 'conversation_id' => $groupId, 'message' => 'Te uniste al grupo.'];
         }
         Group::addRequest($groupId, $uid);
+        foreach (Database::connection()->query("SELECT user_id FROM conversation_participants WHERE conversation_id = $groupId AND role IN ('owner', 'admin', 'moderator') AND left_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN) as $adminId) {
+            \Trevix\Models\Notification::notifyGroupEvent((int) $adminId, $uid, 'group_request', $groupId);
+        }
         return ['state' => 'requested', 'conversation_id' => $groupId, 'message' => 'Pediste unirte. Un administrador debe aceptarte.'];
     }
 
-    /** Aceptar o rechazar una solicitud (administradores). */
+    /** Aceptar o rechazar una solicitud (administradores y moderadores). */
     public static function resolveRequest(int $uid, array $group, int $targetId, bool $approve): string
     {
-        self::manager($group);
+        self::moderatorOrManager($group);
         $groupId = (int) $group['id'];
         if (!Group::hasRequest($groupId, $targetId)) {
             throw new ActionError('Esta solicitud ya no está pendiente.', 404);
@@ -421,6 +487,7 @@ final class GroupService
             Group::addMember($groupId, $targetId);
             Conversation::notice($groupId, $uid, 'group:approve:' . $targetId);
         });
+        \Trevix\Models\Notification::notifyGroupEvent($targetId, $uid, 'group_accepted', $groupId);
         return 'Aceptaste la solicitud.';
     }
 }

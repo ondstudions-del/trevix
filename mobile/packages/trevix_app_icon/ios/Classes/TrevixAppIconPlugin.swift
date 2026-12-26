@@ -6,6 +6,11 @@ public class TrevixAppIconPlugin: NSObject, FlutterPlugin {
     let channel = FlutterMethodChannel(name: "trevix/app_icon", binaryMessenger: registrar.messenger())
     let instance = TrevixAppIconPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
+    // Pantalla siempre encendida mientras TREVIX está en primer plano (iOS lo ignora en segundo plano).
+    DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
+    NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+      UIApplication.shared.isIdleTimerDisabled = true
+    }
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

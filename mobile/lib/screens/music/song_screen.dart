@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -233,7 +234,7 @@ class _SongScreenState extends State<SongScreen> {
       child: CustomScrollView(
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          CupertinoSliverRefreshControl(onRefresh: () => Future.wait([_load(), _posts.refresh()])),
+          TxSliverRefresh(onRefresh: () => Future.wait([_load(), _posts.refresh()])),
           SliverToBoxAdapter(child: _player(s)),
           SliverToBoxAdapter(child: SectionTitle(tr('Videos con este sonido'), padding: const EdgeInsets.fromLTRB(16, 26, 16, 8))),
           ListenableBuilder(

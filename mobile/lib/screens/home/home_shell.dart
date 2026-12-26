@@ -8,7 +8,6 @@ import 'package:provider/provider.dart';
 
 import '../../core/audio.dart';
 import '../../core/background.dart';
-import '../../core/push.dart';
 import '../../core/deeplinks.dart';
 import '../../core/e2ee.dart';
 import '../../core/events.dart';
@@ -17,8 +16,10 @@ import '../../core/nav.dart';
 import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/xmas.dart';
 import '../../widgets/account_switcher.dart';
 import '../../widgets/common.dart';
+import '../../widgets/live_alert.dart';
 import '../explore/explore_screen.dart';
 import '../feed/feed_screen.dart';
 import '../music/artist_screen.dart';
@@ -28,6 +29,8 @@ import '../profile/profile_screen.dart';
 import '../auth/follow_onboarding_screen.dart';
 import '../settings/permissions_screen.dart';
 import '../stories/story_create_screen.dart';
+import '../xmas/xmas_tree_screen.dart';
+import '../xmas/xmas_widgets.dart';
 
 /// Señal para que una pestaña vuelva arriba al tocarla estando activa.
 final tabReselect = ValueNotifier<int>(-1);
@@ -48,6 +51,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     homeTabRequest.addListener(_onTabRequest);
+    XmasApi.season().catchError((_) => const XmasSeason());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final app = context.read<AppState>();
       final uid = app.me?.id;
@@ -59,8 +63,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
       if (mounted) DeepLinks.instance.attach();
       await BackgroundNotices.start();
-      // Con la clave del cifrado cargada, las notificaciones muestran el mensaje y se puede responder desde ellas.
-      if (BackgroundNotices.instant && AndroidPush.supported && uid != null) {
+      // Con la clave del cifrado cargada (del llavero o de la copia del servidor) los chats abren ya descifrados y
+      // las notificaciones muestran el mensaje y se puede responder desde ellas.
+      if (uid != null) {
         try {
           await e2ee.load(uid);
         } catch (_) {}
@@ -103,6 +108,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _select(int i) {
     HapticFeedback.selectionClick();
+    feedChromeHidden.value = false;
     if (i == 2) {
       _create();
       return;
@@ -122,6 +128,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _create() {
     final me = context.read<AppState>().me;
+    final xmas = XmasApi.cachedSeason;
+    XmasApi.season().catchError((_) => const XmasSeason());
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -198,6 +206,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
             ),
           ]),
+          if (xmas != null && (xmas.isActive || xmas.myTreeId != null)) ...[
+            const SizedBox(height: 10),
+            _XmasCreateTile(
+              hasTree: xmas.myTreeId != null,
+              onTap: () {
+                Navigator.pop(ctx);
+                openXmasTree(context);
+              },
+            ),
+          ],
           // Solo quien ya es artista ve «Subir canción»; el resto llega al Panel de artista desde Música o Ajustes.
           if (me != null && me.user.isMusicArtist) ...[
             const SizedBox(height: 10),
@@ -235,15 +253,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       },
       child: Scaffold(
         extendBody: true,
-        body: IndexedStack(index: _tab, children: pages),
-        bottomNavigationBar: Selector<AppState, int>(
-          selector: (_, s) => s.counts.activity,
-          builder: (_, activity, __) => _GlassNav(
-            index: _tab,
-            onTap: _select,
-            activity: activity,
-            avatar: Avatar(user: me.user, size: 28),
-            onProfileLongPress: () => showAccountSwitcher(context),
+        body: LiveAlertHost(
+          tab: _tab,
+          child: IndexedStack(index: _tab, children: pages),
+        ),
+        bottomNavigationBar: ValueListenableBuilder<bool>(
+          valueListenable: feedChromeHidden,
+          builder: (context, hidden, child) => AnimatedSlide(
+            offset: hidden && _tab == 0 ? const Offset(0, 1.3) : Offset.zero,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            child: child,
+          ),
+          child: Selector<AppState, int>(
+            selector: (_, s) => s.counts.activity,
+            builder: (_, activity, __) => _GlassNav(
+              index: _tab,
+              onTap: _select,
+              activity: activity,
+              avatar: Avatar(user: me.user, size: 28),
+              onProfileLongPress: () => showAccountSwitcher(context),
+            ),
           ),
         ),
       ),
@@ -446,6 +476,72 @@ class _GlassNav extends StatelessWidget {
                 child: tabs,
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Acceso a REGALOS DE NAVIDAD en la hoja «Crear»: tarjeta festiva verde pino con nieve y CTA rojo.
+class _XmasCreateTile extends StatelessWidget {
+  const _XmasCreateTile({required this.hasTree, required this.onTap});
+
+  final bool hasTree;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(20);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: r,
+        onTap: onTap,
+        child: Ink(
+          height: 78,
+          decoration: BoxDecoration(gradient: xmasPineGradient, borderRadius: r, border: Border.all(color: Tx.alpha(xmasGold, .5))),
+          child: ClipRRect(
+            borderRadius: r,
+            child: Stack(children: [
+              const Positioned.fill(child: XmasSnow(density: .8, opacity: .45)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Row(children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      color: Tx.alpha(Colors.white, .1),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: Tx.alpha(Colors.white, .18)),
+                    ),
+                    alignment: Alignment.center,
+                    child: const XmasTreeMark(size: 38),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('REGALOS DE NAVIDAD', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(14.5, weight: FontWeight.w800, color: xmasGold).copyWith(letterSpacing: .5)),
+                      const SizedBox(height: 2),
+                      Text(
+                        hasTree ? tr('Ver mi árbol y mis regalos') : tr('Crea tu árbol y recibe regalos sorpresa'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Tx.body(12.5, weight: FontWeight.w500, color: Colors.white.withValues(alpha: .85)),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(gradient: xmasRedGradient, shape: BoxShape.circle, border: Border.all(color: Tx.alpha(xmasGold, .7))),
+                    child: Icon(hasTree ? CupertinoIcons.chevron_right : CupertinoIcons.plus, size: 16, color: Colors.white),
+                  ),
+                ]),
+              ),
+            ]),
           ),
         ),
       ),

@@ -296,8 +296,8 @@ const enMessages = <String, String>{
   'Más tarde': 'Not now',
   'Olvidé mi PIN': 'I forgot my PIN',
   'Código de seguridad': 'Security code',
-  'Los mensajes y archivos de «{chat}» se cifran en los teléfonos. Para comprobarlo, comparen este código en persona o por otro medio: si es el mismo en todos los teléfonos, nadie más puede leerlos.':
-      'Messages and files in “{chat}” are encrypted on your phones. To verify, compare this code in person or some other way: if it\'s the same on every phone, no one else can read them.',
+  'Los mensajes y archivos de «{chat}» se cifran en los teléfonos. Para comprobarlo, comparen este código en persona o por otro medio: si es el mismo en todos los teléfonos, nadie se metió en el chat.':
+      'Messages and files in “{chat}” are encrypted on your phones. To verify, compare this code in person or some other way: if it\'s the same on every phone, no one has slipped into the chat.',
   'Copiar código': 'Copy code',
   'Código copiado.': 'Code copied.',
   'La otra persona aún no activó el cifrado en la app: los mensajes se enviarán sin cifrar hasta que lo haga.':

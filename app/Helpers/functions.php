@@ -110,7 +110,7 @@ function asset(string $path): string
     return url('assets/' . ltrim($path, '/')) . '?v=' . $version;
 }
 
-/** Recursos estáticos del portal OND-S (CSP exige mismo origen en ond-s.com → /trevix/assets/). */
+/** Recursos estáticos del portal OOODAAA (CSP exige mismo origen en ond-s.com → /trevix/assets/). */
 function onds_asset(string $path): string
 {
     $rel = ltrim(str_replace('\\', '/', $path), '/');
@@ -309,8 +309,11 @@ function community_url(array $community, array $query = []): string
  */
 function relation_of(array $user): array
 {
-    if (isset($user['relation'])) {
-        return $user['relation'];
+    if (isset($user['relation']) && is_array($user['relation'])) {
+        $r = $user['relation'];
+        // Follow::relation() lo llama «followed_by»; las vistas usan «follows_you».
+        $r['follows_you'] = (bool) ($r['follows_you'] ?? $r['followed_by'] ?? false);
+        return $r + ['following' => false, 'requested' => false];
     }
     $demo = $user['relationship'] ?? 'none';
     return [

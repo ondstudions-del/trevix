@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Regalos de Navidad · TREVIX</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #070B1A; }
+  canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="three.min.js"></script>
+<script src="GLTFLoader.js"></script>
+<script src="xmas-scene.js"></script>
+<script>
+  (function () {
+    function send(msg) {
+      try { window.TrevixXmas && window.TrevixXmas.postMessage(JSON.stringify(msg)); } catch (e) {}
+    }
+    var quality = /[?&]q=(low|medium|high)/.exec(location.search);
+    var scene = XmasScene.create(document.getElementById('c'), {
+      modelsBase: 'models/',
+      quality: quality ? quality[1] : undefined,
+      onProgress: function (p) { send({ t: 'progress', p: p }); },
+      onReady: function () { send({ t: 'ready', quality: scene.quality }); },
+      onGiftTap: function (g) { send({ t: 'tap', id: g.id }); },
+      onTreeTap: function () { send({ t: 'tree' }); },
+    });
+    window.xmas = {
+      setGifts: function (list) { scene.setGifts(list); },
+      addGifts: function (list) { scene.addGifts(list); },
+      openGift: function (id) { scene.openGift(id).then(function () { send({ t: 'opened', id: id }); }); },
+      focusGift: function (id) { scene.focusGift(id); },
+      pause: function () { scene.pause(); },
+      resume: function () { scene.resume(); },
+    };
+    send({ t: 'boot' });
+  })();
+</script>
+</body>
+</html>

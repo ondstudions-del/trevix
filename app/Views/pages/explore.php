@@ -173,6 +173,7 @@ $peopleTitle = $searchTerm === '' && !$isPreview ? t('Personas para seguir') : t
                         <span class="user-row__text">
                             <span class="user-row__name">
                                 <?= e($community['name']) ?>
+                                <?= !empty($community['is_verified']) ? icon('badge-check', 'verified', t('Comunidad verificada')) : '' ?>
                                 <?= $community['visibility'] === 'private' ? icon('lock', 'muted-icon', t('Comunidad privada')) : '' ?>
                             </span>
                             <span class="user-row__meta"><?= e(t($community['category'])) ?> · <?= e(compact_number($community['members_count'])) ?> <?= plural((int) $community['members_count'], 'miembro', 'miembros') ?></span>

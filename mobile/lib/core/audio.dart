@@ -124,6 +124,19 @@ class SongPlayer extends ChangeNotifier {
   static final SongPlayer instance = SongPlayer._();
 
   final AudioPlayer _player = AudioPlayer();
+  double _speed = 1.0;
+  double get speed => _speed;
+
+  Future<void> setSpeed(double s) async {
+    _speed = s;
+    notifyListeners();
+    await _serial(() => _player.setSpeed(s));
+  }
+
+  Future<void> cycleSpeed() {
+    final next = _speed < 1.25 ? 1.5 : (_speed < 1.75 ? 2.0 : 1.0);
+    return setSpeed(next);
+  }
   String? currentKey;
   bool _configured = false;
   String? error;

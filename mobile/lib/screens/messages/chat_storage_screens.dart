@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -292,7 +293,7 @@ class _ConversationStorageScreenState extends State<ConversationStorageScreen> {
           ? ErrorState(error: _error!, onRetry: _load)
           : s == null
               ? const Loading()
-              : RefreshIndicator(
+              : TxRefresh(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
                     SettingsGroup(title: tr('En este teléfono'), children: [
@@ -445,7 +446,7 @@ class _ChatStorageSettingsScreenState extends State<ChatStorageSettingsScreen> {
           ? ErrorState(error: _error!, onRetry: _load)
           : s == null
               ? const Loading()
-              : RefreshIndicator(
+              : TxRefresh(
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
                     SettingsGroup(

@@ -213,7 +213,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
     if (!await confirm(
       context,
       tr('Eliminar cuenta'),
-      tr('Se borrarán para siempre tu perfil, publicaciones, comentarios, mensajes e historias. Esta acción no se puede deshacer.'),
+      tr('Tu cuenta quedará oculta y se cerrarán todas tus sesiones. A los 30 días se borrarán para siempre tu perfil, publicaciones, comentarios, mensajes e historias. Hasta entonces puedes recuperarla iniciando sesión.'),
       action: tr('Continuar'),
       destructive: true,
     )) {
@@ -229,7 +229,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
       message: tr('Para confirmar, escribe «{username}».', {'username': me.username}),
     );
     if (username == null || !mounted) return;
-    final password = await prompt(context, tr('Confirma con tu contraseña'), hint: tr('Contraseña'), action: tr('Eliminar para siempre'), obscure: true, maxLength: 200);
+    final password = await prompt(context, tr('Confirma con tu contraseña'), hint: tr('Contraseña'), action: tr('Eliminar cuenta'), obscure: true, maxLength: 200);
     if (password == null || !mounted) return;
     try {
       final res = await api.delete('me', {'password': password, 'confirm_username': username.replaceFirst('@', '')});
@@ -357,7 +357,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
               onTap: () => push(context, const CollaboratorScreen()),
             ),
             SettingsRow(icon: CupertinoIcons.creditcard_fill, color: Tx.success, label: tr('Monedero'), onTap: () => push(context, const WalletScreen())),
-            SettingsRow(icon: CupertinoIcons.speaker_2_fill, color: Tx.accent, label: tr('OND-ADS'), subtitle: tr('Crear anuncios · botón de acción y zonas fijas'), onTap: () => push(context, const AdsSettingsScreen())),
+            SettingsRow(icon: CupertinoIcons.speaker_2_fill, color: Tx.accent, label: tr('ODA-DS'), subtitle: tr('Crear anuncios · botón de acción y zonas fijas'), onTap: () => push(context, const AdsSettingsScreen())),
             SettingsRow(icon: CupertinoIcons.gift_fill, color: const Color(0xFFF59E0B), label: tr('Regalos'), onTap: () => push(context, const GiftsScreen())),
             SettingsRow(icon: CupertinoIcons.star_fill, color: Tx.accentSoft, label: tr('Mis suscripciones'), onTap: () => push(context, const SubscriptionsScreen())),
           ]),
@@ -475,6 +475,25 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
               ),
             ),
           ]),
+          SettingsGroup(
+            title: tr('Inicio'),
+            footer: tr('Las publicaciones de tus comunidades seguirán apareciendo dentro de cada comunidad.'),
+            children: [
+              ListenableBuilder(
+                listenable: Appearance.instance,
+                builder: (context, _) => SettingsRow(
+                  icon: CupertinoIcons.person_3_fill,
+                  color: const Color(0xFFEC4899),
+                  label: tr('Ocultar «De tus comunidades»'),
+                  subtitle: tr('Quita el carrusel de comunidades del feed.'),
+                  trailing: TxSwitch(
+                    value: Appearance.instance.hideCommunityFeed,
+                    onChanged: Appearance.instance.setHideCommunityFeed,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ];
       case SettingsCategory.devices:
         return [

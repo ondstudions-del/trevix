@@ -14,6 +14,8 @@ import '../../widgets/common.dart';
 import 'admin_audit_screen.dart';
 import 'admin_communities_screen.dart';
 import 'admin_content_screen.dart';
+import 'admin_deletions_screen.dart';
+import '../../widgets/tx_refresh.dart';
 import 'admin_screen.dart';
 import 'admin_settings_screen.dart';
 import 'admin_users_screen.dart';
@@ -79,6 +81,8 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
         push(context, AdminScreen(initialTab: s.moderationTab ?? 'summary'));
       case TeamNative.appeals:
         push(context, const AdminAppealsScreen());
+      case TeamNative.deletions:
+        push(context, const AdminDeletionsScreen());
       case TeamNative.support:
         push(context, const AdminSupportScreen());
       case TeamNative.wallet:
@@ -135,7 +139,7 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
           ),
         ],
       ),
-      body: RefreshIndicator(
+      body: TxRefresh(
         onRefresh: _load,
         color: Tx.accentSoft,
         child: ListView(

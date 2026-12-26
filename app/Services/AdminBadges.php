@@ -30,7 +30,7 @@ final class AdminBadges
             'music'        => Song::pendingCount() + Song::untitledOriginalsCount(),
             'support'      => Support::openCount(),
             'appeals'      => Appeal::pendingCount(),
-            'verification' => VerificationRequest::pendingCount(),
+            'verification' => VerificationRequest::pendingCount() + (\Trevix\Models\EntityVerificationRequest::counts()['pending'] ?? 0),
             'wallet'       => Wallet::pendingCount(),
             'ads'          => Ad::reviewCount(),
             'early_access' => 0,

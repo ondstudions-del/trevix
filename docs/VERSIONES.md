@@ -9,6 +9,217 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.7 (compilación de Android 226)
+- **Chats, grupos y la web muestran los mensajes al entrar**: el servidor abre cada mensaje cifrado con la copia de la clave de cualquier participante de esa época, no solo con la clave vigente de quien mira. La app usa ese contenido aunque el teléfono aún no tenga la clave local. En la web se leen el texto, las fotos, los videos, las notas de voz y los GIF; para escribir en un chat cifrado se sigue usando la app.
+- El historial de copias de clave (`e2ee_escrow_keys`, migración 087) conserva las claves anteriores al cambiar de clave, para seguir leyendo los mensajes de épocas viejas.
+- Si ningún participante tiene guardada la clave con la que se cifró una época, esos mensajes siguen como «Mensaje no disponible» hasta que alguien que aún la tenga abra la app y la suba.
+- Al abrir un chat, la app muestra primero los mensajes guardados en el teléfono y solo pide al servidor lo nuevo. Si un teléfono todavía puede abrir una época antigua, deja esa clave del chat en el servidor (migración 089) para que la web y las demás sesiones lean esos mensajes.
+- **Publicaciones con el formato de carrusel**: varias fotos se deslizan y se asoma la siguiente; una nota corta de solo texto va en un marco discontinuo; la foto con música muestra el título y el artista; la publicación solo con música muestra la portada y el disco, y la letra si la canción la tiene o si el texto son varias líneas. El perfil muestra publicaciones, seguidores y siguiendo en tres tarjetas. El mismo estilo está en la web. Las acciones de TREVIX (me gusta, comentar, compartir, guardar) se mantienen.
+- El artista puede añadir la letra al subir la canción (migración 088, `songs.lyrics`).
+- Las publicaciones van sin marco, a ancho completo y separadas por una línea. Los comentarios y las respuestas se muestran sin burbuja, con las respuestas indentadas bajo el comentario original.
+
+## UNIVERSE 6.0.6 (compilación de Android 224)
+- **Nunca más contraseña ni PIN para los chats**: si ningún teléfono tiene la clave de la cuenta y el servidor no tiene copia (claves antiguas protegidas solo con PIN), la app crea una clave nueva sola y la sube; desde ahí todo se abre al instante en cualquier sesión. Los mensajes cifrados con la clave anterior no se pueden recuperar sin ese PIN y se muestran como «Mensaje no disponible».
+- Al entrar con contraseña, una copia que aún tenía el PIN antiguo pasa a una clave nueva sin pedir el PIN.
+- Sin candado ni aviso «Toca para desbloquear tus chats» / «Escribe tu contraseña una vez» en el chat.
+- Las cargas simultáneas de la clave comparten una sola (evita crear dos claves a la vez).
+
+## UNIVERSE 6.0.5 (compilación de Android 223)
+- **Todos los chats se ven al instante en cualquier sesión**: el servidor guarda una copia de la clave de los chats cifrada con un secreto que solo existe en el hosting (`config/e2ee.credentials.php`, tabla `e2ee_escrow`). El primer teléfono que tenga la clave la sube; los demás la reciben al abrir la app, sin contraseña ni PIN, y los mensajes dejan de salir con el candado. Las cuentas sin clave la crean solas.
+- **Notificaciones con el mensaje**: el servidor descifra el resumen («Hola», «📷 Foto», «🎤 Nota de voz»…) para el aviso, también en iPhone (antes decía «Mensaje cifrado»).
+- Nota: con esta copia, el cifrado deja de ser estrictamente de extremo a extremo (el servidor podría abrir los chats con su secreto).
+- Servidor: migración 086 (`e2ee_escrow`), `E2eeEscrow` (X25519 con OpenSSL, sin sodium), `GET/PUT me/keys/escrow`.
+
+## UNIVERSE 6.0.4 (compilación de Android 222)
+- **OOODAAA ADS ahora es ODA-DS** en la app y la web.
+- **Editor de la foto de perfil**: antes de subirla se puede encuadrar (mover, acercar, girar; siempre cuadrada, con la guía del círculo), aplicar filtros y añadir texto, emojis y stickers. Los GIF se suben sin editar para conservar la animación.
+- **Historias sugeridas**: al final de la barra aparecen historias públicas de cuentas sugeridas que aún no sigues, con la etiqueta «Sugerido».
+- **Más avisos para volver a la app**: quien sigue una cuenta recibe aviso de sus publicaciones nuevas aunque no haya activado la campanita (máx. 1 cada 3 h). Las sugerencias de publicaciones, personas, grupos y comunidades pasan de 1 a 5 rondas al día en horario diurno (máx. 1 cada 5 h por persona).
+- **Chats cifrados sin pedir la contraseña**: al iniciar sesión con contraseña se desbloquean solos (también si la contraseña se restableció) y con VINCRIPTAR el teléfono que autoriza envía la clave cifrada al nuevo, sin que el servidor pueda leerla. Mensajes ya no abre la pantalla de contraseña por su cuenta.
+- Servidor: migración 085 (`device_link_challenges.guest_e2ee_public`, `e2ee_box`), `Story::suggestedTray`, `ProfileAlert::fire` avisa a seguidores, cron de sugerencias `0 12,15,18,21,0 * * *` (UTC).
+
+## UNIVERSE 6.0.3 (compilación de Android 221)
+- **Notificaciones con su acción**: se acabó el aviso genérico «TREVIX tiene actividad nueva para ti». La columna `notifications.type` seguía siendo ENUM (la migración 080 no se había aplicado) y los tipos nuevos se guardaban vacíos; la migración 084 la pasa a texto y recupera los 426 avisos afectados.
+- **Verificado de grupo o comunidad**: el aviso muestra la foto y el nombre del grupo/comunidad y al tocarlo lo abre. El verificado de perfil abre tu perfil con la insignia.
+- **Panel › Usuarios**: fotos de perfil (antes salían iniciales), insignia de verificado, seguidores, etiquetas (restringida, en eliminación, reportes) y filtros «Restringidos» / «En eliminación». La ficha tiene portada, foto, estadísticas, correo, fecha de registro y las partes restringidas.
+- **Restricciones parciales que sí se aplican**: los mensajes cifrados, reenvíos, respuestas a historias y notas, abrir chats, notas, crear comunidades, unirse a grupos por enlace y los regalos de Navidad ahora respetan la restricción.
+- **Panel › Verificado**: pestaña «Grupos y comunidades» con foto, miembros, descripción, quién lo pidió y botones Verificar/Rechazar.
+- **Agregar seguidores** (administradores, app y web): por @usuario o cuentas activas al azar (máx. 1000).
+- **Cuentas ancladas** (administradores, app y web): toda cuenta nueva las sigue automáticamente al registrarse (hasta 20).
+- **OND-S ahora es OOODAAA**: nuevo nombre y logotipo (blanco en modo oscuro, azul en modo claro) en la pantalla de inicio, Ajustes y la web; OND-ADS pasa a OOODAAA ADS.
+- Servidor: migración 084 (`notifications.type` VARCHAR, tabla `anchored_accounts`), `FollowerAdminService`, rutas `admin/users/{id}/followers`, `admin/users/{id}/anchor`, `admin/anchored`; `admin/entity-verification?status=`.
+
+## UNIVERSE 6.0.2 (compilación de Android 220)
+- **Chats estilo WhatsApp iOS**: con pocos mensajes la conversación empieza arriba (aviso de cifrado, fecha y mensajes seguidos) y el último mensaje ya no queda tapado por la barra de escribir.
+- **Pantalla siempre encendida** mientras TREVIX está en primer plano (Android y iOS); al salir de la app vuelve a apagarse sola.
+- **Eliminación de cuentas en 30 días**: al eliminar la cuenta (la persona, un moderador/administrador o el sistema) queda oculta y sin sesiones; se borra por completo a los 30 días.
+- **Recuperar o apelar**: si la persona la eliminó, puede recuperarla al iniciar sesión; si la eliminó el equipo, puede enviar una apelación (también para suspensiones).
+- **Verificadores**: el equipo genera un código de un solo uso (24 h) para que un verificador revise la cuenta en solo lectura durante 2 h (perfil, grupos, comunidades, mensajes no cifrados, publicaciones); cada acceso queda registrado.
+- **Retención legal** (solo administradores): impide el borrado mientras exista una orden judicial u obligación legal.
+- Servidor: migración 083, `AccountDeletionService`, rutas `admin/deletions`, `admin/users/{id}/delete|restore|legal-hold|review-code|review`, `admin/review/redeem`, `auth/restore`.
+
+## UNIVERSE 6.0.1 (compilación de Android 219)
+- **Aviso de cifrado arriba**: en los chats cifrados la tarjeta amarilla queda siempre al inicio de la pantalla (antes quedaba a media pantalla con pocos mensajes).
+- **Botón para bajar (como WhatsApp iOS)**: al subir en una conversación aparece un círculo con flecha que lleva a los últimos mensajes.
+- **Videos de cualquier duración en el chat** mientras pesen hasta 1 GB; el recorte deja elegir un tramo de hasta 5 minutos. Los de visualización única siguen hasta 128 MB. En chats cifrados, los archivos de más de 48 MB se cifran y descifran por partes de 1 MB directo en disco, sin cargarlos en memoria.
+- **Notas de voz de hasta 5 minutos.**
+- **Feed sin distracciones**: al bajar se ocultan la barra superior y la inferior; vuelven al subir, cerca del inicio o tras 2 segundos quieto.
+- **Pestañas del feed centradas** y «Amigos» unido a «Siguiendo» (las publicaciones de amigos ya salen ahí).
+- **Tirar para actualizar en toda la app**: el «#» del logo se dibuja al tirar y se anima en bucle mientras carga, en el feed, perfiles, notificaciones, explorar, mensajes, ajustes y paneles.
+- **Teclado de emojis y stickers**: las pestañas quedan centradas verticalmente en la píldora.
+- **Enlaces**: la tarjeta del enlace ya no aparece cuando la publicación tiene fotos o video.
+- **Servidor**: videos del chat hasta 1 GB sin límite de duración, archivos cifrados hasta 1 GB y notas de voz hasta 5 minutos.
+
+## ByCar 6.0 (compilación de Android 218)
+- **Vista previa de cualquier enlace**: publicaciones (también las que llevan fotos), el editor de publicaciones y los chats muestran una tarjeta con imagen, título, descripción y sitio de cualquier enlace (Open Graph), cargada por el servidor con protección contra direcciones internas y caché de 12 horas.
+- **Tirar para actualizar con la marca**: el feed y todas las listas paginadas muestran el logo de TREVIX dentro de un anillo con el degradado que se llena al tirar, vibra al armarse y gira mientras carga.
+- **Feed que se adapta al formato**: las fotos se enmarcan según su proporción real (de 3:4 vertical a 1.91:1 panorámica, midiendo la imagen si el servidor no tiene sus medidas); las muy altas o muy anchas se ven completas sobre su propio fondo difuminado, sin recortes.
+- **Teclado de emojis y stickers renovado**: barra de pestañas tipo píldora con indicador en degradado de marca, iconos rellenos en la pestaña activa, animación suave y vibración al cambiar.
+- **Aviso de cifrado al empezar el chat (como WhatsApp)**: los chats y grupos cifrados muestran arriba una tarjeta amarilla con candado; al tocarla se abre el código de seguridad.
+- **Reacción rápida predeterminada ❤️** en lugar de 🖤 (app, web y servidor). Quien ya personalizó sus reacciones las conserva.
+- Se quitó la mención a Facebook en «Fondo de la publicación».
+- **Servidor**: ruta `GET link-preview` (límite 400 por hora) y `LinkPreviewService`.
+
+## ByCar 5.9 (compilación de Android 217)
+- **Cifrado de chats completos con tu contraseña**: ya no hay PIN ni candados por mensaje. Al iniciar sesión con tu contraseña de TREVIX, tus chats y grupos quedan cifrados y desbloqueados en el teléfono; al cambiar la contraseña la clave se vuelve a proteger sola. Las cuentas que tenían PIN lo escriben una última vez y pasan a la contraseña. Todos los chats y grupos se cifran en cuanto todos sus miembros tienen la app.
+- **Chats guardados en el teléfono (como WhatsApp)**: un archivo por chat (hasta 120 chats y 400 mensajes cada uno), incluidos los mensajes nuevos que llegan con el chat abierto y los cifrados ya descifrados; abren al instante sin volver a cargarse. Se borran al cerrar sesión.
+- **Quién reaccionó**: al tocar las reacciones de un mensaje se abre la lista de personas con su emoji y pestañas por emoji; tocar la tuya la quita.
+- **Emojis TREVIX en toda la app**: la fuente Twemoji va como respaldo de Inter y Space Grotesk, así que nombres, vistas previas, notificaciones, campos y cualquier texto muestran los mismos emojis.
+- **Teclado de emojis mejorado**: buscador por palabras en español, inglés y portugués («sonri», «amor», «fiesta», «jaja»…) con resultados ordenados, barra de categorías con indicador de marca y estado vacío más claro.
+- **Traducción de chats en tiempo real**: los mensajes de otras personas en chats y grupos se muestran en el idioma de la app, traducidos con IA en lote (los cifrados se traducen sin guardarse en el servidor). Se puede apagar en Ajustes › Apariencia › Accesibilidad › «Traducción de chats».
+- **Servidor**: migración 082 (`message_translations`), rutas `POST messages/translate`, `GET messages/{id}/reactions` y `POST me/keys/password`; la traducción de publicaciones también admite portugués.
+
+## ByCar 5.8 (compilación de Android 216)
+- **Teclado de emojis que no se cierra**: al tocar un emoji se escribe y el teclado sigue abierto; arriba se ve el mensaje con botón de borrar y de enviar (como en WhatsApp).
+- **Insignias y moderadores en grupos**: el creador, los administradores y los moderadores llevan su insignia junto al nombre en el chat y en la lista de miembros. Los administradores pueden nombrar moderadores, que borran mensajes de otros, quitan participantes y aceptan solicitudes.
+- **Historial para los nuevos**: nuevo ajuste del grupo «Los nuevos ven los mensajes anteriores» (no disponible en grupos cifrados).
+- **«Escribiendo…» con foto**: en los grupos se ven las fotos de quienes escriben junto a la burbuja de los puntos.
+- **Grupos privados protegidos**: solo los administradores pueden reenviar fuera o guardar fotos; los demás solo reenvían dentro del mismo grupo (lo valida también el servidor).
+- **Selección múltiple estilo WhatsApp iOS**: «Seleccionar» en el menú de un mensaje para marcar varios (videos, fotos, audios, textos) y reenviarlos, copiarlos o eliminarlos a la vez.
+- **Servidor**: migración 081 (rol «moderator» y columna `history_visible`), ruta `groups/{id}/moderators/{id2}` y `typing_users` en el sondeo del chat.
+
+## ByCar 5.7 (compilación de Android 215)
+- **Reenviar videos y mensajes a grupos**: desde «Reenviar» ahora se puede enviar a grupos además de a personas; el servidor valida la membresía y copia el video.
+- **Videos de hasta 5 minutos en chats y grupos** (300 s, 128 MB). Si el video es más largo, se abre el editor con el recorte listo.
+- **Editor de video estilo WhatsApp iOS** antes de enviar: recortar la duración (hasta 5 min), cambiar la proporción (Original, 1:1, 4:5, 9:16, 16:9), aplicar filtros (Vívido, Cálido, Frío, B&N, Vintage, Cine, Noir, Suave, Neón) y agregar letras arrastrables con color y fondo píldora. El video editado se procesa en el teléfono y se envía ya listo.
+
+## ByCar 5.6 (compilación de Android 214)
+- **Notificaciones más frecuentes y útiles**: nuevos avisos de grupo (te añadieron, solicitud para unirse, solicitud aceptada y nombramiento como administrador), publicaciones de amigos, sugerencias de grupos públicos y contenido que te puede interesar, con iconos propios y apertura directa al tocarlos. En vivo, las notificaciones de amigos y de personas que sigues siguen llegando al instante con push.
+
+## ByCar 5.5 (compilación de Android 213)
+- **Adiós a «SQLSTATE[HY000] [2002] Operation not permitted»**: el hosting rechaza más de 20 conexiones nuevas a MySQL por segundo y el sondeo de la app llegaba a 60–130. Ahora la app consulta contadores cada 5 s (antes 3 s), la sesión cada 30 s (antes en cada vuelta), la config cada 60 s, llamadas entrantes cada 8 s (el push avisa al instante), el chat abierto cada 1,5–2,5 s (antes 1 s) y la bandeja cada 10 s; además no se encadenan consultas si la anterior sigue en curso.
+- **Servidor**: conexiones MySQL persistentes por socket Unix (cada proceso PHP reutiliza la suya) y un único reintento escalonado si el hosting frena; arreglado el error de intereses («updated_at» ambiguo) y el aviso «follows_you» en perfiles y botones de seguir.
+
+## ByCar 5.4 (compilación de Android 212)
+- **APK más liviano**: las librerías nativas van comprimidas en el APK directo (descarga de ~106 MB a ~54 MB); el AAB de Google Play no cambia. Música de bienvenida en AAC (1,9 MB → 1,3 MB).
+- **REGALOS DE NAVIDAD más rápido**: modelos 3D optimizados (5,2 MB → 2,3 MB de descarga única y ~150 MB → ~20 MB de memoria de video), regalos ligeros cuando el árbol tiene muchos, matrices fijas en las piezas, 30 fps en teléfonos de gama baja y vista previa con resolución limitada.
+- **Servidor**: el feed web ya no hace una consulta por tarjeta para saber si es publicación navideña y la temporada se calcula una sola vez por petición.
+
+## ByCar 5.3 (compilación de Android 211)
+- **REGALOS DE NAVIDAD, nuevo diseño**: sin emojis en botones ni textos; árbol dibujado propio, paleta navideña (rojo, verde pino y dorado) y nieve en la tarjeta del feed, el acceso de «Crear» y los botones de la temporada.
+- **Dejar un regalo**: vista previa 3D en vivo del regalo (papel, tamaño, textura, moño y etiqueta «Para …») que gira y se puede arrastrar; se actualiza con cada opción.
+- **Crear tu árbol**: portada con estilo TREVIX, vista previa de cómo se verá la publicación, tarjetas de visibilidad y «Cómo funciona» con iconos.
+- **Web**: misma limpieza de emojis y colores navideños en `xmas.php` y en la tarjeta del feed.
+
+## ByCar 5.2 (compilación de Android 210)
+- **REGALOS DE NAVIDAD** (1 dic → 1 ene, hora de Bogotá): publicación especial con árbol 3D (luces, estrella, nieve y regalos que se acumulan), «DEJAR UN REGALO» con valores de US$ 0,20 a US$ 5, color, tamaño, textura, moño y nota; varios regalos por envío con resumen antes de pagar.
+- **Regalos secretos**: quien recibe solo ve cuántos tiene hasta que termina la temporada; después los abre uno a uno con animación 3D y el valor (menos la comisión) se acredita al monedero.
+- **Mis regalos de Navidad**: recibidos, enviados y recuerdos de cada temporada; aviso «🎁 ¡Has recibido un regalo de Navidad!» y «🎄 ¡ES HORA DE ABRIR TUS REGALOS!».
+- Los modelos 3D se descargan una sola vez al teléfono y se reutilizan sin volver a pedirlos al servidor.
+- **Servidor**: migración 079 (temporadas, árboles, regalos y libro mayor), API `xmas/*`, página web `xmas.php` y panel › Navidad. Detalles en `docs/REGALOS_NAVIDAD.md`.
+
+## ByCar 5.1 (compilación de Android 202)
+- **Notas de voz**: estilo WhatsApp iOS con ondas y punto de avance (tocar o arrastrar para adelantar); velocidad 1× / 1.5× / 2× con animación de rebote, onda y degradado de marca.
+- **Editor de chats**: recorte de proporción en fotos (Original, 1:1, 4:5, 16:9, 9:16) y en videos, más recorte de duración del video.
+- **Música**: buscador con filtros por fuente (Todo, TREVIX, Audius, Free To Use, Sonidos) y género, búsquedas recientes y botón para limpiar; Audius disponible en publicaciones, reels, historias, perfil y notas.
+- **Servidor**: corregido el error de MySQL «group_chats doesn't exist» en Notificaciones y la columna `bubble_style` de los chats.
+
+## ByCar 5.0 (compilación de Android 201)
+- **Comunidades y grupos verificados**: insignia en la app y aviso específico cuando TREVIX verifica o rechaza tu comunidad o grupo.
+- **Grupos**: verificado y candado de administrador junto al nombre en los mensajes.
+- **Chats**: 5 estilos de burbujas por chat, visibles para ambas cuentas.
+- **Ajustes**: «Ocultar De tus comunidades» en Apariencia y accesibilidad; búsqueda de ajustes sin tildes y por varias palabras.
+- **Perfil**: el nombre queda centrado en la barra al deslizar.
+
+## ByCar 5.0 (compilación de Android 200)
+- **Chats**: tocar fuera del mensaje cierra el menú; la hora ya no tapa emojis ni stickers; la cámara de la barra abre la biblioteca TREVIX (fotos, videos, cámara y grabar video).
+
+## ByCar 5.0 (compilación de Android 199)
+- **Chats estilo WhatsApp iOS**: burbujas con colita, hora y palomitas dentro (cian al leer), respuesta citada dentro de la burbuja, nombres de grupo en color.
+- **Barra de mensajes**: ＋ · campo con stickers · cámara y micrófono; al escribir aparece el círculo de enviar con animación; barra translúcida.
+- **Mantener pulsado**: reacciones arriba, burbuja destacada y menú contextual iOS compacto alineado al mensaje.
+- **Teclado de emojis estilo iOS**: desplazamiento continuo por secciones, barra de categorías monocroma y selector de tono de piel.
+- **Skeleton**: visible al abrir Chats (lista y fila de cuentas) y Notificaciones.
+
+## ByCar 5.0 (compilación de Android 198)
+- **Chats**: el 👍 de la barra se cambia por un botón animado de grabar audio (vacío) / enviar (con texto).
+- **Arranque**: el logo se dibuja, espera 3 s y entra; skeleton del feed y «De tus comunidades» solo los primeros 3 s.
+- **Ajustes › Apariencia y preferencias**: opción para ocultar «De tus comunidades» del inicio.
+- **Perfiles**: carga con el logo que se dibuja; skeleton solo en las publicaciones.
+- **Skeletons**: lista de chats, fila de personas bajo el buscador y notificaciones (no dentro de la conversación).
+
+## ByCar 5.0 (compilación de Android 196)
+- **Teclado de emojis**: diseño premium, categorías en chips, fila rápida y cuadrícula más fluida.
+- **Gestos animados**: al tocar, el emoji hace saludo/onda/salto/fiesta (estilo emotes); mantener pulsado elige el gesto.
+- **Emojis TREVIX**: catálogo 3998+ con restricción al teclado propio (atribución Twemoji solo en políticas).
+
+## OND 4.5.14 (compilación de Android 195)
+- **UX premium**: skeleton + shimmer en feed, comunidad, perfil, chats y notificaciones; splash con logo que se dibuja.
+- **Likes**: actualización optimista + animación de corazón satisfactoria.
+- **Chats**: menú de mensaje con modal borroso; avisos in-app inteligentes (LiveAlert) sin molestar en bandeja/chat.
+- **404**: pantalla clara cuando el contenido ya no existe.
+- **Emojis TREVIX**: catálogo (3998+) con 10 categorías; teclado propio; solo se admiten emojis del teclado TREVIX.
+
+## OND 4.5.13 (compilación de Android 194)
+- **Comunidades**: guardar configuración funciona; interruptores y opciones se seleccionan bien (TxSwitch).
+- **Verificación**: el administrador principal puede solicitar verificación de comunidad o grupo desde ajustes.
+
+## OND 4.5.12 (compilación de Android 193)
+- **Modo mantenimiento**: aviso a pantalla completa sin cerrar sesión; al desactivar se envía push «TREVIX ya está disponible».
+- **Sesión web**: ya no se cierra por inactividad; cookie persistente 30 días.
+
+## OND 4.5.11 (compilación de Android 192)
+- **Reels más fluidos**: cola de precarga (no se pierde el siguiente), controllers ±2, prefetch al abrir lista.
+- **Búsqueda**: hub con sugerencias de amistad, lives en vivo, grupos y comunidades; diseño con tokens TREVIX.
+- **Explorar**: API incluye grupos públicos sugeridos.
+
+## OND 4.5.10 (compilación de Android 191)
+- **Moderación +18 / explícito**: moderadores marcan publicaciones y perfiles; aviso una sola vez por autor al entrar al perfil o ver el post.
+- **Reels**: precarga más ligera (ventana actual+siguiente, máx. 2 descargas, caché sin repetir).
+- **Notificaciones**: textos de publicación nueva por tipo (reel/foto/video) y headline push más natural («Carlos publicó…»).
+
+## OND 4.5.9 (compilación de Android 190)
+- **ANR**: menos trabajo en el hilo UI (sin `existsSync` en build, poll sin setState vacío, progreso de subida con throttle).
+- **OBS Ingress**: purga de cuota más corta (un solo CreateIngress tras liberar slots).
+
+## OND 4.5.8 (compilación de Android 189)
+- **Chat más fluido**: envío optimista de foto/video/voz/GIF con progreso %; el composer no se bloquea.
+- **Presencia**: «escribiendo…» y «grabando audio…»; poll ~1 s con el chat abierto.
+- **Recepción inmediata**: push FCM refresca el chat y la bandeja al instante.
+- **Offline**: outbox durable (reenvío al volver online), más caché de chats/media, previews locales sin parpadeo.
+
+## OND 4.5.7 (compilación de Android 188)
+- **Audio de lives por bocinas**: OBS, cámara y chat de voz usan audio multimedia (no modo llamada/auricular); las llamadas sí usan el perfil de teléfono.
+- **Compartir live**: `livekit-live.php` abre en web; invitados ven login/registro para mirar en vivo; con cuenta se reproduce en 16:9 con pantalla completa tipo YouTube.
+- **Regalos en live**: la alerta desaparece a los 6 s si no llegan más regalos.
+- **Chat del live**: solo se muestran los 3 comentarios más recientes, en burbujas compactas.
+
+## OND 4.5.6 (compilación de Android 187)
+- **OBS más fluido**: Ingress LiveKit en 720p HIGH_MOTION (~2,5 Mbps, 3 capas); guía en la app (CBR, bitrate, keyframe); la app pide la capa de video de más detalle.
+
+## OND 4.5.5 (compilación de Android 186)
+- **Inglés completo**: se cubren los textos de la app que faltaban en el diccionario EN.
+- **Português**: nuevo idioma en Ajustes (y en la web); fechas/números adaptados.
+
+## OND 4.5.4 (compilación de Android 185)
+- **Comentarios con stickers**: se quita GIF; solo stickers (icono de cara) en publicación, reels y foto de perfil.
+- **Música del feed**: si la silenciaste, al abrir la app o una publicación ya no vuelve a sonar.
+- **Videos en historias**: antes de publicar se abre el editor de duración (recortar), con herramienta Recortar.
+
+## OND 4.5.3 (compilación de Android 184)
+- **Imagen en comentarios**: se guarda y muestra correctamente al comentar con foto (bug del flag de upload PHP).
+- **Editar comentarios y mensajes cuando sea**: sin límite de tiempo; tras editar aparece la etiqueta **EDITADO**.
+
 ## OND 4.5.2 (compilación de Android 183)
 - **Push de actividad fiable**: los avisos de seguidores, likes, comentarios y menciones van dentro del FCM (como los mensajes), no solo un «sync» vacío que a veces no despertaba la app.
 - **Textos naturales**: p. ej. «Carlos te ha seguido», «le ha gustado tu publicación», «quiere seguirte».

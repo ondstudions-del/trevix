@@ -5,7 +5,7 @@ use Trevix\Core\View;
 use Trevix\Services\WalletService;
 
 /**
- * OND-ADS: revisión de anuncios pagados, activos, historial y ajustes.
+ * ODA-DS: revisión de anuncios pagados, activos, historial y ajustes.
  *
  * @var string     $tab
  * @var array|null $totals    Ad::totals() (null en la vista previa)
@@ -29,7 +29,7 @@ $statusChip = static fn (string $status): string => match ($status) {
     default    => 'chip--danger',
 };
 ?>
-<section class="stat-grid" aria-label="<?= e(t('Resumen de OND-ADS')) ?>">
+<section class="stat-grid" aria-label="<?= e(t('Resumen de ODA-DS')) ?>">
     <?php foreach ($cards as [$iconName, $label, $key, $isMoney]): ?>
         <article class="stat-card">
             <span class="stat-card__icon"><?= icon($iconName) ?></span>
@@ -40,7 +40,7 @@ $statusChip = static fn (string $status): string => match ($status) {
     <?php endforeach; ?>
 </section>
 
-<nav class="admin-tabs" aria-label="<?= e(t('Secciones de OND-ADS')) ?>">
+<nav class="admin-tabs" aria-label="<?= e(t('Secciones de ODA-DS')) ?>">
     <?php foreach (AdsController::TABS as $key => $label): ?>
         <a class="<?= cx('admin-tabs__item', ['is-active' => $tab === $key]) ?>" href="<?= e(url('admin/ads.php', ['tab' => $key === 'pending' ? null : $key])) ?>"
             <?= $tab === $key ? 'aria-current="page"' : '' ?>><?= e(t($label)) ?></a>
@@ -52,10 +52,10 @@ $statusChip = static fn (string $status): string => match ($status) {
         <?= csrf_field() ?>
         <input type="hidden" name="action" value="save_settings">
         <header class="panel__head">
-            <h2><?= icon('megaphone') ?> <?= e(t('Ajustes de OND-ADS')) ?></h2>
+            <h2><?= icon('megaphone') ?> <?= e(t('Ajustes de ODA-DS')) ?></h2>
         </header>
         <fieldset class="admin-settings__body"<?= $disabled ?>>
-            <legend class="sr-only"><?= e(t('Ajustes de OND-ADS')) ?></legend>
+            <legend class="sr-only"><?= e(t('Ajustes de ODA-DS')) ?></legend>
             <p class="admin-setting__text">
                 <?= e(t('Cada día pagado, el anuncio se muestra en el feed a entre {min} y {max} personas distintas. Al terminar, por cada día que no llegó al mínimo se devuelve la parte proporcional. Los cambios se aplican a las campañas nuevas.', [
                     'min' => $settings['reach_min'], 'max' => $settings['reach_max'],

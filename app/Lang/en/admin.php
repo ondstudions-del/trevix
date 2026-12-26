@@ -36,7 +36,7 @@ return [
     'Abrir menú' => 'Open menu',
     'Monedero' => 'Wallet',
     'Regalos' => 'Gifts',
-    'OND-ADS' => 'OND-ADS',
+    'ODA-DS' => 'ODA-DS',
     'Avisos push' => 'Push alerts',
     'Acceso Anticipado' => 'Early Access',
     '{n} recargas o retiros por revisar' => '{n} top-ups or withdrawals to review',

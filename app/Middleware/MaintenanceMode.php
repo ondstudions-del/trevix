@@ -27,12 +27,12 @@ final class MaintenanceMode
             return;
         }
 
-        $message = t('TREVIX está en mantenimiento. Vuelve a intentarlo en un rato.');
+        $message = t('TREVIX está en mantenimiento. Estamos mejorando la plataforma; tu sesión se mantiene abierta.');
         http_response_code(503);
         header('Retry-After: 600');
         if (Request::wantsJson()) {
             header('Content-Type: application/json; charset=utf-8');
-            echo json_encode(['ok' => false, 'error' => $message], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['ok' => false, 'error' => $message, 'code' => 'maintenance'], JSON_UNESCAPED_UNICODE);
             exit;
         }
         View::render('pages/maintenance', [

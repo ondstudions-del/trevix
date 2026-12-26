@@ -100,7 +100,18 @@ final class LiveKitController extends AdminController
             AuditLog::record((int) $staff['id'], 'settings.update', 'agora', null, [
                 'obs_provider' => ['', $result['obs_provider']],
             ]);
-            Session::flash('success', 'Agora OBS configurado.');
+            if ($result['obs_provider'] === 'agora') {
+                try {
+                    $probe = \Trevix\Services\Agora\AgoraObsGateway::createStreamingKey('trevix-obs-check', 999999);
+                    \Trevix\Services\Agora\AgoraObsGateway::deleteStreamingKey($probe['stream_key']);
+                    Session::flash('success', 'Agora OBS configurado y verificado. OBS ya usa Agora Media Gateway.');
+                } catch (\Throwable $e) {
+                    AppSetting::set('obs_ingest_provider', 'livekit');
+                    Session::flash('error', 'Credenciales guardadas, pero Agora las rechazó: ' . $e->getMessage() . ' OBS sigue en LiveKit.');
+                }
+            } else {
+                Session::flash('success', 'Agora OBS configurado.');
+            }
         } catch (DomainException $e) {
             Session::flash('error', $e->getMessage());
         }

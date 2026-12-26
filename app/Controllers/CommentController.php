@@ -49,7 +49,8 @@ final class CommentController extends Controller
         $postId = (int) Request::text('post_id');
         $back = $postId > 0 ? url('post.php', ['id' => $postId]) . '#comentarios' : url('feed.php');
         $media = null;
-        if (!empty($_FILES['image']['error']) && (int) $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $imgErr = (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (isset($_FILES['image']) && $imgErr !== UPLOAD_ERR_NO_FILE) {
             try {
                 $stored = MediaUpload::storeCommentImage('image');
                 $media = ['path' => (string) $stored['path'], 'width' => (int) $stored['width'], 'height' => (int) $stored['height']];

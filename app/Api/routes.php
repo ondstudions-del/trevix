@@ -19,6 +19,7 @@ use Trevix\Api\Controllers\MeController as Me;
 use Trevix\Api\Controllers\MessageController as Messages;
 use Trevix\Api\Controllers\ModerationController as Moderation;
 use Trevix\Api\Controllers\MusicController as Music;
+use Trevix\Api\Controllers\YouTubeController as YouTube;
 use Trevix\Api\Controllers\NoteController as Notes;
 use Trevix\Api\Controllers\NotificationController as Notifications;
 use Trevix\Api\Controllers\PetStreakController as PetStreak;
@@ -33,6 +34,7 @@ use Trevix\Api\Controllers\ReportController as Reports;
 use Trevix\Api\Controllers\StoryController as Stories;
 use Trevix\Api\Controllers\UserController as Users;
 use Trevix\Api\Controllers\WalletController as Wallet;
+use Trevix\Api\Controllers\XmasController as Xmas;
 
 /**
  * Rutas de la API v1 (referencia completa en docs/API.md).
@@ -45,6 +47,7 @@ return [
     ['POST',   'auth/register',                      [AuthApi::class, 'register'],                 'guest'],
     ['POST',   'auth/password/forgot',               [AuthApi::class, 'forgotPassword'],           'guest'],
     ['POST',   'auth/appeal',                        [AuthApi::class, 'appeal'],                   'guest'],
+    ['POST',   'auth/restore',                       [AuthApi::class, 'restore'],                  'guest'],
     ['POST',   'auth/logout',                        [AuthApi::class, 'logout'],                   'user'],
     ['GET',    'auth/sessions',                      [AuthApi::class, 'sessions'],                 'user'],
     ['POST',   'auth/sessions/logout-others',        [AuthApi::class, 'logoutOthers'],             'user'],
@@ -211,7 +214,19 @@ return [
     ['PUT',    'users/{id}/alerts',                  [Gifts::class, 'alerts'],                     'user'],
     ['DELETE', 'users/{id}/alerts',                  [Gifts::class, 'alerts'],                     'user'],
 
-    // OND-ADS: anuncios pagados con el monedero (las tarjetas llegan en GET /feed › meta.sponsored)
+    // Regalos de Navidad 🎄 (temporada 1 dic → 1 ene; el valor y la nota son secretos hasta abrirlos)
+    ['GET',    'xmas/season',                        [Xmas::class, 'season'],                      'user'],
+    ['GET',    'xmas/assets',                        [Xmas::class, 'assets'],                      'user'],
+    ['POST',   'xmas/trees',                         [Xmas::class, 'createTree'],                  'user'],
+    ['GET',    'xmas/trees/{id}',                    [Xmas::class, 'tree'],                        'user'],
+    ['POST',   'xmas/trees/{id}/gifts',              [Xmas::class, 'send'],                        'user'],
+    ['POST',   'xmas/gifts/{id}/open',               [Xmas::class, 'open'],                        'user'],
+    ['GET',    'me/xmas/tree',                       [Xmas::class, 'myTree'],                      'user'],
+    ['GET',    'me/xmas/received',                   [Xmas::class, 'received'],                    'user'],
+    ['GET',    'me/xmas/sent',                       [Xmas::class, 'sent'],                        'user'],
+    ['GET',    'me/xmas/memories',                   [Xmas::class, 'memories'],                    'user'],
+
+    // ODA-DS: anuncios pagados con el monedero (las tarjetas llegan en GET /feed › meta.sponsored)
     ['GET',    'ads',                                [Ads::class, 'summary'],                      'user'],
     ['POST',   'ads',                                [Ads::class, 'create'],                       'user'],
     ['POST',   'ads/{id}/click',                     [Ads::class, 'click'],                        'user'],
@@ -221,6 +236,8 @@ return [
     // Música: biblioteca y panel del artista
     ['GET',    'music',                              [Music::class, 'library'],                    'user'],
     ['GET',    'music/browse',                       [Music::class, 'browse'],                     'user'],
+    ['GET',    'youtube',                            [YouTube::class, 'info'],                     'user'],
+    ['GET',    'link-preview',                       [YouTube::class, 'link'],                     'user'],
     ['GET',    'music/catalog/{type}',               [Music::class, 'catalog'],                    'user'],
     ['POST',   'music/catalog/{type}/import',        [Music::class, 'import'],                     'user'],
     ['GET',    'music/{id}',                         [Music::class, 'show'],                       'user'],
@@ -269,6 +286,7 @@ return [
     ['POST',   'posts/{id}/poll',                    [Posts::class, 'vote'],                       'user'],
     ['GET',    'posts/{id}/comments',                [Posts::class, 'comments'],                   'user'],
     ['POST',   'posts/{id}/comments',                [Posts::class, 'comment'],                    'user'],
+    ['PATCH',  'comments/{id}',                      [Posts::class, 'editComment'],                'user'],
     ['DELETE', 'comments/{id}',                      [Posts::class, 'deleteComment'],              'user'],
     ['POST',   'comments/{id}/reaction',             [Posts::class, 'react'],                      'user'],
 
@@ -335,11 +353,13 @@ return [
     ['POST',   'conversations/{id}/messages',        [Messages::class, 'reply'],                   'user'],
     ['POST',   'conversations/{id}/read',            [Messages::class, 'read'],                    'user'],
     ['POST',   'messages',                           [Messages::class, 'create'],                  'user'],
+    ['POST',   'messages/translate',                 [Messages::class, 'translate'],               'user'],
     ['GET',    'messages/recipients',                [Messages::class, 'recipients'],              'user'],
     ['PATCH',  'messages/{id}',                      [Messages::class, 'edit'],                    'user'],
     ['DELETE', 'messages/{id}',                      [Messages::class, 'destroy'],                 'user'],
     ['POST',   'messages/{id}/reaction',             [Messages::class, 'react'],                   'user'],
     ['DELETE', 'messages/{id}/reaction',             [Messages::class, 'unreact'],                 'user'],
+    ['GET',    'messages/{id}/reactions',            [Messages::class, 'reactions'],               'user'],
     ['POST',   'messages/{id}/hide',                 [Messages::class, 'hide'],                    'user'],
     ['POST',   'messages/{id}/pin',                  [Messages::class, 'pin'],                     'user'],
     ['DELETE', 'messages/{id}/pin',                  [Messages::class, 'unpin'],                   'user'],
@@ -367,8 +387,12 @@ return [
     ['PUT',    'me/keys',                            [E2ee::class, 'register'],                    'user'],
     ['PUT',    'me/keys/backup',                     [E2ee::class, 'backup'],                      'user'],
     ['POST',   'me/keys/recover',                    [E2ee::class, 'recover'],                     'user'],
+    ['POST',   'me/keys/password',                   [E2ee::class, 'checkPassword'],               'user'],
+    ['GET',    'me/keys/escrow',                     [E2ee::class, 'escrow'],                      'user'],
+    ['PUT',    'me/keys/escrow',                     [E2ee::class, 'saveEscrow'],                  'user'],
     ['GET',    'conversations/{id}/keys',            [E2ee::class, 'conversation'],                'user'],
     ['POST',   'conversations/{id}/keys',            [E2ee::class, 'rotate'],                      'user'],
+    ['POST',   'conversations/{id}/keys/keep',       [E2ee::class, 'keep'],                        'user'],
 
     // Grupos de mensajes (los mensajes usan /conversations/{id})
     ['POST',   'groups',                             [Groups::class, 'create'],                    'user'],
@@ -378,12 +402,17 @@ return [
     ['DELETE', 'groups/{id}/avatar',                 [Groups::class, 'image', 'avatar'],           'user'],
     ['POST',   'groups/{id}/cover',                  [Groups::class, 'image', 'cover'],            'user'],
     ['DELETE', 'groups/{id}/cover',                  [Groups::class, 'image', 'cover'],            'user'],
+    ['GET',    'groups/{id}/verification',           [Groups::class, 'verificationStatus'],        'user'],
+    ['POST',   'groups/{id}/verification',           [Groups::class, 'verification'],              'user'],
+    ['DELETE', 'groups/{id}/verification',           [Groups::class, 'verification'],              'user'],
     ['GET',    'groups/{id}/members',                [Groups::class, 'members'],                   'user'],
     ['POST',   'groups/{id}/members',                [Groups::class, 'addMembers'],                'user'],
     ['DELETE', 'groups/{id}/members/{id2}',          [Groups::class, 'removeMember'],              'user'],
     ['DELETE', 'groups/{id}/membership',             [Groups::class, 'leave'],                     'user'],
     ['POST',   'groups/{id}/admins/{id2}',           [Groups::class, 'admin'],                     'user'],
     ['DELETE', 'groups/{id}/admins/{id2}',           [Groups::class, 'admin'],                     'user'],
+    ['POST',   'groups/{id}/moderators/{id2}',       [Groups::class, 'moderator'],                 'user'],
+    ['DELETE', 'groups/{id}/moderators/{id2}',       [Groups::class, 'moderator'],                 'user'],
     ['POST',   'groups/{id}/invite',                 [Groups::class, 'resetInvite'],               'user'],
     ['GET',    'groups/{id}/requests',               [Groups::class, 'requests'],                  'user'],
     ['POST',   'groups/{id}/requests/{id2}/approve', [Groups::class, 'resolve', 'approve'],        'user'],
@@ -426,6 +455,9 @@ return [
     ['GET',    'communities/{key}',                  [Communities::class, 'show'],                 'user'],
     ['PATCH',  'communities/{id}',                   [Communities::class, 'update'],               'user'],
     ['PATCH',  'communities/{id}/settings',          [Communities::class, 'settings'],             'user'],
+    ['GET',    'communities/{id}/verification',      [Communities::class, 'verificationStatus'],   'user'],
+    ['POST',   'communities/{id}/verification',      [Communities::class, 'verification'],         'user'],
+    ['DELETE', 'communities/{id}/verification',      [Communities::class, 'verification'],         'user'],
     ['DELETE', 'communities/{id}',                   [Communities::class, 'destroy'],              'user'],
     ['GET',    'communities/{key}/posts',            [Communities::class, 'posts'],                'user'],
     ['GET',    'communities/{key}/products',         [Communities::class, 'products'],             'user'],
@@ -462,6 +494,7 @@ return [
     ['GET',    'admin/posts',                        [Moderation::class, 'posts'],                 'moderator'],
     ['POST',   'admin/posts/{id}/hide',              [Moderation::class, 'postAction', 'hide'],    'moderator'],
     ['POST',   'admin/posts/{id}/restore',           [Moderation::class, 'postAction', 'restore'], 'moderator'],
+    ['POST',   'admin/posts/{id}/adult',             [Moderation::class, 'postAdult'],             'moderator'],
     ['DELETE', 'admin/posts/{id}',                   [Moderation::class, 'deletePost'],            'moderator'],
     ['POST',   'admin/posts/{id}/feature',           [Moderation::class, 'feature', true],         'admin'],
     ['DELETE', 'admin/posts/{id}/feature',           [Moderation::class, 'feature', false],        'admin'],
@@ -475,12 +508,28 @@ return [
     ['POST',   'admin/users/{id}/verification',      [Moderation::class, 'verification'],          'admin'],
     ['DELETE', 'admin/users/{id}/verification',      [Moderation::class, 'verification'],          'admin'],
     ['POST',   'admin/users/{id}/warn',              [Moderation::class, 'warn'],                  'moderator'],
+    ['POST',   'admin/users/{id}/adult',             [Moderation::class, 'userAdult'],             'moderator'],
     ['POST',   'admin/users/{id}/restrict',          [Moderation::class, 'restrict'],              'moderator'],
     ['POST',   'admin/users/{id}/unrestrict',        [Moderation::class, 'unrestrict'],            'moderator'],
+    ['POST',   'admin/users/{id}/delete',            [Moderation::class, 'deleteUser'],            'moderator'],
+    ['POST',   'admin/users/{id}/restore',           [Moderation::class, 'restoreUser'],           'moderator'],
+    ['POST',   'admin/users/{id}/legal-hold',        [Moderation::class, 'legalHold'],             'admin'],
+    ['DELETE', 'admin/users/{id}/legal-hold',        [Moderation::class, 'legalHold'],             'admin'],
+    ['POST',   'admin/users/{id}/review-code',       [Moderation::class, 'reviewCode'],            'moderator'],
+    ['GET',    'admin/users/{id}/review',            [Moderation::class, 'review'],                'moderator'],
+    ['POST',   'admin/users/{id}/followers',         [Moderation::class, 'addFollowers'],          'admin'],
+    ['POST',   'admin/users/{id}/anchor',            [Moderation::class, 'anchor'],                'admin'],
+    ['DELETE', 'admin/users/{id}/anchor',            [Moderation::class, 'anchor'],                'admin'],
+    ['GET',    'admin/anchored',                     [Moderation::class, 'anchored'],              'admin'],
+    ['POST',   'admin/review/redeem',                [Moderation::class, 'redeemReview'],          'moderator'],
+    ['GET',    'admin/deletions',                    [Moderation::class, 'deletions'],             'moderator'],
     ['DELETE', 'admin/warnings/{id}',                [Moderation::class, 'revokeWarning'],         'moderator'],
     ['GET',    'admin/verification',                 [Moderation::class, 'verifications'],         'admin'],
     ['POST',   'admin/verification/{id}/approve',    [Moderation::class, 'approveVerification'],   'admin'],
     ['POST',   'admin/verification/{id}/reject',     [Moderation::class, 'rejectVerification'],    'admin'],
+    ['GET',    'admin/entity-verification',          [Moderation::class, 'entityVerifications'],   'admin'],
+    ['POST',   'admin/entity-verification/{id}/approve', [Moderation::class, 'approveEntityVerification'], 'admin'],
+    ['POST',   'admin/entity-verification/{id}/reject',  [Moderation::class, 'rejectEntityVerification'],  'admin'],
     ['GET',    'admin/appeals',                      [Moderation::class, 'appeals'],               'moderator'],
     ['POST',   'admin/appeals/{id}/accept',          [Moderation::class, 'appealResolve', 'accept'], 'moderator'],
     ['POST',   'admin/appeals/{id}/reject',          [Moderation::class, 'appealResolve', 'reject'], 'moderator'],

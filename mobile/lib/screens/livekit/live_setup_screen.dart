@@ -155,8 +155,14 @@ class _StreamStudioScreenState extends State<StreamStudioScreen> {
       _obsLoading = true;
       _obsLoadError = null;
     });
+    // Cede un frame para pintar el spinner antes de la red (evita ANR percibido al pulsar Reintentar).
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
     try {
-      final creds = await liveKitPrepareObs();
+      final creds = await liveKitPrepareObs().timeout(
+        const Duration(seconds: 25),
+        onTimeout: () => throw ApiException(0, 'timeout', tr('LiveKit tardó demasiado. Inténtalo de nuevo.')),
+      );
       if (!mounted) return;
       setState(() {
         _obsCreds = creds;

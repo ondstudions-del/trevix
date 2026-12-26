@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Trevix\Models;
 
 /**
- * OND-ADS: campañas pagadas (promocionar una publicación, una comunidad o un grupo propios, o un anuncio libre con
+ * ODA-DS: campañas pagadas (promocionar una publicación, una comunidad o un grupo propios, o un anuncio libre con
  * enlace) y las personas que vieron cada una por día de campaña. El día 0 son las primeras 24 horas desde que la
  * administración la aprobó; cada persona cuenta una sola vez por día.
  */

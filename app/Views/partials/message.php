@@ -13,7 +13,8 @@ $deleted = $message['deleted_at'] !== null;
 $reply = $message['reply'] ?? null;
 $reactions = $message['reactions']['list'] ?? [];
 $isGroup = $isGroup ?? false;
-$encrypted = !$deleted && ($message['e2ee_epoch'] ?? null) !== null;
+$encrypted = !$deleted && ($message['e2ee_epoch'] ?? null) !== null && empty($message['opened']);
+$openedMedia = !$deleted && !empty($message['opened_media']) ? (string) $message['opened_media'] : null;
 $viewOnce = !$deleted && !empty($message['view_once']);
 $onceFile = $viewOnce && \Trevix\Services\MediaUpload::isProtected($message['media_path'] ?? null);
 if (\Trevix\Services\MediaUpload::isProtected($message['media_path'] ?? null)) {
@@ -52,7 +53,7 @@ if (\Trevix\Services\MediaUpload::isProtected($message['media_path'] ?? null)) {
         <?php $onceVideo = str_starts_with((string) ($message['media_mime'] ?? ''), 'video/'); ?>
         <p class="bubble bubble--deleted"><?= icon('eye') ?> <?= e($onceVideo ? t('Video de visualización única') : t('Foto de visualización única')) ?> · <?= e($mine ? t('Enviado') : t('Ábrelo en la app TREVIX')) ?></p>
     <?php elseif ($encrypted): ?>
-        <p class="bubble bubble--deleted"><?= icon('lock') ?> <?= e(t('Mensaje cifrado de extremo a extremo')) ?> · <?= e(t('Ábrelo en la app TREVIX')) ?></p>
+        <p class="bubble bubble--deleted"><?= e(t('Mensaje no disponible')) ?></p>
     <?php else: ?>
         <?php if (($message['media_cleared_at'] ?? null) !== null): ?>
             <p class="bubble bubble--deleted"><?= icon('trash-2') ?> <?= e(t('Archivo eliminado para liberar espacio')) ?></p>
@@ -123,7 +124,8 @@ if (\Trevix\Services\MediaUpload::isProtected($message['media_path'] ?? null)) {
                 <span><?= e((string) $message['note_text']) ?></span>
             </div>
         <?php endif; ?>
-        <?php if (!empty($message['media_path']) && str_starts_with((string) $message['media_mime'], 'audio/')): ?>
+        <?php $mediaSrc = $openedMedia ?? (!empty($message['media_path']) ? url($message['media_path']) : null); ?>
+        <?php if ($mediaSrc !== null && str_starts_with((string) $message['media_mime'], 'audio/')): ?>
             <?php $seconds = (int) ($message['media_duration'] ?? 0); ?>
             <div class="voice-note" data-song-player>
                 <button type="button" class="voice-note__play js-only" data-song-toggle aria-label="<?= e(t('Reproducir nota de voz')) ?>">
@@ -132,18 +134,18 @@ if (\Trevix\Services\MediaUpload::isProtected($message['media_path'] ?? null)) {
                 </button>
                 <span class="voice-note__wave" aria-hidden="true"><?= icon('audio-lines') ?><span class="song-chip__bar"><span data-song-progress></span></span></span>
                 <span class="voice-note__time" data-song-time><?= e(sprintf('%d:%02d', intdiv($seconds, 60), $seconds % 60)) ?></span>
-                <audio preload="none" src="<?= e(url($message['media_path'])) ?>" data-start="0" data-end="0">
-                    <a href="<?= e(url($message['media_path'])) ?>"><?= e(t('Escuchar la nota de voz')) ?></a>
+                <audio preload="none" src="<?= e($mediaSrc) ?>" data-start="0" data-end="0">
+                    <a href="<?= e($mediaSrc) ?>"><?= e(t('Escuchar la nota de voz')) ?></a>
                 </audio>
             </div>
-        <?php elseif (!empty($message['media_path']) && str_starts_with((string) $message['media_mime'], 'video/')): ?>
+        <?php elseif ($mediaSrc !== null && str_starts_with((string) $message['media_mime'], 'video/')): ?>
             <div class="bubble__media bubble__media--video">
-                <video controls playsinline preload="metadata" src="<?= e(url($message['media_path'])) ?>"<?= !empty($message['media_poster']) ? ' poster="' . e(url($message['media_poster'])) . '"' : '' ?>
+                <video controls playsinline preload="metadata" src="<?= e($mediaSrc) ?>"<?= !empty($message['media_poster']) && $openedMedia === null ? ' poster="' . e(url($message['media_poster'])) . '"' : '' ?>
                     <?= !empty($message['media_width']) && !empty($message['media_height']) ? 'width="' . (int) $message['media_width'] . '" height="' . (int) $message['media_height'] . '"' : '' ?>></video>
             </div>
-        <?php elseif (!empty($message['media_path'])): ?>
-            <a class="bubble__media" href="<?= e(url($message['media_path'])) ?>" target="_blank" rel="noopener">
-                <img src="<?= e(url($message['media_path'])) ?>" alt="<?= e(t('Imagen enviada')) ?>" loading="lazy" decoding="async">
+        <?php elseif ($mediaSrc !== null): ?>
+            <a class="bubble__media" href="<?= e($mediaSrc) ?>" target="_blank" rel="noopener">
+                <img src="<?= e($mediaSrc) ?>" alt="<?= e(t('Imagen enviada')) ?>" loading="lazy" decoding="async">
             </a>
         <?php endif; ?>
         <?php if (!empty($message['gif'])): ?>

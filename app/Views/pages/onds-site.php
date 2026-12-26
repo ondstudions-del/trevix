@@ -28,9 +28,8 @@ $trevixHome = $cfg['trevix_app'];
 ?>
 <header class="onds-nav" data-onds-nav>
     <div class="container onds-nav__inner">
-        <a class="onds-nav__brand" href="<?= e($cfg['canonical'] . '/') ?>" aria-label="OND-S inicio">
-            <img class="onds-logo" src="<?= e(onds_asset('img/onds-icon.png')) ?>" alt="" width="40" height="40" decoding="async">
-            <span class="onds-nav__word">OND-S</span>
+        <a class="onds-nav__brand" href="<?= e($cfg['canonical'] . '/') ?>" aria-label="OOODAAA inicio">
+            <img class="onds-logo onds-logo--wordmark" src="<?= e(onds_asset('img/ooodaaa-white.png')) ?>" alt="OOODAAA" width="128" height="44" decoding="async">
         </a>
         <nav class="onds-nav__links" aria-label="Secciones">
             <a href="#trevix">TREVIX</a>
@@ -50,7 +49,7 @@ $trevixHome = $cfg['trevix_app'];
         <div class="container onds-hero__grid">
             <div class="onds-hero__copy">
                 <p class="onds-eyebrow">Empresa creadora de TREVIX</p>
-                <h1>OND-S · tecnología con alma, hecha para conectar personas</h1>
+                <h1>OOODAAA · tecnología con alma, hecha para conectar personas</h1>
                 <p class="onds-lead">
                     Somos el equipo detrás de <strong>TREVIX</strong>, la red social donde convergen publicaciones, historias,
                     comunidades, mensajes y lives. Aquí publicamos novedades oficiales desde
@@ -98,14 +97,14 @@ $trevixHome = $cfg['trevix_app'];
             <header class="onds-section__head onds-section__head--byperon">
                 <span class="onds-section__kicker">Roadmap</span>
                 <h2><?= e($cfg['byperon_label']) ?> · visión de producto</h2>
-                <p>Línea oficial OND-S: evolución de plataformas, betas y comunicados publicados por el equipo en TREVIX.</p>
+                <p>Línea oficial OOODAAA: evolución de plataformas, betas y comunicados publicados por el equipo en TREVIX.</p>
             </header>
             <div class="onds-byperon-banner">
                 <p class="onds-byperon-banner__label">Versión actual</p>
                 <p class="onds-byperon-banner__version" aria-hidden="true">4.0</p>
                 <div class="onds-byperon-banner__copy">
                     <h3><?= e($cfg['byperon_label']) ?> 4.0 y versiones posteriores</h3>
-                    <p>Experiencias conectadas, IA útil y productos que priorizan a las personas — el puente entre OND-S y TREVIX.</p>
+                    <p>Experiencias conectadas, IA útil y productos que priorizan a las personas — el puente entre OOODAAA y TREVIX.</p>
                 </div>
                 <a class="btn btn--glass onds-byperon-banner__cta" href="<?= e($profileUrl) ?>">Seguir @<?= e($cfg['username']) ?> en TREVIX</a>
             </div>
@@ -138,12 +137,12 @@ $trevixHome = $cfg['trevix_app'];
         <div class="container">
             <header class="onds-section__head">
                 <span class="onds-section__kicker">Plataformas</span>
-                <h2>Ecosistema OND-S</h2>
+                <h2>Ecosistema OOODAAA</h2>
                 <p>Productos y servicios públicos de la empresa. La distribución IPA es infraestructura interna y no se lista aquí.</p>
             </header>
             <ul class="onds-eco onds-eco--3">
                 <li><a href="/store/"><strong>ONDROID Store</strong><span>Tienda oficial de aplicaciones Android</span></a></li>
-                <li><a href="/splivmax/"><strong>SPLIVMAX</strong><span>Entretenimiento y streaming OND-S</span></a></li>
+                <li><a href="/splivmax/"><strong>SPLIVMAX</strong><span>Entretenimiento y streaming OOODAAA</span></a></li>
                 <li><a href="<?= e($trevixHome) ?>"><strong>TREVIX</strong><span>Red social · treviix.app</span></a></li>
             </ul>
         </div>
@@ -188,8 +187,8 @@ $trevixHome = $cfg['trevix_app'];
     <div class="container onds-footer__inner">
         <div>
             <div class="onds-footer__brand-row">
-                <img src="<?= e(onds_asset('img/onds-icon.png')) ?>" alt="" width="32" height="32" decoding="async">
-                <p class="onds-footer__brand">OND-S · <?= e($legal['country'] ?? 'Colombia') ?></p>
+                <img class="onds-logo--wordmark" src="<?= e(onds_asset('img/ooodaaa-white.png')) ?>" alt="OOODAAA" width="93" height="32" decoding="async">
+                <p class="onds-footer__brand">OOODAAA · <?= e($legal['country'] ?? 'Colombia') ?></p>
             </div>
             <p class="onds-footer__muted">Fundador: <?= e($legal['founder'] ?? '') ?> · <?= e($legal['email'] ?? '') ?></p>
         </div>

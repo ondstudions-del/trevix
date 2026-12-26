@@ -216,6 +216,107 @@ final class Follow extends Model
         );
     }
 
+    // -------------------------------------------------------------------------
+    // Administración: seguidores agregados y cuentas ancladas
+    // -------------------------------------------------------------------------
+
+    /**
+     * Ids de cuentas activas con esos @usuario, sin bloqueo con $targetId.
+     *
+     * @param list<string> $usernames
+     * @return list<int>
+     */
+    public static function activeIdsByUsername(array $usernames, int $targetId): array
+    {
+        if ($usernames === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($usernames), '?'));
+        $rows = self::fetchAll(
+            "SELECT u.id FROM users u
+             WHERE u.username IN ($in) AND u.id <> ? AND " . self::VISIBLE_USER,
+            [...$usernames, $targetId, $targetId, $targetId]
+        );
+        return array_map(static fn (array $r): int => (int) $r['id'], $rows);
+    }
+
+    /**
+     * Cuentas activas al azar que todavía no siguen a $targetId.
+     *
+     * @param list<int> $exclude
+     * @return list<int>
+     */
+    public static function randomNonFollowerIds(int $targetId, int $limit, array $exclude = []): array
+    {
+        $limit = max(1, min(1000, $limit));
+        $exclude = array_values(array_filter(array_map('intval', $exclude)));
+        $notIn = $exclude !== [] ? ' AND u.id NOT IN (' . implode(',', $exclude) . ')' : '';
+        $rows = self::fetchAll(
+            "SELECT u.id FROM users u
+             WHERE u.id <> ? AND u.role = 'user' AND " . self::VISIBLE_USER . "
+               AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = u.id AND f.following_id = ?)$notIn
+             ORDER BY RAND() LIMIT $limit",
+            [$targetId, $targetId, $targetId, $targetId]
+        );
+        return array_map(static fn (array $r): int => (int) $r['id'], $rows);
+    }
+
+    /**
+     * Las cuentas $followerIds pasan a seguir a $targetId (aunque sea privada, sin solicitud ni aviso).
+     *
+     * @param list<int> $followerIds
+     */
+    public static function addFollowers(int $targetId, array $followerIds): int
+    {
+        $added = 0;
+        foreach ($followerIds as $followerId) {
+            $followerId = (int) $followerId;
+            if ($followerId < 1 || $followerId === $targetId) {
+                continue;
+            }
+            if (self::link($followerId, $targetId)) {
+                $added++;
+                self::execute('DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?', [$followerId, $targetId]);
+            }
+        }
+        return $added;
+    }
+
+    /** @return list<int> */
+    public static function anchoredIds(): array
+    {
+        $rows = self::fetchAll(
+            "SELECT a.user_id FROM anchored_accounts a JOIN users u ON u.id = a.user_id AND u.status = 'active'
+             ORDER BY a.created_at"
+        );
+        return array_map(static fn (array $r): int => (int) $r['user_id'], $rows);
+    }
+
+    /** Cuentas ancladas con sus datos, para el panel. */
+    public static function anchoredList(): array
+    {
+        return self::fetchAll(
+            'SELECT ' . self::USER_COLUMNS . ', a.created_at AS anchored_at, ab.username AS anchored_by
+             FROM anchored_accounts a
+             JOIN users u ON u.id = a.user_id
+             LEFT JOIN users ab ON ab.id = a.added_by
+             ORDER BY a.created_at'
+        );
+    }
+
+    public static function isAnchored(int $userId): bool
+    {
+        return (bool) self::fetchValue('SELECT 1 FROM anchored_accounts WHERE user_id = ? LIMIT 1', [$userId]);
+    }
+
+    public static function setAnchored(int $userId, int $by, bool $anchored): bool
+    {
+        if ($anchored) {
+            return self::execute('INSERT IGNORE INTO anchored_accounts (user_id, added_by) VALUES (?, ?)', [$userId, $by]) > 0;
+        }
+        return self::execute('DELETE FROM anchored_accounts WHERE user_id = ?', [$userId]) > 0;
+    }
+
     private static function link(int $followerId, int $followingId): bool
     {
         if (self::execute('INSERT IGNORE INTO follows (follower_id, following_id) VALUES (?, ?)', [$followerId, $followingId]) !== 1) {

@@ -373,11 +373,11 @@ final class MeController extends ApiController
         Reply::ok(['message' => 'Tu cuenta quedó desactivada. Vuelve cuando quieras: solo tienes que iniciar sesión.']);
     }
 
-    /** DELETE /me {password, confirm_username} — eliminación definitiva. */
+    /** DELETE /me {password, confirm_username} — la cuenta entra en fase de eliminación (30 días). */
     public function destroy(): never
     {
-        SettingsService::deleteAccount($this->user(), Input::str('password', false), Input::str('confirm_username'), 'password', 'confirm_username');
-        Reply::ok(['message' => 'Tu cuenta y tu contenido se eliminaron de forma permanente.']);
+        $message = SettingsService::deleteAccount($this->user(), Input::str('password', false), Input::str('confirm_username'), 'password', 'confirm_username');
+        Reply::ok(['message' => $message, 'pending_deletion' => true]);
     }
 
     private function saveProfile(array $user, array $input, bool $removeAvatar, bool $removeCover): never

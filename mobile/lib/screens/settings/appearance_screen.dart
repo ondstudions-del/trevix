@@ -113,6 +113,26 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                   subtitle: tr('Textos y bordes más marcados.'),
                   trailing: TxSwitch(value: a.highContrast, onChanged: a.setHighContrast),
                 ),
+                SettingsRow(
+                  icon: CupertinoIcons.globe,
+                  color: Tx.cyan,
+                  label: tr('Traducción de chats'),
+                  subtitle: tr('Los mensajes en otro idioma se muestran en el idioma de la app.'),
+                  trailing: TxSwitch(value: a.chatTranslation, onChanged: a.setChatTranslation),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              title: tr('Inicio'),
+              footer: tr('Oculta el carrusel «De tus comunidades» del feed. Puedes activarlo o desactivarlo cuando quieras.'),
+              children: [
+                SettingsRow(
+                  icon: CupertinoIcons.person_3_fill,
+                  color: const Color(0xFFEC4899),
+                  label: tr('Ocultar «De tus comunidades»'),
+                  subtitle: tr('No mostrar el carrusel de comunidades en el feed.'),
+                  trailing: TxSwitch(value: a.hideCommunityFeed, onChanged: a.setHideCommunityFeed),
+                ),
               ],
             ),
           ],

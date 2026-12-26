@@ -503,10 +503,6 @@ final class Message extends Model
             || ($message['location_lat'] ?? null) !== null) {
             return false;
         }
-        $created = strtotime((string) $message['created_at']);
-        if ($created === false || time() - $created > 900) {
-            return false;
-        }
         $changed = self::execute(
             'UPDATE messages SET body = ?, edited_at = NOW(), updated_at = NOW() WHERE id = ? AND sender_id = ? AND deleted_at IS NULL',
             [$body, $id, $senderId]
@@ -562,6 +558,20 @@ final class Message extends Model
         return array_values(array_filter(array_merge(array_column($rows, 'media_path'), array_column($rows, 'media_poster'))));
     }
 
+    /** Resumen de un mensaje cifrado: el texto abierto si hay copia de alguna clave de esa época. */
+    private static function encryptedSummary(array $m): string
+    {
+        $viewer = (int) ($m['viewer_id'] ?? 0);
+        $sender = (int) ($m['sender_id'] ?? 0);
+        if ($viewer > 0 && $sender > 0 && isset($m['conversation_id'], $m['body'])) {
+            $text = \Trevix\Services\E2eeEscrow::summaryFor($viewer, $m, $sender);
+            if ($text !== null) {
+                return $text;
+            }
+        }
+        return t('Mensaje cifrado');
+    }
+
     /** Texto corto de un mensaje para vistas previas (respuestas, bandeja). */
     public static function summary(array $m): string
     {
@@ -570,7 +580,7 @@ final class Message extends Model
             !empty($m['view_once']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'video/') => t('Video de visualización única'),
             !empty($m['view_once']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'audio/') => t('Nota de voz de una sola vez'),
             !empty($m['view_once'])                                     => t('Foto de visualización única'),
-            ($m['e2ee_epoch'] ?? null) !== null                         => t('Mensaje cifrado'),
+            ($m['e2ee_epoch'] ?? null) !== null                         => self::encryptedSummary($m),
             ($m['context'] ?? null) === 'story_reaction'                => t('Reaccionó a una historia: {emoji}', ['emoji' => $m['body']]),
             !empty($m['poll'])                                          => t('📊 Encuesta'),
             ($m['body'] ?? null) !== null && $m['body'] !== ''          => mb_strimwidth((string) preg_replace('/\s+/u', ' ', (string) $m['body']), 0, 100, '…'),
@@ -594,7 +604,7 @@ final class Message extends Model
             return [];
         }
         $rows = self::fetchAll(
-            'SELECT m.id, m.sender_id, m.body, m.e2ee_epoch, m.media_path, m.media_mime, m.media_cleared_at, m.view_once, m.gif_kind,
+            'SELECT m.id, m.conversation_id, m.sender_id, m.body, m.e2ee_epoch, m.media_path, m.media_mime, m.media_cleared_at, m.view_once, m.gif_kind,
                     m.location_lat, m.deleted_at,
                     (m.expires_at IS NOT NULL AND m.expires_at <= NOW()) AS expired, (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?) AS hidden,
                     u.display_name, u.username
@@ -605,6 +615,7 @@ final class Message extends Model
         $out = [];
         foreach ($rows as $r) {
             $gone = $r['hidden'] !== null || (int) $r['expired'] === 1;
+            $r['viewer_id'] = $viewerId;
             $out[(int) $r['id']] = [
                 'id'           => (int) $r['id'],
                 'sender_id'    => $r['sender_id'] !== null ? (int) $r['sender_id'] : null,
@@ -618,6 +629,19 @@ final class Message extends Model
             ];
         }
         return $out;
+    }
+
+    /** Quién reaccionó a un mensaje (cuentas activas, la de quien mira primero). @return list<array> */
+    public static function reactors(int $messageId, int $viewerId): array
+    {
+        return self::fetchAll(
+            "SELECT u.id, u.username, u.display_name, u.avatar_path, u.is_verified, r.emoji
+             FROM message_reactions r
+             JOIN users u ON u.id = r.user_id AND u.status = 'active'
+             WHERE r.message_id = ?
+             ORDER BY (r.user_id = ?) DESC, r.created_at DESC LIMIT 500",
+            [$messageId, $viewerId]
+        );
     }
 
     /** Reacciones agrupadas por emoji y la de quien mira. @return array<int, array{list: list<array>, mine: ?string}> */

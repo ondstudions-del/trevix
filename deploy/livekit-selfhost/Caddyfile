@@ -1,0 +1,5 @@
+# TLS automático (Let's Encrypt) para la señalización wss://live.treviix.app
+# y la API Twirp que usa el PHP de TREVIX (https://live.treviix.app/twirp/...).
+live.treviix.app {
+	reverse_proxy livekit:7880
+}

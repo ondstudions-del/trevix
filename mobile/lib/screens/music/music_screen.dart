@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/audio.dart';
-import '../../core/catalog.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/paged.dart';
@@ -16,6 +13,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
+import '../../widgets/music_search_bar.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/song_chip.dart';
 import 'artist_screen.dart';
@@ -29,18 +27,13 @@ class MusicScreen extends StatefulWidget {
 }
 
 class _MusicScreenState extends State<MusicScreen> {
-  final _search = TextEditingController();
-  Timer? _debounce;
-  String? _genre;
+  MusicQuery _query = const MusicQuery();
   String _sort = 'recent';
   String? _importing;
   late Paged<CatalogEntry> _list = _make();
 
-  Paged<CatalogEntry> _make() => Paged<CatalogEntry>('music/browse', CatalogEntry.fromJson, query: {
-        'sort': _sort,
-        if (_genre != null) 'genre': _genre,
-        if (_search.text.trim().isNotEmpty) 'q': _search.text.trim(),
-      });
+  Paged<CatalogEntry> _make() => Paged<CatalogEntry>('music/browse', CatalogEntry.fromJson,
+      query: _query.toQuery(sortWhenEmpty: _sort, sortWhenTerm: _sort));
 
   void _reload() {
     final old = _list;
@@ -66,8 +59,6 @@ class _MusicScreenState extends State<MusicScreen> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _search.dispose();
     _list.dispose();
     super.dispose();
   }
@@ -76,47 +67,17 @@ class _MusicScreenState extends State<MusicScreen> {
         SliverToBoxAdapter(child: _Hero(artist: artist)),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) {
-                _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 400), _reload);
+            padding: const EdgeInsets.only(top: 6),
+            child: MusicSearchBar(
+              hint: tr('Canción o artista en TREVIX, Audius y Free To Use'),
+              onChanged: (q) {
+                _query = q;
+                _reload();
               },
-              textInputAction: TextInputAction.search,
-              style: Tx.body(15),
-              decoration: fieldDecoration(tr('Canción o artista en TREVIX, Audius y Free To Use'),
-                  prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
             ),
           ),
         ),
         ...[
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 52,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: PillChip(label: tr('Todos'), selected: _genre == null, onTap: () {
-                      _genre = null;
-                      _reload();
-                    }),
-                  ),
-                  for (final g in songGenres.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: PillChip(label: tr(g.value), selected: _genre == g.key, onTap: () {
-                        _genre = g.key;
-                        _reload();
-                      }),
-                    ),
-                ],
-              ),
-            ),
-          ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 10, 2),

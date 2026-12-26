@@ -8,9 +8,12 @@ use Trevix\Core\View;
  * @var array      $list    ['posts' => [...], 'nextUrl' => ?string]
  * @var string     $endText
  * @var array      $stories
+ * @var array      $livesByHost  lives activos indexados por host_user_id
  * @var array|null $viewer
  * @var bool       $isPreview
  */
+$livesByHost = $livesByHost ?? [];
+
 $emptyMessages = [
     'foryou'    => ['sparkles', 'Tu feed está listo para empezar', 'Crea la primera publicación o explora TREVIX para descubrir contenido.'],
     'following' => ['users', 'Aún no sigues a nadie', 'Cuando sigas a otras personas, sus publicaciones aparecerán en esta pestaña.'],
@@ -28,8 +31,8 @@ $emptyMessages = [
     </nav>
 </header>
 
-<?php if ($stories || $viewer): ?>
-    <?php View::partial('stories-bar', ['stories' => $stories, 'viewer' => $viewer]); ?>
+<?php if ($stories || $viewer || $livesByHost !== []): ?>
+    <?php View::partial('stories-bar', ['stories' => $stories, 'viewer' => $viewer, 'livesByHost' => $livesByHost]); ?>
 <?php endif; ?>
 
 <?php View::partial('composer-inline', ['viewer' => $viewer]); ?>

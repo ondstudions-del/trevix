@@ -9,7 +9,7 @@ namespace Trevix\Models;
  */
 final class Appeal extends Model
 {
-    public const TYPES = ['suspension' => 'Suspensión', 'warning' => 'Advertencia'];
+    public const TYPES = ['suspension' => 'Suspensión', 'warning' => 'Advertencia', 'deletion' => 'Eliminación de cuenta'];
 
     public const STATUSES = ['pending' => 'Pendiente', 'accepted' => 'Aceptada', 'rejected' => 'Rechazada'];
 

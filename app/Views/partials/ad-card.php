@@ -4,7 +4,7 @@ use Trevix\Core\View;
 use Trevix\Models\Ad;
 
 /**
- * Tarjeta «Patrocinado» de OND-ADS en el feed. Los toques pasan por ads.php?go=ID, que los cuenta y lleva al destino.
+ * Tarjeta «Patrocinado» de ODA-DS en el feed. Los toques pasan por ads.php?go=ID, que los cuenta y lleva al destino.
  *
  * @var array      $ad     AdService::deliver(): campaign, post, community, group, sponsor
  * @var array|null $viewer

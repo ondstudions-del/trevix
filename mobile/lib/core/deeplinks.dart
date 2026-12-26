@@ -10,7 +10,9 @@ import '../screens/share/share_in_sheet.dart';
 import '../screens/wallet/collaborator_screen.dart';
 import '../screens/wallet/gifts_screen.dart';
 import '../screens/wallet/wallet_screen.dart';
+import '../screens/xmas/xmas_tree_screen.dart';
 import 'events.dart';
+import 'fcm.dart';
 import 'i18n.dart';
 import 'livekit_incoming.dart';
 import 'livekit_nav.dart';
@@ -30,6 +32,16 @@ class DeepLinks with WidgetsBindingObserver {
   Uri? _pending;
   SharedContent? _pendingShare;
   bool _ready = false;
+  String? _lastOpened;
+  DateTime? _lastOpenedAt;
+
+  /// Recibe un enlace directo desde Android/iOS (al tocar una notificación).
+  void receive(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    _pending = uri;
+    _flush();
+  }
 
   /// Se registra antes que la app para recibir el enlace primero (el Navigator no conoce estas rutas).
   void install() {
@@ -48,7 +60,10 @@ class DeepLinks with WidgetsBindingObserver {
   /// El inicio (con sesión) avisa que ya puede abrir pantallas.
   void attach() {
     _ready = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _flush());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _flush();
+      FcmPush.consumePendingLink();
+    });
   }
 
   void detach() => _ready = false;
@@ -70,6 +85,13 @@ class DeepLinks with WidgetsBindingObserver {
     final uri = _pending;
     if (uri == null) return;
     _pending = null;
+    final key = uri.toString();
+    final now = DateTime.now();
+    if (_lastOpened == key && _lastOpenedAt != null && now.difference(_lastOpenedAt!).inMilliseconds < 1500) {
+      return;
+    }
+    _lastOpened = key;
+    _lastOpenedAt = now;
     if (uri.scheme == 'file') {
       ShareIn.fromFileUri(uri).then((content) {
         if (content != null) share(content);
@@ -115,6 +137,9 @@ class DeepLinks with WidgetsBindingObserver {
         push(context, const EventsScreen());
       case 'messages.php' when (int.tryParse(q['c'] ?? '') ?? 0) > 0:
         openChat(context, int.parse(q['c']!));
+      case 'messages.php':
+        Navigator.of(context).popUntil((r) => r.isFirst);
+        homeTabRequest.value = 2;
       case 'g.php' when (q['c'] ?? '').isNotEmpty:
         openGroupInvite(context, q['c']!);
       case 'wallet.php' || 'wallet':
@@ -125,6 +150,9 @@ class DeepLinks with WidgetsBindingObserver {
         });
       case 'ads.php':
         push(context, AdsScreen(mine: q['tab'] == 'mine' || uri.fragment.startsWith('anuncio-')));
+      case 'xmas.php':
+        final tree = int.tryParse(q['tree'] ?? '') ?? 0;
+        openXmasTree(context, treeId: tree > 0 ? tree : null);
       case 'gifts.php':
         push(context, GiftsScreen(tab: const {'mine', 'received', 'sent'}.contains(q['tab']) ? q['tab']! : 'shop'));
       case 'stories.php' when (q['u'] ?? '').isNotEmpty:

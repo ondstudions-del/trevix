@@ -184,12 +184,15 @@ final class LiveKitService
         } catch (ActionError $e) {
             if (self::isIngressQuotaError($e)) {
                 throw new ActionError(
-                    'Cuota de Ingress agotada en LiveKit. Espera 5–15 min sin crear otro RTMP, o amplía el plan Ingress en livekit.io.',
+                    'Cuota de Ingress agotada en LiveKit (máx. 2 en el plan gratis). Borra Ingress huérfanos en livekit.io › Ingress, o amplía el plan.',
                     503,
                 );
             }
             throw $e;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            if ($e instanceof ActionError) {
+                throw $e;
+            }
             throw new ActionError(
                 'No se pudo preparar RTMP para OBS. Activa Ingress en LiveKit o inténtalo de nuevo.',
                 502,
@@ -910,8 +913,13 @@ final class LiveKitService
         return str_contains($msg, 'ingress minutes')
             || str_contains($msg, 'ingress_minutes')
             || str_contains($msg, 'límite de ingress')
+            || str_contains($msg, 'limite de ingress')
             || str_contains($msg, 'cuota de ingress')
             || str_contains($msg, 'ingress agotad')
+            || str_contains($msg, 'ingress object')
+            || str_contains($msg, 'total ingress')
+            || str_contains($msg, 'object limit')
+            || str_contains($msg, 'limit exceeded')
             || str_contains($msg, 'quota');
     }
 

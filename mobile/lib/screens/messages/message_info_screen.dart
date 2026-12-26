@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -51,7 +52,7 @@ class _MessageInfoScreenState extends State<MessageInfoScreen> {
           if (snap.hasError) return ErrorState(error: snap.error!, onRetry: () => setState(() => _future = _load()));
           final data = snap.data;
           if (data == null) return const Loading();
-          return RefreshIndicator(
+          return TxRefresh(
             onRefresh: () async {
               final next = _load();
               setState(() => _future = next);

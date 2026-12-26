@@ -38,7 +38,7 @@ final class Conversation extends Model
 
     /** Columnas comunes de la bandeja y de una conversación. */
     private const FIELDS = 'c.id, c.type, c.title, c.description, c.avatar_path AS group_avatar, c.cover_path AS group_cover, c.theme,
-        c.wallpaper, c.visibility, c.send_policy, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
+        c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
         cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
         u.show_activity, u.last_seen_at';
 
@@ -293,6 +293,20 @@ final class Conversation extends Model
         });
     }
 
+    /** Cambia el estilo de burbujas del chat para ambas cuentas. */
+    public static function setBubbleStyle(int $conversationId, int $actorId, string $style): bool
+    {
+        return Database::transaction(static function () use ($conversationId, $actorId, $style): bool {
+            $value = $style !== 'classic' ? $style : null;
+            $changed = self::execute('UPDATE conversations SET bubble_style = ? WHERE id = ? AND NOT (bubble_style <=> ?)', [$value, $conversationId, $value]);
+            if ($changed !== 1) {
+                return false;
+            }
+            self::notice($conversationId, $actorId, 'bubble_style');
+            return true;
+        });
+    }
+
     /** Chats fijados de una persona. */
     public static function pinnedCount(int $userId): int
     {
@@ -370,25 +384,135 @@ final class Conversation extends Model
     /** Señal de «escribiendo…» (como mucho una escritura cada 2 segundos) o null para quitarla. */
     public static function setTyping(int $conversationId, int $userId, bool $typing): void
     {
-        self::execute(
-            $typing
-                ? 'UPDATE conversation_participants SET typing_at = NOW()
-                   WHERE conversation_id = ? AND user_id = ? AND (typing_at IS NULL OR typing_at < NOW() - INTERVAL 2 SECOND)'
-                : 'UPDATE conversation_participants SET typing_at = NULL WHERE conversation_id = ? AND user_id = ? AND typing_at IS NOT NULL',
-            [$conversationId, $userId]
-        );
+        self::setPresence($conversationId, $userId, $typing ? 'typing' : 'none');
+    }
+
+    /**
+     * Presencia en el chat: none | typing | recording.
+     * Compat: si falta la columna presence_state, solo actualiza typing_at.
+     */
+    public static function setPresence(int $conversationId, int $userId, string $state): void
+    {
+        $state = in_array($state, ['typing', 'recording'], true) ? $state : 'none';
+        try {
+            if ($state === 'none') {
+                self::execute(
+                    'UPDATE conversation_participants
+                     SET typing_at = NULL, presence_state = NULL
+                     WHERE conversation_id = ? AND user_id = ?
+                       AND (typing_at IS NOT NULL OR presence_state IS NOT NULL)',
+                    [$conversationId, $userId]
+                );
+                return;
+            }
+            self::execute(
+                'UPDATE conversation_participants
+                 SET typing_at = NOW(), presence_state = ?
+                 WHERE conversation_id = ? AND user_id = ?
+                   AND (typing_at IS NULL OR typing_at < NOW() - INTERVAL 2 SECOND
+                        OR presence_state IS NULL OR presence_state <> ?)',
+                [$state, $conversationId, $userId, $state]
+            );
+        } catch (\Throwable) {
+            // Bases sin 076: solo typing_at.
+            self::execute(
+                $state !== 'none'
+                    ? 'UPDATE conversation_participants SET typing_at = NOW()
+                       WHERE conversation_id = ? AND user_id = ? AND (typing_at IS NULL OR typing_at < NOW() - INTERVAL 2 SECOND)'
+                    : 'UPDATE conversation_participants SET typing_at = NULL WHERE conversation_id = ? AND user_id = ? AND typing_at IS NOT NULL',
+                [$conversationId, $userId]
+            );
+        }
     }
 
     /** Quienes están escribiendo ahora en el chat, sin contar a quien mira. */
     public static function typingNames(int $conversationId, int $userId): array
     {
-        return array_map('strval', array_column(self::fetchAll(
-            "SELECT u.display_name FROM conversation_participants cp
-             JOIN users u ON u.id = cp.user_id AND u.status = 'active'
-             WHERE cp.conversation_id = ? AND cp.user_id <> ? AND cp.left_at IS NULL AND cp.typing_at > NOW() - INTERVAL 6 SECOND
-             ORDER BY cp.typing_at DESC LIMIT 3",
-            [$conversationId, $userId]
-        ), 'display_name'));
+        return self::presenceNames($conversationId, $userId, 'typing');
+    }
+
+    /** Quienes están grabando audio ahora. */
+    public static function recordingNames(int $conversationId, int $userId): array
+    {
+        return self::presenceNames($conversationId, $userId, 'recording');
+    }
+
+    /**
+     * Quienes escriben ahora con su foto (para las burbujas de «escribiendo» de los grupos).
+     *
+     * @return list<array{id:int, username:string, display_name:string, avatar_path:?string}>
+     */
+    public static function typingUsers(int $conversationId, int $userId): array
+    {
+        try {
+            $rows = self::fetchAll(
+                "SELECT u.id, u.username, u.display_name, u.avatar_path, cp.presence_state FROM conversation_participants cp
+                 JOIN users u ON u.id = cp.user_id AND u.status = 'active'
+                 WHERE cp.conversation_id = ? AND cp.user_id <> ? AND cp.left_at IS NULL
+                   AND cp.typing_at > NOW() - INTERVAL 6 SECOND
+                 ORDER BY cp.typing_at DESC LIMIT 5",
+                [$conversationId, $userId]
+            );
+        } catch (\Throwable) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            if (!in_array((string) ($row['presence_state'] ?? ''), ['', 'typing'], true)) {
+                continue;
+            }
+            $out[] = [
+                'id'           => (int) $row['id'],
+                'username'     => (string) $row['username'],
+                'display_name' => (string) $row['display_name'],
+                'avatar_path'  => $row['avatar_path'],
+            ];
+            if (count($out) >= 3) {
+                break;
+            }
+        }
+        return $out;
+    }
+
+    /** @return list<string> */
+    private static function presenceNames(int $conversationId, int $userId, string $want): array
+    {
+        try {
+            $rows = self::fetchAll(
+                "SELECT u.display_name, cp.presence_state FROM conversation_participants cp
+                 JOIN users u ON u.id = cp.user_id AND u.status = 'active'
+                 WHERE cp.conversation_id = ? AND cp.user_id <> ? AND cp.left_at IS NULL
+                   AND cp.typing_at > NOW() - INTERVAL 6 SECOND
+                 ORDER BY cp.typing_at DESC LIMIT 5",
+                [$conversationId, $userId]
+            );
+            $out = [];
+            foreach ($rows as $row) {
+                $state = (string) ($row['presence_state'] ?? 'typing');
+                if ($state === '') {
+                    $state = 'typing';
+                }
+                if ($state !== $want) {
+                    continue;
+                }
+                $out[] = (string) $row['display_name'];
+                if (count($out) >= 3) {
+                    break;
+                }
+            }
+            return $out;
+        } catch (\Throwable) {
+            if ($want !== 'typing') {
+                return [];
+            }
+            return array_map('strval', array_column(self::fetchAll(
+                "SELECT u.display_name FROM conversation_participants cp
+                 JOIN users u ON u.id = cp.user_id AND u.status = 'active'
+                 WHERE cp.conversation_id = ? AND cp.user_id <> ? AND cp.left_at IS NULL AND cp.typing_at > NOW() - INTERVAL 6 SECOND
+                 ORDER BY cp.typing_at DESC LIMIT 3",
+                [$conversationId, $userId]
+            ), 'display_name'));
+        }
     }
 
     /** Segundos de los mensajes temporales de la conversación (0 = desactivados). */
@@ -588,6 +712,7 @@ final class Conversation extends Model
                     'song_id' => $r['last_song'] ?? null, 'shared_post_id' => $r['last_shared_post'] ?? null, 'context' => $r['last_context'] ?? null,
                     'e2ee_epoch' => $r['last_e2ee'] ?? null, 'view_once' => $r['last_view_once'] ?? 0,
                     'media_cleared_at' => $r['last_cleared'] ?? null,
+                    'conversation_id' => (int) $r['id'], 'sender_id' => $r['last_sender'], 'viewer_id' => $viewerId,
                 ]);
                 $who = $mine ? t('Tú:') . ' ' : ($isGroup && ($r['last_sender_name'] ?? '') !== '' ? self::firstName((string) $r['last_sender_name']) . ': ' : '');
                 $preview = $who . mb_strimwidth($text, 0, 80, '…');
@@ -616,6 +741,7 @@ final class Conversation extends Model
             'nickname'          => !$isGroup ? (($r['nickname'] ?? null) ?: null) : null,
             'wallpaper'         => ($r['wallpaper'] ?? null) ?: 'default',
             'theme'             => ($r['theme'] ?? null) ?: 'trevix',
+            'bubble_style'      => ($r['bubble_style'] ?? null) ?: 'classic',
             'e2ee'              => (bool) ($r['e2ee'] ?? false),
             'key_epoch'         => (int) ($r['key_epoch'] ?? 0),
             'disappear_seconds' => (int) ($r['disappear_seconds'] ?? 0),
@@ -662,6 +788,14 @@ final class Conversation extends Model
             ];
         }
         if ($isGroup) {
+            $staff = self::fetchAll(
+                "SELECT user_id, role FROM conversation_participants WHERE conversation_id = ? AND role IN ('owner', 'admin', 'moderator') AND left_at IS NULL",
+                [(int) $r['id']]
+            );
+            $ids = static fn (array $roles): array => array_values(array_map(
+                static fn (array $s): int => (int) $s['user_id'],
+                array_filter($staff, static fn (array $s): bool => in_array($s['role'], $roles, true))
+            ));
             $out['group'] = [
                 'title'         => (string) $r['title'],
                 'description'   => (string) ($r['description'] ?? ''),
@@ -669,7 +803,12 @@ final class Conversation extends Model
                 'cover_path'    => $r['group_cover'],
                 'visibility'    => $r['visibility'] ?: 'private',
                 'send_policy'   => (($r['send_policy'] ?? 'all') === 'admins') ? 'admins' : 'all',
+                'is_verified'   => !empty($r['group_is_verified']),
+                'history_visible' => !empty($r['history_visible']),
                 'role'          => $r['role'] ?? 'member',
+                'owner_id'      => $ids(['owner'])[0] ?? null,
+                'admin_ids'     => $ids(['owner', 'admin']),
+                'moderator_ids' => $ids(['moderator']),
                 'members_count' => (int) ($r['members_count'] ?? 0),
             ];
         }
@@ -713,8 +852,11 @@ final class Conversation extends Model
         if ($code === 'wallpaper') {
             return $did('Cambiaste el fondo del chat.', '{name} cambió el fondo del chat.');
         }
+        if ($code === 'bubble_style') {
+            return $did('Cambiaste el estilo de burbujas del chat.', '{name} cambió el estilo de burbujas del chat.');
+        }
         if ($code === 'e2ee:on') {
-            return t('Los mensajes de este chat están cifrados de extremo a extremo: nadie fuera del chat, ni siquiera TREVIX, puede leerlos.');
+            return t('Este chat está cifrado de extremo a extremo.');
         }
         if (str_starts_with($code, 'key:')) {
             return $targetMe ? t('Tu código de seguridad cambió.') : t('Cambió el código de seguridad de {target}.', $p);
@@ -758,6 +900,11 @@ final class Conversation extends Model
             'approve'     => $targetMe ? t('{name} aceptó tu solicitud para unirte.', $p) : $did('Aceptaste a {target}.', '{name} aceptó a {target}.'),
             'admin'       => $targetMe ? t('{name} te nombró administrador del grupo.', $p) : $did('Nombraste administrador a {target}.', '{name} nombró administrador a {target}.'),
             'unadmin'     => $targetMe ? t('Ya no eres administrador del grupo.') : $did('Quitaste a {target} como administrador.', '{name} quitó a {target} como administrador.'),
+            'mod'         => $targetMe ? t('{name} te nombró moderador del grupo.', $p) : $did('Nombraste moderador a {target}.', '{name} nombró moderador a {target}.'),
+            'unmod'       => $targetMe ? t('Ya no eres moderador del grupo.') : $did('Quitaste a {target} como moderador.', '{name} quitó a {target} como moderador.'),
+            'history'     => $arg === 'on'
+                ? $did('Los nuevos miembros ahora pueden ver los mensajes anteriores.', '{name} dejó que los nuevos miembros vean los mensajes anteriores.')
+                : $did('Los nuevos miembros solo verán los mensajes desde que entren.', '{name} hizo que los nuevos miembros solo vean los mensajes desde que entren.'),
             default       => t('Aviso del grupo.'),
         };
     }

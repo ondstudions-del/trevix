@@ -17,6 +17,12 @@ import 'en_v21.dart';
 import 'en_v22.dart';
 import 'en_v23.dart';
 import 'en_v24.dart';
+import 'en_v25.dart';
+import 'en_v59.dart';
+import 'en_v60.dart';
+import 'en_v603.dart';
+import 'en_v604.dart';
+import 'en_v607.dart';
 import 'en_wallet.dart';
 
 /// Inglés: texto en español tal como está en el código → traducción. Un archivo por área de la app.
@@ -41,4 +47,10 @@ final Map<String, String> en = {
   ...enV22,
   ...enV23,
   ...enV24,
+  ...enV25,
+  ...enV59,
+  ...enV60,
+  ...enV603,
+  ...enV604,
+  ...enV607,
 };

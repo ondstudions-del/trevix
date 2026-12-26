@@ -1,4 +1,4 @@
-﻿# Compila la app de Android de TREVIX en Windows: APK (instalación directa) y AAB (Google Play), firmados con la clave
+# Compila la app de Android de TREVIX en Windows: APK (instalación directa) y AAB (Google Play), firmados con la clave
 # de TREVIX. Requisitos: Flutter estable, Android Studio (su JDK) y el SDK de Android con cmdline-tools.
 #
 #   $env:TREVIX_KEYSTORE = 'C:\ruta\trevix-release.jks'
@@ -100,6 +100,7 @@ Step 'Revisar el código' {
 }
 $plat = '--target-platform=android-arm,android-arm64'
 $symbols = 'build\app\outputs\symbols'
+# El APK sale con las librerías nativas comprimidas (configure_gradle.py, tareas assemble*); el AAB no.
 Step 'APK (por ABI)' { flutter build apk --release --build-number=$BuildNumber --split-per-abi --split-debug-info=$symbols $plat }
 Step 'AAB' { flutter build appbundle --release --build-number=$BuildNumber --split-debug-info=$symbols $plat }
 

@@ -7,6 +7,7 @@ use Trevix\Core\Config;
 use Trevix\Core\Request;
 use Trevix\Models\AppSetting;
 use Trevix\Models\AuditLog;
+use Trevix\Services\MaintenanceService;
 
 /** Configuración general (solo administradores): registro, verificación de correo, mantenimiento y aviso. */
 final class SettingsController extends AdminController
@@ -22,7 +23,7 @@ final class SettingsController extends AdminController
         ],
         'maintenance_mode' => [
             'label' => 'Modo mantenimiento',
-            'hint'  => 'Solo moderadores y administradores pueden usar TREVIX; el resto ve un aviso de mantenimiento.',
+            'hint'  => 'Solo el equipo usa TREVIX con normalidad; el resto ve un aviso a pantalla completa (sin cerrar sesión). Al desactivarlo se envía un push avisando que ya está disponible.',
         ],
     ];
 
@@ -60,6 +61,7 @@ final class SettingsController extends AdminController
             $this->done($back, 'No había cambios que guardar.', 'info');
         }
         AuditLog::record((int) $staff['id'], 'settings.update', 'settings', null, $changes);
+        MaintenanceService::afterSettingsChange((int) $staff['id'], $changes);
         $this->done($back, 'Configuración guardada.');
     }
 }

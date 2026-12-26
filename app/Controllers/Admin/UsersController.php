@@ -10,10 +10,12 @@ use Trevix\Core\Response;
 use Trevix\Core\Session;
 use Trevix\Models\Appeal;
 use Trevix\Models\AuditLog;
+use Trevix\Models\Follow;
 use Trevix\Models\Post;
 use Trevix\Models\Report;
 use Trevix\Models\User;
 use Trevix\Models\Warning;
+use Trevix\Services\FollowerAdminService;
 use Trevix\Services\Guard;
 use Trevix\Services\Moderation;
 use Trevix\Services\ReportDecision;
@@ -80,6 +82,7 @@ final class UsersController extends AdminController
             'appeals'     => Appeal::forUser($id, 20),
             'restrictParts' => Guard::RESTRICT_PARTS,
             'restriction'   => Guard::restrictionInfo($user),
+            'isAnchored'    => Follow::isAnchored($id),
             'errors'      => Session::pull('_errors', []),
             'old'         => Session::pull('_old', []),
         ]);
@@ -169,6 +172,19 @@ final class UsersController extends AdminController
                 case 'revoke_warning':
                     Moderation::revokeWarning($staff, (int) Request::input('warning_id', 0), $this->note());
                     $this->done($back, 'Advertencia retirada.');
+                    // no break
+                case 'add_followers':
+                    $names = preg_split('/[\s,;]+/u', Request::text('usernames')) ?: [];
+                    $result = FollowerAdminService::addFollowers($staff, $target, $names, (int) Request::input('count', 0));
+                    $this->done($back . '#seguidores', t('Sumamos {n} seguidores a @{username}.', ['n' => $result['added'], 'username' => $target['username']]));
+                    // no break
+                case 'anchor':
+                    FollowerAdminService::anchor($staff, $target);
+                    $this->done($back . '#seguidores', t('@{username} anclada: las cuentas nuevas la seguirán.', ['username' => $target['username']]));
+                    // no break
+                case 'unanchor':
+                    FollowerAdminService::unanchor($staff, $target);
+                    $this->done($back . '#seguidores', t('@{username} ya no está anclada.', ['username' => $target['username']]));
                     // no break
                 case 'verify':
                 case 'unverify':

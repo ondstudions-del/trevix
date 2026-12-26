@@ -34,7 +34,7 @@ $queues = [
     ['support', t('Soporte IX'), $openTickets ?? 0, 'sparkles'],
     ['verification', t('Verificación'), $pendingVerifications ?? 0, 'badge-check'],
     ['wallet', t('Monedero'), $pendingWallet ?? 0, 'wallet'],
-    ['ads', t('OND-ADS'), $pendingAds ?? 0, 'megaphone'],
+    ['ads', t('ODA-DS'), $pendingAds ?? 0, 'megaphone'],
 ];
 ?>
 <section class="stat-grid" aria-label="<?= e(t('Resumen')) ?>">

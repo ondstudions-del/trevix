@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -15,12 +16,16 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/chat_cache.dart';
+import '../../core/chat_media.dart';
+import '../../core/chat_outbox.dart';
 import '../../core/chat_presence.dart';
 import '../../core/chat_sender.dart';
 import '../../core/network.dart';
 import '../../core/device.dart';
+import '../../core/events.dart';
 import '../../core/livekit_api.dart';
 import '../../core/livekit_nav.dart';
+import '../../core/chat_translation.dart';
 import '../../core/e2ee.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
@@ -30,6 +35,7 @@ import '../../core/push.dart';
 import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/twemoji.dart';
 import '../../models/models.dart';
 import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/chat_wallpaper.dart';
@@ -38,16 +44,20 @@ import '../../widgets/emoji_picker.dart';
 import '../../widgets/gift_banner.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/logo.dart';
+import '../../widgets/message_focus_sheet.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/report_sheet.dart';
 import '../wallet/gifts_screen.dart';
+import '../../widgets/media_gallery.dart';
 import 'chat_bubble.dart';
 import 'chat_info_screen.dart';
+import 'chat_media_library.dart';
 import 'chat_search_screen.dart';
 import 'chat_style.dart';
 import 'chat_video.dart';
 import 'e2ee_screens.dart';
 import 'forward_screen.dart';
+import 'reactions_sheet.dart';
 import 'message_info_screen.dart';
 import 'photo_editor.dart';
 import 'private_chats_screens.dart';
@@ -81,8 +91,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   late Conversation? _conversation = widget.conversation;
   final List<Message> _messages = [];
 
-  /// Textos enviados que el servidor aún no confirmó (ids negativos, fuera de [_messages] para no alterar el sondeo).
+  /// Mensajes enviados que el servidor aún no confirmó (ids negativos, fuera de [_messages] para no alterar el sondeo).
   final List<Message> _pending = [];
+  final Map<int, Outgoing> _pendingOut = {};
   int _pendingSeq = 0;
   Future<void> _sendQueue = Future.value();
   Map<String, dynamic>? _older;
@@ -95,6 +106,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Timer? _expiry;
   bool _polling = false;
   String _since = '';
+  Map<String, dynamic>? _rawConversation;
 
   /// Chat privado abierto desde fuera de los chats privados (aviso, perfil): se pidió el PIN aquí y al salir se bloquea.
   bool _askedPin = false;
@@ -109,7 +121,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _locating = false;
   bool _typing = false;
   DateTime? _typingSent;
+  String? _presenceSent;
   List<String> _othersTyping = const [];
+
+  /// En los grupos, quienes escriben con su foto (junto a la burbuja de los puntos).
+  List<User> _typingUsers = const [];
+  List<String> _othersRecording = const [];
+  VoidCallback? _chatPulseListener;
+  VoidCallback? _netListener;
 
   final Map<int, GlobalKey> _keys = {};
   int? _highlight;
@@ -139,6 +158,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   User? get _user => _conversation?.user ?? widget.user;
   ChatOptions get _options => _conversation?.options ?? ChatOptions();
   String get _partnerName => _conversation?.title ?? _user?.displayName ?? '';
+
+  /// Botón flotante para volver a los últimos mensajes después de subir en la conversación.
+  final _showJumpDown = ValueNotifier<bool>(false);
+
+  Future<void> _jumpToLatest() async {
+    if (!_scroll.hasClients) return;
+    HapticFeedback.selectionClick();
+    if (_scroll.offset > 4000) _scroll.jumpTo(1500);
+    await _scroll.animateTo(0, duration: const Duration(milliseconds: 380), curve: Curves.easeOutCubic);
+  }
+
+  void _openSecurityCode() {
+    final id = _id;
+    if (id == null) return;
+    push(context, SecurityCodeScreen(conversationId: id, title: _partnerName));
+  }
   bool get _isGroup => _conversation?.isGroup ?? false;
   bool get _isIxChat => !_isGroup && isIxAccount(_user?.username, supportUsername: context.read<AppState>().supportUsername);
   bool get _canWrite => _conversation?.blockedReason == null;
@@ -164,11 +199,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// El chat tiene mensajes cifrados y este teléfono aún no tiene la clave.
-  bool get _locked => !e2ee.ready && ((_conversation?.e2ee ?? false) || _messages.any((m) => m.encrypted));
-
   @override
   void initState() {
     super.initState();
+    messagesSurfaceDepth.value++;
     WidgetsBinding.instance.addObserver(this);
     unawaited(SharedPreferences.getInstance().then((p) {
       if (mounted && p.getBool(_petTipsDismissedKey) == true) setState(() => _petTipsDismissed = true);
@@ -182,9 +216,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted) setState(() {});
     });
     _scroll.addListener(() {
-      if (_scroll.hasClients && _scroll.position.extentAfter < 300) _loadOlder();
+      if (!_scroll.hasClients) return;
+      if (_scroll.position.extentAfter < 300) _loadOlder();
+      _showJumpDown.value = _scroll.offset > 600;
     });
     _expiry = Timer.periodic(const Duration(seconds: 10), (_) => _dropExpired());
+    _chatPulseListener = () {
+      if (!mounted || _id == null) return;
+      // Cualquier pulso FCM/contadores refresca el chat abierto (sin bloquear UI).
+      unawaited(_pollOnce());
+    };
+    chatPulse.addListener(_chatPulseListener!);
+    _netListener = () {
+      if (!mounted) return;
+      if (NetworkStatus.instance.online) {
+        unawaited(_flushOutbox());
+        unawaited(_pollOnce());
+      }
+    };
+    NetworkStatus.instance.addListener(_netListener!);
+    ChatTranslation.instance.addListener(_onTranslated);
     if (_id != null) {
       AndroidPush.activeChat(_id!);
       final seed = widget.conversation;
@@ -201,6 +252,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       } else {
         unawaited(_bootstrapChat());
       }
+      unawaited(_restoreOutboxBubbles());
     } else {
       _loading = false;
     }
@@ -208,8 +260,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    messagesSurfaceDepth.value = (messagesSurfaceDepth.value - 1).clamp(0, 99);
     if (_id != null) AndroidPush.activeChat(0);
-    _signalTyping(false);
+    _signalPresence('none');
+    if (_chatPulseListener != null) chatPulse.removeListener(_chatPulseListener!);
+    if (_netListener != null) NetworkStatus.instance.removeListener(_netListener!);
+    ChatTranslation.instance.removeListener(_onTranslated);
     WidgetsBinding.instance.removeObserver(this);
     _poll?.cancel();
     _cancelIxTimers();
@@ -223,6 +279,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
+    _showJumpDown.dispose();
     if (_unlockedHere) privateChats.lock();
     super.dispose();
   }
@@ -234,16 +291,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _pollOnce();
     } else if (state == AppLifecycleState.paused) {
       _poll?.cancel();
-      _signalTyping(false);
+      _signalPresence('none');
       if (_recording) _stopRecording();
+      _persistCache();
     }
   }
 
-  /// Mientras alguien escribe se consulta más seguido para que «escribiendo…» y su mensaje lleguen antes.
+  /// Chat abierto: poll para typing/grabando/mensajes nuevos (más seguido mientras el otro escribe; los push
+  /// de mensaje refrescan al instante vía chatPulse).
   void _startPolling() {
     _poll?.cancel();
     if (_id == null) return;
-    _poll = Timer.periodic(Duration(milliseconds: (_othersTyping.isEmpty && !_ixAwaitingReply) ? 2500 : 1400), (_) => _pollOnce());
+    final busy = _othersTyping.isNotEmpty || _othersRecording.isNotEmpty || _ixAwaitingReply;
+    _poll = Timer.periodic(Duration(milliseconds: busy ? 1500 : 2500), (_) => _pollOnce());
   }
 
   void _cancelIxTimers() {
@@ -276,24 +336,36 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _sendOptimistic(trimmed);
   }
 
-  /// Avisa que escribes (como mucho cada 3 s; el servidor lo olvida a los 6 s) o que dejaste de hacerlo.
-  void _signalTyping(bool typing) {
+  /// Avisa que escribes (compat) vía presencia tipada.
+  void _signalTyping(bool typing) => _signalPresence(typing ? 'typing' : 'none');
+
+  /// Presencia: none | typing | recording (throttle 2–3 s).
+  void _signalPresence(String state) {
     final id = _id;
     if (id == null) return;
+    final next = (state == 'typing' || state == 'recording') ? state : 'none';
+    if (next != 'none' && !_canWrite) return;
     final now = DateTime.now();
-    if (typing) {
-      final sent = _typingSent;
-      if (!_canWrite || (sent != null && now.difference(sent) < const Duration(seconds: 3))) return;
+    if (next != 'none') {
+      if (_presenceSent == next && _typingSent != null && now.difference(_typingSent!) < const Duration(seconds: 2)) {
+        return;
+      }
       _typingSent = now;
+      _presenceSent = next;
     } else {
-      if (_typingSent == null) return;
+      if (_presenceSent == null && _typingSent == null) return;
       _typingSent = null;
+      _presenceSent = null;
     }
     () async {
       try {
-        await api.post('conversations/$id/typing', {'typing': typing});
+        await api.post('conversations/$id/typing', {'state': next, 'typing': next == 'typing'});
       } catch (_) {}
     }();
+  }
+
+  void _onTranslated() {
+    if (mounted) setState(() {});
   }
 
   void _applyCache(ChatCacheEntry cached) {
@@ -306,11 +378,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _older = cached.older;
       _seenId = cached.seenId;
       _since = cached.since;
+      _rawConversation = cached.rawConversation ?? _rawConversation;
       _loading = false;
       _error = null;
     });
     _decrypt([...cached.messages, ...cached.conversation.pinned]);
+    unawaited(_hydrateLocalMedia(_messages));
     _startPolling();
+  }
+
+  /// Enlaza archivos ya guardados en chat_cache/ para previews offline sin red.
+  Future<void> _hydrateLocalMedia(List<Message> list) async {
+    final cid = _id;
+    if (cid == null || list.isEmpty) return;
+    var changed = false;
+    var checked = 0;
+    for (final m in list.reversed) {
+      if (m.localPath != null || m.id <= 0) continue;
+      if (m.imageUrl == null && m.video == null && m.voice == null && m.file == null) continue;
+      final hit = await ChatMedia.cached(cid, m.id);
+      if (hit != null) {
+        m.localPath = hit.path;
+        changed = true;
+      }
+      checked++;
+      // Solo los más recientes; cede el event loop para no bloquear frames.
+      if (checked >= 24) break;
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (changed && mounted) setState(() {});
   }
 
   void _persistCache() {
@@ -325,6 +421,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       since: _since,
       seenId: _seenId,
     );
+    final rawConversation = _rawConversation ?? ChatCache.rawConversationOf(id);
+    if (rawConversation != null) {
+      unawaited(ChatCache.saveFromApi(
+        conversationId: id,
+        conversation: rawConversation,
+        messages: [for (final m in _messages) if (m.raw != null) m.raw!],
+        older: _older,
+        since: _since,
+        seenId: _seenId,
+      ));
+    }
   }
 
   Future<void> _bootstrapChat() async {
@@ -351,8 +458,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     try {
       final uid = _myId;
-      if (e2ee.status == null && uid > 0) {
-        unawaited(e2ee.load(uid).then((_) {}, onError: (_) {}));
+      if (!e2ee.ready && uid > 0) {
+        unawaited(e2ee.load(uid).then((_) {
+          if (!mounted || !e2ee.ready) return;
+          setState(() {});
+          _decrypt([..._messages, ...?_conversation?.pinned]);
+        }, onError: (_) {}));
       }
       final results = await Future.wait([
         api.get('conversations/$_id'),
@@ -362,31 +473,45 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final conv = Conversation.fromJson(results[0].map);
       final history = results[1];
       final list = history.list.map(Message.fromJson).where((m) => !m.expired).toList();
+      final previous = {for (final m in _messages) m.id: m};
+      for (final m in list) {
+        final old = previous[m.id];
+        if (old == null) continue;
+        m.payload ??= old.payload;
+        m.localPath ??= old.localPath;
+        m.localPosterPath ??= old.localPosterPath;
+        if (m.payload != null) m.undecryptable = false;
+      }
+      // Tras «Vaciar» el servidor devuelve la lista vacía y hay que soltar la caché.
+      // Si trae la página reciente, se conservan los mensajes más antiguos que ya estaban en el teléfono.
+      final keptOlder = list.isEmpty
+          ? const <Message>[]
+          : _messages.where((m) => m.id > 0 && m.id < list.first.id && !m.expired).toList();
       setState(() {
         _mergePetState(results[0].map['pet']);
         _conversation = conv;
+        _rawConversation = Map<String, dynamic>.from(results[0].map);
         _applyPartnerPresence(conv);
-        // Siempre sustituir con lo del servidor: tras «Vaciar» la lista puede quedar vacía
-        // y no debe conservarse la caché local (antes solo actualizaba si llegaban ≥ mensajes).
         _messages
           ..clear()
+          ..addAll(keptOlder)
           ..addAll(list);
-        _older = history.next;
+        _older = keptOlder.isEmpty ? history.next : _older;
         _seenId = asInt(history.meta['seen_id'], conv.partnerLastReadId);
         _since = asStr(history.meta['now']);
         _loading = false;
         _error = null;
       });
-      _decrypt([...list, ...conv.pinned]);
-      _persistCache();
-      unawaited(ChatCache.saveFromApi(
+      await _decrypt([..._messages, ...conv.pinned]);
+      unawaited(_hydrateLocalMedia(_messages));
+      await ChatCache.saveFromApi(
         conversationId: _id!,
         conversation: results[0].map,
-        messages: history.list,
-        older: history.next,
+        messages: [for (final m in _messages) if (m.raw != null) m.raw!],
+        older: _older,
         since: asStr(history.meta['now']),
         seenId: asInt(history.meta['seen_id'], conv.partnerLastReadId),
-      ));
+      );
       _startPolling();
       if (mounted) context.read<AppState>().refreshCounts();
     } catch (e) {
@@ -506,11 +631,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Descifra los mensajes (y las respuestas citadas) que aún no lo están.
   Future<void> _decrypt(Iterable<Message> list) async {
     final id = _id;
-    if (id == null || !e2ee.ready) return;
+    if (id == null) return;
     var changed = false;
     for (final m in list.toList()) {
+      m.payload ??= e2ee.cached(m.id);
+      if (m.payload != null) {
+        e2ee.remember(m.id, m.payload!.raw);
+        m.undecryptable = false;
+      }
       final c = m.cipher;
       if (c != null && m.payload == null && !m.undecryptable) {
+        if (!e2ee.ready) continue;
         final p = await e2ee.open(id, m.id, c.epoch, m.senderId ?? 0, c.ciphertext);
         if (p != null) {
           m.payload = p;
@@ -521,7 +652,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       final r = m.reply;
       final rc = r?.cipher;
-      if (r != null && rc != null && const {'Mensaje cifrado', 'Encrypted message'}.contains(r.text)) {
+      if (r != null && rc != null && const {'Mensaje cifrado', 'Encrypted message', 'Mensagem criptografada'}.contains(r.text)) {
+        if (!e2ee.ready) continue;
         final p = await e2ee.open(id, r.id, rc.epoch, r.senderId ?? (r.isMine ? _myId : 0), rc.ciphertext);
         if (p != null) {
           r.text = p.summary;
@@ -583,44 +715,70 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final c = _conversation;
       final keyChanged = c != null && asInt(res.meta['key_epoch'], c.keyEpoch) != c.keyEpoch;
       final typing = res.meta['typing'] is List ? (res.meta['typing'] as List).map((e) => asStr(e)).where((n) => n.isNotEmpty).toList() : <String>[];
-      final typingChanged = typing.isEmpty != _othersTyping.isEmpty;
-      setState(() {
+      final recording = res.meta['recording'] is List ? (res.meta['recording'] as List).map((e) => asStr(e)).where((n) => n.isNotEmpty).toList() : <String>[];
+      final typingUsers = asList(res.meta['typing_users'], User.fromJson);
+      final typingChanged = typing.join('|') != _othersTyping.join('|') || recording.join('|') != _othersRecording.join('|');
+      final nextOnline = ChatPresence.resolveOnline(
+        isGroup: c?.isGroup ?? false,
+        available: c?.available ?? false,
+        serverOnline: res.meta.containsKey('online') ? asBool(res.meta['online']) : (c?.online ?? false),
+        lastSeenAt: asDate(res.meta['last_seen_at']) ?? c?.lastSeenAt,
+      );
+      final onlineChanged = nextOnline != _online;
+      final hasDelta = fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged || pinned.isNotEmpty || keyChanged || onlineChanged;
+      if (hasDelta || asInt(res.meta['seen_id'], _seenId) != _seenId) {
+        setState(() {
+          _othersTyping = typing;
+          _typingUsers = typingUsers;
+          _othersRecording = recording;
+          if (fresh.any((m) => !m.isMine)) {
+            _ixAwaitingReply = false;
+            _cancelIxTimers();
+          }
+          _messages.addAll(fresh);
+          for (final m in _messages) {
+            final change = updated[m.id];
+            if (change != null) m.updateFrom(change);
+            if (deleted.contains(m.id) && !m.deleted) m.markDeleted();
+          }
+          final pinnedIds = pinned.map((m) => m.id).toSet();
+          for (final m in _messages) {
+            m.pinned = pinnedIds.contains(m.id);
+          }
+          if (c != null) {
+            c.pinned = pinned;
+            if (res.meta.containsKey('disappear_seconds')) c.disappearSeconds = asInt(res.meta['disappear_seconds']);
+            if (res.meta['theme'] is String) c.theme = res.meta['theme'] as String;
+            if (res.meta['wallpaper'] is String) c.wallpaper = res.meta['wallpaper'] as String;
+            if (res.meta['bubble_style'] is String) c.bubbleStyle = res.meta['bubble_style'] as String;
+            if (res.meta.containsKey('e2ee')) c.e2ee = asBool(res.meta['e2ee']);
+            c.keyEpoch = asInt(res.meta['key_epoch'], c.keyEpoch);
+            if (res.meta['read_states'] is List) c.readStates = asList(res.meta['read_states'], ReadState.fromJson);
+          }
+          _seenId = asInt(res.meta['seen_id'], _seenId);
+          if (c != null) {
+            _applyPartnerPresence(c, serverOnline: asBool(res.meta['online']), lastSeenAt: asDate(res.meta['last_seen_at']));
+          }
+          _mergePetState(res.meta['pet']);
+          final now = asStr(res.meta['now']);
+          if (now.isNotEmpty) _since = now;
+        });
+      } else {
+        // Solo presencia/meta sin cambios visuales: no reconstruir toda la lista.
         _othersTyping = typing;
-        if (fresh.any((m) => !m.isMine)) {
-          _ixAwaitingReply = false;
-          _cancelIxTimers();
-        }
-        _messages.addAll(fresh);
-        for (final m in _messages) {
-          final change = updated[m.id];
-          if (change != null) m.updateFrom(change);
-          if (deleted.contains(m.id) && !m.deleted) m.markDeleted();
-        }
-        final pinnedIds = pinned.map((m) => m.id).toSet();
-        for (final m in _messages) {
-          m.pinned = pinnedIds.contains(m.id);
-        }
-        if (c != null) {
-          c.pinned = pinned;
-          if (res.meta.containsKey('disappear_seconds')) c.disappearSeconds = asInt(res.meta['disappear_seconds']);
-          if (res.meta['theme'] is String) c.theme = res.meta['theme'] as String;
-          if (res.meta['wallpaper'] is String) c.wallpaper = res.meta['wallpaper'] as String;
-          if (res.meta.containsKey('e2ee')) c.e2ee = asBool(res.meta['e2ee']);
-          c.keyEpoch = asInt(res.meta['key_epoch'], c.keyEpoch);
-          if (res.meta['read_states'] is List) c.readStates = asList(res.meta['read_states'], ReadState.fromJson);
-        }
-        _seenId = asInt(res.meta['seen_id'], _seenId);
+        _typingUsers = typingUsers;
+        _othersRecording = recording;
+        final now = asStr(res.meta['now']);
+        if (now.isNotEmpty) _since = now;
         if (c != null) {
           _applyPartnerPresence(c, serverOnline: asBool(res.meta['online']), lastSeenAt: asDate(res.meta['last_seen_at']));
         }
-        _mergePetState(res.meta['pet']);
-        final now = asStr(res.meta['now']);
-        if (now.isNotEmpty) _since = now;
-      });
+      }
       if (keyChanged) e2ee.invalidate(_id!);
       if (typingChanged) _startPolling();
-      _decrypt([...fresh, ...pinned]);
-      _persistCache();
+      if (fresh.isNotEmpty || pinned.isNotEmpty) _decrypt([...fresh, ...pinned]);
+      if (fresh.isNotEmpty) unawaited(_hydrateLocalMedia(fresh));
+      if (hasDelta) _persistCache();
       if (fresh.any((m) => !m.isMine)) HapticFeedback.selectionClick();
       if (fresh.any((m) => m.isSystem) && _isGroup) _reloadConversation();
       final giftIn = fresh.where((m) => !m.isMine && m.gift != null && m.context == 'gift').toList();
@@ -643,9 +801,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final g = m.gif!;
         unawaited(PetEmoteAssets.ensureKey(g.id));
         final pack = PetEmoteAssets.itemForKey(g.id)?.pack;
-        final clip = g.animation ??
-            PetEmoteMotions.parseClipFromGif(kind: g.kind, url: g.url) ??
-            PetEmoteMotions.clipFor(pack: pack, motionId: g.motion);
+        final clip = g.animation ?? PetEmoteMotions.parseClipFromGif(kind: g.kind, url: g.url) ?? PetEmoteMotions.clipFor(pack: pack, motionId: g.motion);
         unawaited(showPetEmoteOverlay(
           context,
           messageId: m.id,
@@ -731,17 +887,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       file = await ImagePicker().pickImage(source: source, imageQuality: 90, maxWidth: 2000);
     } catch (_) {
       if (mounted) {
-        toast(context,
-            source == ImageSource.camera ? tr('No se pudo abrir la cámara. Revisa el permiso.') : tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'),
+        toast(
+            context,
+            source == ImageSource.camera
+                ? tr('No se pudo abrir la cámara. Revisa el permiso.')
+                : tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'),
             error: true);
       }
       return;
     }
     if (file == null || !mounted) return;
-    final edited = await editPhoto(context, file.path, viewSeconds: _options.viewSeconds, stickers: context.read<AppState>().feature('gifs'));
+    await _sendPhotoFile(file.path);
+  }
+
+  /// Galería propia de TREVIX (como en historias): fotos, videos, cámara y video.
+  Future<void> _openLibrary() async {
+    final pick = await Navigator.of(context).push<GalleryPick>(
+      CupertinoPageRoute(fullscreenDialog: true, builder: (_) => ChatMediaLibrary(recipient: _partnerName)),
+    );
+    if (pick == null || !mounted) return;
+    if (pick.isVideo) {
+      await _sendVideoFile(pick.path);
+    } else {
+      await _sendPhotoFile(pick.path);
+    }
+  }
+
+  Future<void> _sendPhotoFile(String path) async {
+    final edited = await editPhoto(context, path, viewSeconds: _options.viewSeconds, stickers: context.read<AppState>().feature('gifs'));
     if (edited == null || !mounted) return;
-    await _deliver(
-        Outgoing(text: edited.viewSeconds == null ? edited.caption : '', imagePath: edited.path, viewSeconds: edited.viewSeconds, replyTo: _replyTo?.id));
+    _sendOutgoingOptimistic(Outgoing(
+      text: edited.viewSeconds == null ? edited.caption : '',
+      imagePath: edited.path,
+      viewSeconds: edited.viewSeconds,
+      replyTo: _replyTo?.id,
+    ));
   }
 
   Future<void> _pickVideo(ImageSource source) async {
@@ -749,38 +929,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       file = await ImagePicker().pickVideo(
         source: source,
-        maxDuration: source == ImageSource.camera ? const Duration(seconds: chatVideoMaxSeconds) : null,
       );
     } catch (_) {
       if (mounted) {
-        toast(context,
-            source == ImageSource.camera ? tr('No se pudo abrir la cámara. Revisa el permiso.') : tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'),
+        toast(
+            context,
+            source == ImageSource.camera
+                ? tr('No se pudo abrir la cámara. Revisa el permiso.')
+                : tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'),
             error: true);
       }
       return;
     }
     if (file == null || !mounted) return;
-    final video = await prepareVideo(context, file.path, viewSeconds: _options.viewSeconds);
+    await _sendVideoFile(file.path);
+  }
+
+  Future<void> _sendVideoFile(String path) async {
+    final video = await prepareVideo(context, path, viewSeconds: _options.viewSeconds);
     if (video == null || !mounted) return;
-    try {
-      await _deliver(Outgoing(
-        text: video.caption,
-        videoPath: video.path,
-        videoSeconds: video.seconds,
-        videoWidth: video.width,
-        videoHeight: video.height,
-        posterPath: video.poster,
-        viewSeconds: video.viewSeconds,
-        replyTo: _replyTo?.id,
-      ));
-    } finally {
-      final poster = video.poster;
-      if (poster != null) {
-        try {
-          await File(poster).delete();
-        } catch (_) {}
-      }
-    }
+    _sendOutgoingOptimistic(Outgoing(
+      text: video.caption,
+      videoPath: video.path,
+      videoSeconds: video.seconds,
+      videoWidth: video.width,
+      videoHeight: video.height,
+      posterPath: video.poster,
+      viewSeconds: video.viewSeconds,
+      replyTo: _replyTo?.id,
+    ));
   }
 
   Future<void> _pickGif() async {
@@ -795,6 +972,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       pet: _pet,
       allowPet: !_isGroup && _id != null,
       allowStickers: allowStickers,
+      onEmoji: _insertEmoji,
+      input: _input,
+      onSend: _send,
     );
     if (pick == null || !mounted) return;
     if (pick.petInvite) {
@@ -811,6 +991,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     final emoji = pick.emoji;
     if (emoji == null) return;
+    _insertEmoji(emoji);
+  }
+
+  void _insertEmoji(String emoji) {
     final sel = _input.selection;
     final text = _input.text;
     final start = sel.isValid ? sel.start : text.length;
@@ -1046,7 +1230,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         context,
         tr('Enviar ubicación'),
         '${p.name ?? tr('Tu ubicación actual')}\n${p.lat.toStringAsFixed(5)}, ${p.lng.toStringAsFixed(5)}\n\n'
-            '${_isGroup ? tr('El grupo verá tu ubicación exacta.') : tr('{name} verá tu ubicación exacta.', {'name': _partnerName})}',
+        '${_isGroup ? tr('El grupo verá tu ubicación exacta.') : tr('{name} verá tu ubicación exacta.', {'name': _partnerName})}',
         action: tr('Enviar'),
       );
       if (ok) {
@@ -1062,7 +1246,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // ---------- Notas de voz ----------
 
-  int get _voiceMax => context.read<AppState>().limit('voice_max_seconds', 120);
+  int get _voiceMax => context.read<AppState>().limit('voice_max_seconds', 300);
   int get _voiceMin => context.read<AppState>().limit('voice_min_seconds', 1);
 
   Future<void> _startRecording() async {
@@ -1092,12 +1276,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _voicePath = null;
       _gif = null;
     });
+    _signalPresence('recording');
     _recordTimer?.cancel();
     _recordTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
       final start = _recordStart;
       if (!mounted || start == null) return;
       final seconds = DateTime.now().difference(start).inSeconds;
       if (seconds != _recordSeconds) setState(() => _recordSeconds = seconds);
+      if (seconds >= 2) _signalPresence('recording');
       if (seconds >= _voiceMax) _stopRecording();
     });
   }
@@ -1113,6 +1299,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final seconds = DateTime.now().difference(start).inMilliseconds / 1000;
     await songPlayer.restoreSession();
     if (!mounted) return;
+    _signalPresence('none');
     setState(() => _recording = false);
     if (path == null || seconds < _voiceMin) {
       if (path != null) _deleteFile(path);
@@ -1159,7 +1346,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // ---------- Enviar ----------
 
   Future<void> _send() async {
-    final text = _input.text.trim();
+    final raw = _input.text.trim();
+    final cleaned = TwemojiCatalog.sanitize(raw);
+    if (cleaned != raw && mounted) {
+      toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      _input.value = TextEditingValue(text: cleaned, selection: TextSelection.collapsed(offset: cleaned.length));
+    }
+    final text = cleaned.trim();
     final gif = _gif;
     final voice = _voicePath;
     if (_recording) return;
@@ -1168,54 +1361,82 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _sendOptimistic(text);
       return;
     }
-    if ((text.isEmpty && gif == null && voice == null) || _sending) return;
+    if (text.isEmpty && gif == null && voice == null) return;
     if (voice != null) await songPlayer.stop('voice-draft');
-    final ok = await _deliver(Outgoing(
+    final out = Outgoing(
       text: voice != null ? '' : text,
       gif: gif,
       voicePath: voice,
       voiceSeconds: _voiceSeconds,
       voiceOnce: voice != null && _voiceOnce,
       replyTo: _replyTo?.id,
-    ));
-    if (!ok || !mounted) return;
+    );
     if (voice == null) _input.clear();
-    if (voice != null) _deleteFile(voice);
     setState(() {
       _gif = null;
       _voicePath = null;
       _voiceOnce = false;
     });
+    _sendOutgoingOptimistic(out);
   }
 
-  Future<void> _quickLike() async {
-    if (_id != null) return _sendOptimistic('👍');
-    await _deliver(Outgoing(text: '👍', replyTo: _replyTo?.id));
-  }
-
-  // ---------- Envío optimista de texto ----------
+  // ---------- Envío optimista (texto + media) ----------
 
   /// El texto aparece al instante en el chat y se envía en orden en segundo plano, sin bloquear el teclado.
   void _sendOptimistic(String text) {
     final reply = _replyTo;
+    _sendOutgoingOptimistic(Outgoing(text: text, replyTo: reply?.id));
+  }
+
+  void _sendOutgoingOptimistic(Outgoing out) {
+    final reply = _replyTo;
+    final id = --_pendingSeq;
     final m = Message(
-      id: --_pendingSeq,
+      id: id,
       conversationId: _id ?? 0,
       senderId: _myId,
       isMine: true,
-      body: text,
+      body: out.voicePath != null ? '' : out.text,
       createdAt: DateTime.now(),
-      reply: reply == null
+      gif: out.gif,
+      imageUrl: null,
+      video: out.videoPath == null
           ? null
-          : MessageReply(id: reply.id, senderId: reply.senderId, senderName: _nameOf(reply), isMine: reply.isMine, text: reply.summary),
-    )..pending = true;
+          : MessageVideo(
+              url: Uri.file(out.videoPath!).toString(),
+              duration: out.videoSeconds,
+              width: out.videoWidth > 0 ? out.videoWidth : null,
+              height: out.videoHeight > 0 ? out.videoHeight : null,
+              posterUrl: out.posterPath != null ? Uri.file(out.posterPath!).toString() : null,
+            ),
+      voice: out.voicePath == null ? null : VoiceNote(url: Uri.file(out.voicePath!).toString(), duration: out.voiceSeconds),
+      reply: reply == null ? null : MessageReply(id: reply.id, senderId: reply.senderId, senderName: _nameOf(reply), isMine: reply.isMine, text: reply.summary),
+      viewOnce: out.viewOnce ? ViewOnce(seconds: out.viewSeconds) : null,
+    )
+      ..pending = true
+      ..uploadProgress = (out.imagePath != null || out.videoPath != null || out.voicePath != null) ? 0 : null
+      ..localPath = out.imagePath ?? out.videoPath ?? out.voicePath
+      ..localPosterPath = out.posterPath;
+    if (out.imagePath != null) {
+      m.imageUrl = Uri.file(out.imagePath!).toString();
+    }
     setState(() {
       _replyTo = null;
       _pending.add(m);
+      _pendingOut[id] = out;
       _bubbleEntrance.add(m.id);
     });
     if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
-    _enqueue(m, Outgoing(text: text, replyTo: reply?.id));
+    unawaited(ChatOutbox.enqueue(OutboxItem(
+      clientId: id,
+      conversationId: _id ?? 0,
+      toUsername: _id == null ? _user?.username : null,
+      chatEncrypted: _conversation?.e2ee ?? false,
+      myId: _myId,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      out: out,
+    )));
+    _enqueue(m, out);
   }
 
   void _enqueue(Message m, Outgoing out) {
@@ -1224,19 +1445,48 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _deliverPending(Message m, Outgoing out) async {
     if (!mounted || !_pending.contains(m)) return;
+    if (!NetworkStatus.instance.online) {
+      setState(() {
+        m.pending = false;
+        m.failed = true;
+        m.uploadProgress = null;
+      });
+      return;
+    }
     try {
+      setState(() {
+        m.pending = true;
+        m.failed = false;
+        if (out.imagePath != null || out.videoPath != null || out.voicePath != null) m.uploadProgress = 0;
+      });
       final sent = await ChatSender.send(
         conversationId: _id,
         to: _id == null ? _user?.username : null,
         chatEncrypted: _conversation?.e2ee ?? false,
         myId: _myId,
         out: out,
+        onProgress: (p) {
+          if (!mounted || !_pending.contains(m)) return;
+          final next = p.clamp(0.0, 1.0);
+          final prev = m.uploadProgress ?? 0;
+          // Throttle: evita setState por cada chunk (puede congelar la UI / ANR).
+          if (next < 1 && (next - prev) < 0.04) return;
+          setState(() => m.uploadProgress = next);
+        },
       );
       final message = sent.message;
       if (!mounted) return;
+      await ChatOutbox.remove(m.id);
+      final pendingKey = _keys.remove(m.id);
       setState(() {
         _pending.remove(m);
+        _pendingOut.remove(m.id);
         if (message != null && !_messages.any((x) => x.id == message.id)) {
+          if (m.localPath != null) {
+            message.localPath = m.localPath;
+            message.localPosterPath = m.localPosterPath;
+          }
+          if (pendingKey != null) _keys[message.id] = pendingKey;
           _messages.add(message);
           _bubbleEntrance.add(message.id);
         }
@@ -1252,27 +1502,97 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       unawaited(_pollOnce());
     } on E2eeLocked {
       if (!mounted) return;
-      setState(() => (m.pending = false, m.failed = true));
+      setState(() {
+        m.pending = false;
+        m.failed = true;
+        m.uploadProgress = null;
+      });
       if (await ensureE2ee(context) && mounted) _retryPending(m, out);
     } catch (e) {
       if (!mounted) return;
-      setState(() => (m.pending = false, m.failed = true));
+      setState(() {
+        m.pending = false;
+        m.failed = true;
+        m.uploadProgress = null;
+      });
       if (e is ApiException && e.status != 0) toastError(context, e);
     }
   }
 
   void _retryPending(Message m, Outgoing out) {
-    setState(() => (m.pending = true, m.failed = false));
+    setState(() {
+      m.pending = true;
+      m.failed = false;
+      m.uploadProgress = (out.imagePath != null || out.videoPath != null || out.voicePath != null) ? 0 : null;
+    });
     _enqueue(m, out);
   }
 
   Future<void> _pendingMenu(Message m) async {
-    final out = Outgoing(text: m.body ?? '', replyTo: m.reply?.id);
+    final out = _pendingOut[m.id] ?? Outgoing(text: m.body ?? '', replyTo: m.reply?.id);
     await actionSheet(context, [
       SheetAction(tr('Reintentar'), CupertinoIcons.arrow_clockwise, () => _retryPending(m, out)),
-      SheetAction(tr('Copiar'), CupertinoIcons.doc_on_doc, () => Clipboard.setData(ClipboardData(text: m.body ?? ''))),
-      SheetAction(tr('Descartar'), CupertinoIcons.trash, () => setState(() => _pending.remove(m)), destructive: true),
+      if ((m.body ?? '').isNotEmpty) SheetAction(tr('Copiar'), CupertinoIcons.doc_on_doc, () => Clipboard.setData(ClipboardData(text: m.body ?? ''))),
+      SheetAction(tr('Descartar'), CupertinoIcons.trash, () {
+        setState(() {
+          _pending.remove(m);
+          _pendingOut.remove(m.id);
+        });
+        unawaited(ChatOutbox.remove(m.id));
+      }, destructive: true),
     ]);
+  }
+
+  Future<void> _restoreOutboxBubbles() async {
+    final cid = _id;
+    if (cid == null) return;
+    final items = await ChatOutbox.forConversation(cid);
+    if (!mounted || items.isEmpty) return;
+    for (final item in items) {
+      if (_pending.any((m) => m.id == item.clientId) || _pendingOut.containsKey(item.clientId)) continue;
+      final out = item.out;
+      final m = Message(
+        id: item.clientId,
+        conversationId: cid,
+        senderId: _myId,
+        isMine: true,
+        body: out.voicePath != null ? '' : out.text,
+        createdAt: DateTime.fromMillisecondsSinceEpoch(item.createdAtMs),
+        gif: out.gif,
+        video: out.videoPath == null
+            ? null
+            : MessageVideo(
+                url: Uri.file(out.videoPath!).toString(),
+                duration: out.videoSeconds,
+                width: out.videoWidth > 0 ? out.videoWidth : null,
+                height: out.videoHeight > 0 ? out.videoHeight : null,
+                posterUrl: out.posterPath != null ? Uri.file(out.posterPath!).toString() : null,
+              ),
+        voice: out.voicePath == null ? null : VoiceNote(url: Uri.file(out.voicePath!).toString(), duration: out.voiceSeconds),
+      )
+        ..pending = !NetworkStatus.instance.online
+        ..failed = !NetworkStatus.instance.online
+        ..localPath = out.imagePath ?? out.videoPath ?? out.voicePath
+        ..localPosterPath = out.posterPath;
+      if (out.imagePath != null) m.imageUrl = Uri.file(out.imagePath!).toString();
+      if (item.clientId < _pendingSeq) _pendingSeq = item.clientId;
+      setState(() {
+        _pending.add(m);
+        _pendingOut[m.id] = out;
+      });
+      if (NetworkStatus.instance.online) _enqueue(m, out);
+    }
+  }
+
+  Future<void> _flushOutbox() async {
+    if (!NetworkStatus.instance.online) return;
+    for (final m in List<Message>.from(_pending)) {
+      if (!m.failed && !m.pending) continue;
+      final out = _pendingOut[m.id];
+      if (out == null) continue;
+      _retryPending(m, out);
+    }
+    if (_id != null) await _restoreOutboxBubbles();
   }
 
   /// Separador de fecha estilo iOS: pastilla clara sobre fondos con wallpaper en modo claro.
@@ -1296,45 +1616,80 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         child: Text(label, style: Tx.body(11.5, weight: FontWeight.w600, color: Colors.white)),
       );
     }
-    return Text(label, style: Tx.body(11.5, weight: FontWeight.w600, color: Tx.subtle));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: Tx.isDark ? Tx.surface3 : Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 40 : 22), blurRadius: 1, offset: const Offset(0, 1))],
+      ),
+      child: Text(label, style: Tx.body(12, weight: FontWeight.w600, color: Tx.muted)),
+    );
+  }
+
+  String _pendingStatusLabel(Message m) {
+    if (m.failed) return tr('No se envió · Toca para reintentar');
+    final out = _pendingOut[m.id];
+    final pct = m.uploadProgress;
+    final pctLabel = pct == null ? '' : ' ${(pct * 100).clamp(0, 99).round()}%';
+    if (out?.videoPath != null) return '${tr('Enviando video…')}$pctLabel';
+    if (out?.voicePath != null) return '${tr('Enviando audio…')}$pctLabel';
+    if (out?.imagePath != null) return '${tr('Enviando…')}$pctLabel';
+    if (out?.gif != null) return tr('Enviando…');
+    return tr('Enviando…');
   }
 
   Widget _pendingRow(Message m, ChatPalette palette, bool onWallpaper) {
-    final color = m.failed
-        ? Tx.danger
-        : (onWallpaper ? (Tx.isDark ? Colors.white70 : const Color(0xFFE9EDEF)) : Tx.subtle);
-    return Column(children: [
-      Opacity(
-        opacity: m.failed ? 1 : .94,
-        child: ChatBubble(
-          message: m,
-          palette: palette,
-          first: true,
-          last: true,
-          avatarSlot: true,
-          showAvatar: false,
-          isIx: _isIxChat,
-          replyName: (r) => r.isMine ? tr('Tú') : r.senderName,
-          onLongPress: () {
-            if (m.failed) _pendingMenu(m);
-          },
-        ),
-      ),
-      Align(
-        alignment: Alignment.centerRight,
-        child: GestureDetector(
-          onTap: m.failed ? () => _retryPending(m, Outgoing(text: m.body ?? '', replyTo: m.reply?.id)) : null,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 3, right: 4, bottom: 2),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(m.failed ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.clock, size: 13, color: color),
-              const SizedBox(width: 3),
-              Text(m.failed ? tr('No se envió · Toca para reintentar') : tr('Enviando…'), style: Tx.body(11, color: color)),
-            ]),
+    final color = m.failed ? Tx.danger : (onWallpaper ? (Tx.isDark ? Colors.white70 : const Color(0xFFE9EDEF)) : Tx.subtle);
+    final out = _pendingOut[m.id] ?? Outgoing(text: m.body ?? '', replyTo: m.reply?.id);
+    return KeyedSubtree(
+      key: _keyFor(m.id),
+      child: Column(children: [
+        Opacity(
+          opacity: m.failed ? 1 : .94,
+          child: ChatBubble(
+            message: m,
+            palette: palette,
+            first: true,
+            last: true,
+            avatarSlot: _isGroup,
+            showAvatar: false,
+            isIx: _isIxChat,
+            replyName: (r) => r.isMine ? tr('Tú') : r.senderName,
+            onLongPress: () {
+              if (m.failed) _pendingMenu(m);
+            },
           ),
         ),
-      ),
-    ]);
+        if (m.uploadProgress != null && !m.failed)
+          Padding(
+            padding: const EdgeInsets.only(left: 48, right: 12, top: 4),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: m.uploadProgress!.clamp(0.02, 1),
+                minHeight: 3,
+                backgroundColor: Tx.surface4,
+                color: Tx.purple500,
+              ),
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: GestureDetector(
+            onTap: m.failed ? () => _retryPending(m, out) : null,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 3, right: 4, bottom: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(m.failed ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.clock, size: 13, color: color),
+                const SizedBox(width: 3),
+                Text(_pendingStatusLabel(m), style: Tx.body(11, color: color)),
+              ]),
+            ),
+          ),
+        ),
+      ]),
+    );
   }
 
   /// Envía el mensaje (cifrado si el chat lo permite) y lo añade al chat. Devuelve false si falló.
@@ -1386,7 +1741,201 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return (m.body ?? '').isNotEmpty || m.imageUrl != null || m.video != null || m.voice != null || m.gif != null || m.location != null;
   }
 
-  bool _canDeleteForAll(Message m) => !m.deleted && (m.isMine || (_isGroup && (_conversation?.group?.isAdmin ?? false)));
+  bool _canDeleteForAll(Message m) => !m.deleted && (m.isMine || (_isGroup && (_conversation?.group?.canModerate ?? false)));
+
+  /// En los grupos privados, quien no es administrador no saca fotos, videos ni audios del grupo: solo reenvía dentro.
+  bool get _canShareOut => !_isGroup || (_conversation?.group?.canShareOut ?? true);
+
+  void _openForward(List<Message> messages) {
+    final c = _conversation;
+    push(
+      context,
+      ForwardScreen(
+        messages: messages,
+        max: _options.maxForward,
+        onlyGroup: !_canShareOut && c != null ? c : null,
+      ),
+    );
+  }
+
+  // ---------- Selección múltiple ----------
+
+  static const _maxSelected = 30;
+  bool _selecting = false;
+  final Set<int> _selected = {};
+
+  bool _selectable(Message m) => !m.isSystem && !m.pending;
+
+  void _startSelect(Message m) {
+    HapticFeedback.selectionClick();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _selecting = true;
+      _selected
+        ..clear()
+        ..add(m.id);
+    });
+  }
+
+  void _toggleSelect(Message m) {
+    if (!_selectable(m)) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selected.remove(m.id)) {
+        if (_selected.length >= _maxSelected) {
+          toast(context, tr('Puedes seleccionar hasta {n} mensajes.', {'n': _maxSelected}), error: true);
+          return;
+        }
+        _selected.add(m.id);
+      }
+    });
+  }
+
+  void _endSelect() => setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
+
+  /// Seleccionados en el orden del chat.
+  List<Message> get _selectedMessages => _messages.where((m) => _selected.contains(m.id)).toList();
+
+  void _forwardSelected() {
+    final list = _selectedMessages;
+    final ok = list.where(_forwardable).toList();
+    if (ok.isEmpty) {
+      toast(context, tr('Estos mensajes no se pueden reenviar.'), error: true);
+      return;
+    }
+    if (ok.length < list.length) toast(context, tr('Algunos mensajes no se pueden reenviar y se omitirán.'));
+    _endSelect();
+    _openForward(ok);
+  }
+
+  void _copySelected() {
+    final list = _selectedMessages.where((m) => m.text.isNotEmpty && m.viewOnce == null).toList();
+    if (list.isEmpty) {
+      toast(context, tr('No hay texto para copiar.'), error: true);
+      return;
+    }
+    final text = list.length == 1
+        ? list.first.text
+        : list.map((m) {
+            final at = m.createdAt == null ? '' : '[${chatClock12(m.createdAt)}] ';
+            return '$at${_nameOf(m)}: ${m.text}';
+          }).join('\n');
+    Clipboard.setData(ClipboardData(text: text));
+    toast(context, list.length == 1 ? tr('Mensaje copiado.') : tr('{n} mensajes copiados.', {'n': list.length}));
+    _endSelect();
+  }
+
+  Future<void> _hideSelected() async {
+    final list = _selectedMessages;
+    if (list.isEmpty) return;
+    final canAll = list.every(_canDeleteForAll);
+    String? choice;
+    await actionSheet(
+      context,
+      [
+        if (canAll) SheetAction(tr('Eliminar para todos'), CupertinoIcons.trash, () => choice = 'all', destructive: true),
+        SheetAction(tr('Eliminar para mí'), CupertinoIcons.eye_slash, () => choice = 'me', destructive: true),
+      ],
+      title: list.length == 1 ? tr('Eliminar mensaje') : tr('Eliminar {n} mensajes', {'n': list.length}),
+    );
+    if (choice == null || !mounted) return;
+    var failed = 0;
+    for (final m in list) {
+      try {
+        if (choice == 'all') {
+          await api.delete('messages/${m.id}');
+          if (mounted) setState(m.markDeleted);
+        } else {
+          await api.post('messages/${m.id}/hide');
+          if (mounted) setState(() => _messages.removeWhere((x) => x.id == m.id));
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    final ids = list.map((m) => m.id).toSet();
+    setState(() {
+      _conversation?.pinned = [...?_conversation?.pinned.where((p) => !ids.contains(p.id))];
+      if (ids.contains(_replyTo?.id)) _replyTo = null;
+    });
+    if (failed > 0) toast(context, tr('No se pudieron eliminar {n} mensajes.', {'n': failed}), error: true);
+    _endSelect();
+  }
+
+  Widget _selectionBar() {
+    final list = _selectedMessages;
+    final n = list.length;
+    final canForward = n > 0 && list.any(_forwardable);
+    final canCopy = n > 0 && list.any((m) => m.text.isNotEmpty && m.viewOnce == null);
+    Widget action(IconData icon, String label, VoidCallback? onTap, {bool danger = false}) {
+      final color = onTap == null ? Tx.subtle : (danger ? Tx.danger : Tx.accent);
+      return Expanded(
+        child: CupertinoButton(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          onPressed: onTap,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 23, color: color),
+            const SizedBox(height: 3),
+            Text(label, style: Tx.body(11.5, weight: FontWeight.w600, color: color)),
+          ]),
+        ),
+      );
+    }
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom, top: 2),
+          decoration: BoxDecoration(color: Tx.alpha(Tx.bg, .86), border: Border(top: BorderSide(color: Tx.border))),
+          child: Row(children: [
+            action(CupertinoIcons.arrowshape_turn_up_right, tr('Reenviar'), canForward ? _forwardSelected : null),
+            action(CupertinoIcons.doc_on_doc, tr('Copiar'), canCopy ? _copySelected : null),
+            action(CupertinoIcons.trash, tr('Eliminar'), n > 0 ? _hideSelected : null, danger: true),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// En modo selección la fila entera marca o desmarca el mensaje (la burbuja deja de recibir toques).
+  Widget _withSelection(Message m, Widget bubble) {
+    if (!_selecting) return bubble;
+    final on = _selected.contains(m.id);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _toggleSelect(m),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(Tx.radiusMd), color: on ? Tx.alpha(Tx.purple, Tx.isDark ? .14 : .08) : Colors.transparent),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Padding(padding: const EdgeInsets.only(right: 8), child: _selectDot(on)),
+          Expanded(child: IgnorePointer(child: bubble)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _selectDot(bool on) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: 24,
+      height: 24,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: on ? Tx.brand : null,
+        border: on ? null : Border.all(color: Tx.borderStrong, width: 1.6),
+      ),
+      child: on ? const Icon(CupertinoIcons.checkmark, size: 14, color: Colors.white) : null,
+    );
+  }
 
   String _nameOf(Message m) => m.isMine ? tr('Tú') : (_isGroup ? (m.sender?.displayName ?? tr('Alguien')) : _partnerName);
 
@@ -1400,14 +1949,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!m.isMine || m.deleted || m.isSystem || m.encrypted || m.pending) return false;
     if (m.gif != null || m.imageUrl != null || m.voice != null || m.video != null || m.viewOnce != null || m.poll != null) return false;
     if ((m.body ?? '').trim().isEmpty) return false;
-    final at = m.createdAt;
-    if (at == null) return false;
-    return DateTime.now().difference(at) < const Duration(minutes: 15);
+    return true;
   }
 
   Future<void> _editMessage(Message m) async {
     if (_id == null || !_canEdit(m)) return;
-  final controller = TextEditingController(text: m.body ?? '');
+    final controller = TextEditingController(text: m.body ?? '');
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1443,14 +1990,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _messageMenu(Message m) {
     if (m.isSystem || _id == null) return;
-    HapticFeedback.selectionClick();
     final text = m.text;
     final pinLabel = _isGroup ? (m.pinned ? tr('Quitar de destacados') : tr('Destacar')) : (m.pinned ? tr('Dejar de fijar') : tr('Fijar'));
     final actions = <SheetAction>[
       if (!m.deleted && _canWrite) SheetAction(tr('Responder'), CupertinoIcons.reply, () => _reply(m)),
       if (_canEdit(m)) SheetAction(tr('Editar'), CupertinoIcons.pencil, () => _editMessage(m)),
       if (_forwardable(m))
-        SheetAction(tr('Reenviar…'), CupertinoIcons.arrowshape_turn_up_right, () => push(context, ForwardScreen(message: m, max: _options.maxForward))),
+        SheetAction(
+          _canShareOut ? tr('Reenviar…') : tr('Reenviar en este grupo…'),
+          CupertinoIcons.arrowshape_turn_up_right,
+          () => _openForward([m]),
+        ),
+      SheetAction(tr('Seleccionar'), CupertinoIcons.checkmark_circle, () => _startSelect(m)),
       if (text.isNotEmpty && m.viewOnce == null)
         SheetAction(tr('Copiar'), CupertinoIcons.doc_on_doc, () {
           Clipboard.setData(ClipboardData(text: text));
@@ -1463,61 +2014,38 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_canDeleteForAll(m)) SheetAction(tr('Eliminar para todos'), CupertinoIcons.trash, () => _deleteForAll(m), destructive: true),
       if (!m.isMine && !m.deleted) SheetAction(tr('Reportar mensaje'), CupertinoIcons.flag, () => showReportSheet(context, 'message', m.id), destructive: true),
     ];
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => SheetFrame(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (!m.deleted)
-              Container(
-                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(30)),
-                child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                  for (final e in _options.reactions)
-                    ReactionOption(
-                      emoji: e,
-                      selected: m.myReaction == e,
-                      onTap: () {
-                        Navigator.pop(ctx);
-                        _react(m, e);
-                      },
-                    ),
-                  ReactionOption(
-                    icon: CupertinoIcons.add,
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      final emoji = await pickEmoji(context);
-                      if (emoji != null) _react(m, emoji);
-                    },
-                  ),
-                ]),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Text('${_nameOf(m)}: ${m.summary}',
-                  maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(13, color: Tx.subtle)),
-            ),
-            for (final a in actions)
-              InkWell(
-                onTap: () {
-                  Navigator.pop(ctx);
-                  a.onTap();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  child: Row(children: [
-                    Icon(a.icon, size: 22, color: a.destructive ? Tx.danger : Tx.text),
-                    const SizedBox(width: 14),
-                    Expanded(child: Text(a.label, style: Tx.body(16, weight: FontWeight.w500, color: a.destructive ? Tx.danger : Tx.text))),
-                  ]),
+    final ixMine = _isIxChat && m.isMine;
+    showMessageFocusSheet(
+      context,
+      previewTitle: _nameOf(m),
+      previewBody: m.summary,
+      mine: m.isMine,
+      bubbleGradient: ixMine ? Tx.brand : null,
+      bubbleColor: m.isMine ? ChatPalette.outgoingBubble(_palette) : ChatPalette.incomingBubble(onWallpaper: false),
+      bubbleText: ixMine ? Colors.white : (m.isMine ? ChatPalette.outgoingForeground(_palette) : ChatPalette.incomingForeground()),
+      time: m.createdAt == null ? null : chatClock12(m.createdAt),
+      reactionBar: m.deleted
+          ? const []
+          : [
+              for (final e in _options.reactions)
+                ReactionOption(
+                  emoji: e,
+                  selected: m.myReaction == e,
+                  onTap: () {
+                    Navigator.pop(context);
+                    _react(m, e);
+                  },
                 ),
+              ReactionOption(
+                icon: CupertinoIcons.add,
+                onTap: () async {
+                  Navigator.pop(context);
+                  final emoji = await pickEmoji(context);
+                  if (emoji != null) _react(m, emoji);
+                },
               ),
-          ]),
-        ),
-      ),
+            ],
+      actions: actions,
     );
   }
 
@@ -1545,6 +2073,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _react(Message m, String emoji) async {
     if (m.deleted || m.isSystem) return;
+    if (!TwemojiCatalog.isAllowed(emoji)) {
+      if (mounted) toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      return;
+    }
     final remove = m.myReaction == emoji;
     final before = (m.reactions, m.myReaction);
     HapticFeedback.lightImpact();
@@ -1743,8 +2275,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   // ---------- Interfaz ----------
 
-  /// «escribiendo…» en los chats privados; en los grupos, quién escribe.
+  /// «escribiendo…» / «grabando audio…» en los chats privados; en los grupos, quién.
   String? _typingText() {
+    final recording = _othersRecording;
+    if (recording.isNotEmpty) {
+      if (!_isGroup) return tr('grabando audio…');
+      if (recording.length == 1) return tr('{name} está grabando audio…', {'name': recording.first});
+      return tr('Varias personas están grabando audio…');
+    }
     final names = _othersTyping;
     if (names.isEmpty) return null;
     if (!_isGroup) return tr('escribiendo…');
@@ -1805,8 +2343,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final canSeeActivity = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
     final resolvedWallpaper = ChatWallpaper.resolve(c?.wallpaper);
     final ixThinking = isIx && (_ixAwaitingReply || _othersTyping.isNotEmpty);
-    return Scaffold(
-      appBar: GlassBar(
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selecting) _endSelect();
+      },
+      child: Scaffold(
+      appBar: _selecting
+          ? GlassBar(
+              showBack: false,
+              leading: CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                onPressed: _endSelect,
+                child: Text(tr('Cancelar'), style: Tx.body(16, color: accent)),
+              ),
+              title: _selected.isEmpty
+                  ? tr('Seleccionar mensajes')
+                  : (_selected.length == 1 ? tr('1 seleccionado') : tr('{n} seleccionados', {'n': _selected.length})),
+            )
+          : GlassBar(
         titleWidget: c == null && _user == null
             ? const SizedBox.shrink()
             : GestureDetector(
@@ -1848,9 +2403,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   _partnerName.isEmpty ? 'IX' : _partnerName,
                                   style: Tx.display(17, weight: FontWeight.w700),
                                 )
-                              : Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w700)),
+                              : Text(_partnerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16.5, weight: FontWeight.w600)),
                         ),
-                        if (!(c?.isGroup ?? true) && (_user?.isVerified ?? false)) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                        if ((!(c?.isGroup ?? true) && (_user?.isVerified ?? false)) || ((c?.isGroup ?? false) && (c?.group?.isVerified ?? false))) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                         if (isIx) ...[const SizedBox(width: 5), const IxBadge(compact: true)],
                         if (!isIx && _pet?.showPet == true) ...[
                           const SizedBox(width: 6),
@@ -1906,14 +2461,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               IconButton(
                 onPressed: () => startAudioCallToUser(context, _user!),
                 tooltip: tr('Llamada de audio'),
-                icon: Icon(CupertinoIcons.phone_fill, color: accent, size: 22),
+                icon: Icon(CupertinoIcons.phone, color: accent, size: 24),
               ),
           ],
           if (c != null)
             IconButton(
               onPressed: _openInfo,
               tooltip: tr('Información del chat'),
-              icon: Icon(CupertinoIcons.info_circle_fill, color: accent, size: 26),
+              icon: Icon(CupertinoIcons.info_circle, color: accent, size: 25),
             ),
         ],
       ),
@@ -1922,15 +2477,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         children: [
           Column(children: [
             if ((c?.pinned ?? const []).isNotEmpty) _pinnedBanner(c!.pinned),
-            if (_locked) _lockedBanner(),
             if (!isIx && _unreadSent > 0) _unreadSentBanner(),
             if (!isIx && _pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
             Expanded(
-              child: isIx && resolvedWallpaper == 'none'
-                  ? _IxBackdrop(child: _body())
-                  : ChatWallpaper(name: resolvedWallpaper, child: _body()),
+              child: isIx && resolvedWallpaper == 'none' ? _IxBackdrop(child: _body()) : ChatWallpaper(name: resolvedWallpaper, child: _body()),
             ),
-            if (blocked != null)
+            if (blocked != null && !_selecting)
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.of(context).padding.bottom),
@@ -1944,9 +2496,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ]),
               )
             else ...[
-              if (isIx && !_typing && !_recording && _voicePath == null && _messages.isNotEmpty)
-                _IxQuickPrompts(onSelect: _sendIxPrompt),
-              if (!isIx && _pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
+              if (isIx && !_selecting && !_typing && !_recording && _voicePath == null && _messages.isNotEmpty) _IxQuickPrompts(onSelect: _sendIxPrompt),
+              if (!isIx && !_selecting && _pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
                 PetAttentionTipsBar(
                   tips: _pet!.attentionTips,
                   highlight: _pet!.needsAttentionToday,
@@ -1956,7 +2507,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
                   },
                 ),
-              _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
+              if (_selecting) _selectionBar() else _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
             ],
           ]),
           if (!isIx && _pet != null && _pet!.showPet)
@@ -1971,24 +2522,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             }),
         ],
       ),
-    );
-  }
-
-  Widget _lockedBanner() {
-    return Material(
-      color: Tx.surface1,
-      child: InkWell(
-        onTap: _unlock,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Tx.border))),
-          child: Row(children: [
-            Icon(CupertinoIcons.lock_shield_fill, color: _palette.accent, size: 22),
-            const SizedBox(width: 10),
-            Expanded(child: Text(tr('Este chat está cifrado. Escribe tu PIN para leer y enviar mensajes.'), style: Tx.body(13.5))),
-            Text('PIN', style: Tx.body(14, weight: FontWeight.w700, color: _palette.accent)),
-          ]),
-        ),
       ),
     );
   }
@@ -2012,7 +2545,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(
-                  '${_isGroup ? tr('Mensaje destacado') : tr('Mensaje fijado')}${pinned.length > 1 ? ' ${tr('{n} de {total}', {'n': index + 1, 'total': pinned.length})}' : ''}',
+                  '${_isGroup ? tr('Mensaje destacado') : tr('Mensaje fijado')}${pinned.length > 1 ? ' ${tr('{n} de {total}', {
+                          'n': index + 1,
+                          'total': pinned.length
+                        })}' : ''}',
                   style: Tx.body(12, weight: FontWeight.w700, color: _palette.accent),
                 ),
                 Text(p.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.text)),
@@ -2082,7 +2618,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Text(_partnerName, style: Tx.display(20)),
             const SizedBox(height: 6),
             Text(_isGroup ? tr('Escribe el primer mensaje del grupo.') : tr('Saluda y empieza la conversación.'), style: Tx.body(14, color: Tx.muted)),
-            if (e2ee.ready) ...[
+            if (c?.e2ee ?? false) ...[
+              const SizedBox(height: 10),
+              EncryptedChatNotice(group: _isGroup, onTap: _openSecurityCode),
+            ] else if (e2ee.ready) ...[
               const SizedBox(height: 14),
               Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(CupertinoIcons.lock_fill, size: 12, color: Tx.subtle),
@@ -2095,22 +2634,70 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       );
     }
     final isIx = _isIxChat;
-    final showThinking = _othersTyping.isNotEmpty || (isIx && _ixAwaitingReply);
-    final lastMine = _messages.lastWhere((m) => m.isMine && !m.isSystem, orElse: () => Message(id: 0, conversationId: 0)).id;
+    final showThinking = _othersTyping.isNotEmpty || _othersRecording.isNotEmpty || (isIx && _ixAwaitingReply);
     final onWallpaper = ChatWallpaper.usesLightForeground(ChatWallpaper.resolve(_conversation?.wallpaper));
     final seen = _seenMap();
     final palette = _palette;
+    final showE2eeTop = _older == null && (_conversation?.e2ee ?? false);
+    // Lista invertida y ajustada a su contenido: con pocos mensajes la conversación empieza arriba (aviso de
+    // cifrado, fecha y mensajes seguidos, como WhatsApp iOS); con muchos ocupa todo y el último queda abajo.
+    final list = CustomScrollView(
+      controller: _scroll,
+      reverse: true,
+      shrinkWrap: true,
+      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(10, showE2eeTop ? 2 : 10, 10, 14),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate(
+              addAutomaticKeepAlives: false,
+              childCount: _messages.length + _pending.length + (_older != null ? 1 : 0) + (showThinking ? 1 : 0),
+              (context, row) => _messageRow(row, showThinking: showThinking, isIx: isIx, onWallpaper: onWallpaper, seen: seen, palette: palette),
+            ),
+          ),
+        ),
+        if (showE2eeTop)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              child: Center(child: EncryptedChatNotice(group: _isGroup, onTap: _openSecurityCode)),
+            ),
+          ),
+      ],
+    );
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
-      child: ListView.builder(
-        controller: _scroll,
-        reverse: true,
-        addAutomaticKeepAlives: false,
-        padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-        itemCount: _messages.length + _pending.length + (_older != null ? 1 : 0) + (showThinking ? 1 : 0),
-        itemBuilder: (context, row) {
+      child: Stack(children: [
+        Positioned.fill(child: Align(alignment: Alignment.topCenter, child: list)),
+        Positioned(
+          right: 12,
+          bottom: 12,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _showJumpDown,
+            builder: (context, show, _) => _JumpDownButton(visible: show, onTap: _jumpToLatest),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _messageRow(
+    int row, {
+    required bool showThinking,
+    required bool isIx,
+    required bool onWallpaper,
+    required Map<int, List<User>> seen,
+    required ChatPalette palette,
+  }) {
+          {
           if (showThinking && row == 0) {
-            return isIx ? const _IxThinkingBubble() : _TypingBubble(label: _isGroup ? _typingText() : null);
+            return isIx
+                ? const _IxThinkingBubble()
+                : _TypingBubble(
+                    label: _isGroup ? _typingText() : null,
+                    users: _isGroup && _othersRecording.isEmpty ? _typingUsers : const [],
+                  );
           }
           var i = showThinking ? row - 1 : row;
           if (i < _pending.length) return _pendingRow(_pending[_pending.length - 1 - i], palette, onWallpaper);
@@ -2124,9 +2711,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           final nextDate = next != null && next.createdAt != null && m.createdAt != null && next.createdAt!.difference(m.createdAt!).inMinutes > 30;
           final first = showDate || !_sameCluster(prev, m);
           final last = next == null || nextDate || !_sameCluster(m, next);
-          final metaOnWallpaper = onWallpaper
-              ? (Tx.isDark ? Colors.white.withAlpha(215) : const Color(0xFFE9EDEF))
-              : Tx.subtle;
+          final metaOnWallpaper = onWallpaper ? (Tx.isDark ? Colors.white.withAlpha(215) : const Color(0xFFE9EDEF)) : Tx.subtle;
           final seenBy = seen[m.id];
           return KeyedSubtree(
             key: _keyFor(m.id),
@@ -2138,10 +2723,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     child: _chatDateChip(m.createdAt, onWallpaper),
                   ),
                 if (m.isSystem)
-                  SystemNote(text: m.systemText ?? '', onWallpaper: onWallpaper, code: m.systemCode)
+                  SystemNote(
+                    text: m.systemText ?? '',
+                    onWallpaper: onWallpaper,
+                    code: m.systemCode,
+                    group: _isGroup,
+                    onEncryptedTap: _openSecurityCode,
+                  )
                 else
-                  SwipeToReply(
-                    enabled: !m.deleted && _canWrite,
+                  _withSelection(m, SwipeToReply(
+                    enabled: !m.deleted && _canWrite && !_selecting,
                     onReply: () => _reply(m),
                     child: ChatBubbleEntrance(
                       animate: _bubbleEntrance.remove(m.id),
@@ -2151,18 +2742,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         palette: palette,
                         first: first,
                         last: last,
-                        showTime: last,
+                        showTime: true,
                         onWallpaper: onWallpaper,
                         timeColor: metaOnWallpaper,
                         highlight: _highlight == m.id,
                         showName: _isGroup && first,
-                        avatarSlot: true,
+                        senderRole: _isGroup && m.sender != null ? _conversation?.group?.roleOf(m.sender!.id) : null,
+                        allowSave: _canShareOut,
+                        bubbleStyle: _conversation?.bubbleStyle ?? 'classic',
+                        avatarSlot: _isGroup || isIx,
+                        ticks: !isIx,
+                        read: _isGroup ? (seenBy != null && seenBy.isNotEmpty) : (_user != null && m.id <= _seenId),
                         showAvatar: last && (isIx || m.sender != null || !_isGroup),
                         isIx: isIx,
                         replyName: (r) => r.isMine ? tr('Tú') : (_isGroup ? r.senderName : _partnerName),
                         onAvatarTap: m.sender != null ? () => openProfile(context, m.sender!.username) : null,
                         onLongPress: () => _messageMenu(m),
-                        onDoubleTap: m.deleted || m.viewOnce != null ? null : () => _react(m, _options.reactions.isEmpty ? '🖤' : _options.reactions.first),
+                        onDoubleTap: m.deleted || m.viewOnce != null ? null : () => _react(m, _options.reactions.isEmpty ? '❤️' : _options.reactions.first),
                         onReplyTap: m.reply != null && m.reply!.available ? () => _jumpTo(m.reply!.id) : null,
                         onLocationTap: () {
                           final loc = m.location ?? MessageLocation.maybe(m.payload?.location);
@@ -2171,34 +2767,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         onViewOnce: () => _openViewOnce(m),
                         onUnlock: m.encrypted && !e2ee.ready ? _unlock : null,
                         onPollVote: _canWrite ? _votePoll : null,
+                        onReactions: m.id > 0 && !_selecting
+                            ? () => showReactionsSheet(
+                                  context,
+                                  m,
+                                  onRemoveMine: m.myReaction != null ? () => _react(m, m.myReaction!) : null,
+                                )
+                            : null,
                       ),
                     ),
-                  ),
-                if (!isIx && seenBy != null && seenBy.isNotEmpty)
+                  )),
+                if (!isIx && _isGroup && seenBy != null && seenBy.isNotEmpty)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: Padding(padding: const EdgeInsets.only(top: 3, right: 2), child: SeenAvatars(users: seenBy, size: 15)),
-                  )
-                else if (!isIx && m.id == lastMine && m.isMine && !m.deleted && !_isGroup)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 3, right: 2),
-                      child: m.id <= _seenId && _user != null
-                          ? SeenAvatars(users: [_user!], size: 15)
-                          : Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(CupertinoIcons.checkmark_alt, size: 12, color: metaOnWallpaper.withAlpha(200)),
-                              const SizedBox(width: 3),
-                              Text(tr('Enviado'), style: Tx.body(11, color: metaOnWallpaper)),
-                            ]),
-                    ),
+                    child: Padding(padding: const EdgeInsets.only(top: 3, right: 8), child: SeenAvatars(users: seenBy, size: 15)),
                   ),
               ]),
             ),
           );
-        },
-      ),
-    );
+    }
   }
 
   Widget _composer({required bool busyWallpaper}) {
@@ -2207,145 +2794,145 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final state = context.read<AppState>();
     final isIx = _isIxChat;
     final accent = isIx ? Tx.accent : _palette.accent;
-    final barFill = busyWallpaper
-        ? (Tx.isDark ? const Color(0xE80F0F12) : const Color(0xF2FFFFFF))
-        : (Tx.isDark ? Tx.surface1 : const Color(0xFFFAFBFC));
-    final fieldFill = busyWallpaper
-        ? (Tx.isDark ? const Color(0xFF1A1A22) : Colors.white.withAlpha(245))
-        : (Tx.isDark ? const Color(0xFF1E1E24) : Tx.surface2);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: barFill,
-        border: Border(top: BorderSide(color: (busyWallpaper ? Colors.white : Tx.border).withAlpha(busyWallpaper ? (Tx.isDark ? 28 : 110) : 160))),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 48 : (busyWallpaper ? 22 : 16)), blurRadius: 16, offset: const Offset(0, -4))],
-      ),
-      child: Container(
-      color: Colors.transparent,
-      padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : MediaQuery.of(context).padding.bottom)),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (reply != null)
-          Container(
-            margin: const EdgeInsets.fromLTRB(8, 0, 4, 6),
-            child: Row(children: [
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text(reply.isMine ? tr('Respondiéndote a ti') : tr('Respondiendo a {name}', {'name': _nameOf(reply)}), style: Tx.body(12.5, weight: FontWeight.w700)),
-                  Text(reply.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+    final barFill = Tx.isDark ? const Color(0xD9161619) : const Color(0xE6F6F6F6);
+    final fieldFill = Tx.isDark ? const Color(0xFF232328) : Colors.white;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: barFill,
+            border: Border(top: BorderSide(color: Tx.isDark ? Colors.white.withAlpha(20) : Colors.black.withAlpha(30), width: .5)),
+          ),
+          child: Container(
+            color: Colors.transparent,
+            padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : MediaQuery.of(context).padding.bottom)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (reply != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(8, 0, 4, 6),
+                  child: Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        Text(reply.isMine ? tr('Respondiéndote a ti') : tr('Respondiendo a {name}', {'name': _nameOf(reply)}),
+                            style: Tx.body(12.5, weight: FontWeight.w700)),
+                        Text(reply.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+                      ]),
+                    ),
+                    IconButton(onPressed: () => setState(() => _replyTo = null), icon: Icon(CupertinoIcons.xmark, color: Tx.muted, size: 18)),
+                  ]),
+                ),
+              if (_recording)
+                _recordingBar()
+              else if (_voicePath != null)
+                _voiceDraftBar()
+              else ...[
+                if (gif != null) GifAttachment(gif: gif, onRemove: () => setState(() => _gif = null)),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  if (isIx) ...[
+                    _ComposerIcon(icon: CupertinoIcons.photo_fill, color: accent, onTap: () => _pickPhoto(ImageSource.gallery)),
+                    if (state.feature('voice_notes')) _ComposerIcon(icon: CupertinoIcons.mic_fill, color: accent, onTap: _startRecording),
+                  ] else
+                    _ComposerIcon(icon: CupertinoIcons.plus, color: accent, busy: _locating, onTap: _attachMenu, size: 27),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      constraints: const BoxConstraints(minHeight: 38),
+                      decoration: BoxDecoration(
+                        color: fieldFill,
+                        borderRadius: BorderRadius.circular(19),
+                        border: Border.all(
+                          width: .8,
+                          color: _focus.hasFocus
+                              ? accent.withAlpha(isIx ? 140 : 110)
+                              : (isIx ? Tx.alpha(Tx.accent, .22) : (busyWallpaper && !Tx.isDark ? Colors.black.withAlpha(22) : Tx.borderStrong.withAlpha(150))),
+                        ),
+                      ),
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _input,
+                            focusNode: _focus,
+                            minLines: 1,
+                            maxLines: 5,
+                            maxLength: state.limit('message_body', 2000),
+                            textCapitalization: TextCapitalization.sentences,
+                            style: Tx.body(15.5),
+                            inputFormatters: [
+                              TrevixEmojiInputFormatter(
+                                onStripped: () {
+                                  if (mounted) toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+                                },
+                              ),
+                            ],
+                            decoration: InputDecoration(
+                              hintText: isIx ? tr('Pregúntale a IX…') : tr('Mensaje'),
+                              hintStyle: Tx.body(15.5, color: Tx.subtle),
+                              counterText: '',
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.fromLTRB(14, 9, 4, 9),
+                            ),
+                          ),
+                        ),
+                        if (!isIx)
+                          GestureDetector(
+                            onTap: _pickEmoji,
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 7, 10, 7),
+                              child: Icon(CupertinoIcons.smiley, color: accent, size: 23),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _input,
+                    builder: (_, value, __) {
+                      final hasContent = value.text.trim().isNotEmpty || _gif != null;
+                      final canRecord = !isIx && state.feature('voice_notes');
+                      final showSend = hasContent || !canRecord;
+                      return AnimatedSize(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.centerLeft,
+                        child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            transitionBuilder: (child, anim) => FadeTransition(
+                              opacity: anim,
+                              child: SizeTransition(sizeFactor: anim, axis: Axis.horizontal, child: child),
+                            ),
+                            child: showSend || isIx
+                                ? const SizedBox(key: ValueKey('no-cam'), width: 6)
+                                : Padding(
+                                    key: const ValueKey('cam'),
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: _ComposerIcon(icon: CupertinoIcons.camera, color: accent, onTap: _openLibrary, size: 25),
+                                  ),
+                          ),
+                          _SendOrMicButton(
+                            send: showSend,
+                            enabled: hasContent,
+                            gradient: isIx ? Tx.brand : _palette.gradient,
+                            glow: isIx ? Tx.brandColors.core : accent,
+                            accent: accent,
+                            sendIcon: isIx ? CupertinoIcons.arrow_up : CupertinoIcons.paperplane_fill,
+                            onSend: _send,
+                            onMic: _startRecording,
+                          ),
+                        ]),
+                      );
+                    },
+                  ),
                 ]),
-              ),
-              IconButton(onPressed: () => setState(() => _replyTo = null), icon: Icon(CupertinoIcons.xmark, color: Tx.muted, size: 18)),
+              ],
             ]),
           ),
-        if (_recording)
-          _recordingBar()
-        else if (_voicePath != null)
-          _voiceDraftBar()
-        else ...[
-          if (gif != null) GifAttachment(gif: gif, onRemove: () => setState(() => _gif = null)),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            if (isIx) ...[
-              _ComposerIcon(icon: CupertinoIcons.photo_fill, color: accent, onTap: () => _pickPhoto(ImageSource.gallery)),
-              if (state.feature('voice_notes')) _ComposerIcon(icon: CupertinoIcons.mic_fill, color: accent, onTap: _startRecording),
-            ] else if (_typing)
-              _ComposerIcon(icon: CupertinoIcons.chevron_right, color: accent, onTap: () => setState(() => _typing = false))
-            else ...[
-              _ComposerIcon(
-                icon: CupertinoIcons.add_circled_solid,
-                color: accent,
-                busy: _locating,
-                onTap: _attachMenu,
-              ),
-              _ComposerIcon(icon: CupertinoIcons.camera_fill, color: accent, onTap: () => _pickPhoto(ImageSource.camera)),
-              _ComposerIcon(icon: CupertinoIcons.photo_fill, color: accent, onTap: () => _pickPhoto(ImageSource.gallery)),
-              if (state.feature('voice_notes')) _ComposerIcon(icon: CupertinoIcons.mic_fill, color: accent, onTap: _startRecording),
-            ],
-            const SizedBox(width: 4),
-            Expanded(
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 40),
-                decoration: BoxDecoration(
-                  color: fieldFill,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: _focus.hasFocus
-                        ? accent.withAlpha(isIx ? 140 : 90)
-                        : (isIx
-                            ? Tx.alpha(Tx.accent, .22)
-                            : (busyWallpaper && !Tx.isDark ? Colors.black.withAlpha(18) : Tx.border.withAlpha(140))),
-                  ),
-                ),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      focusNode: _focus,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: state.limit('message_body', 2000),
-                      textCapitalization: TextCapitalization.sentences,
-                      style: Tx.body(15.5),
-                      onTap: () => setState(() => _typing = _input.text.trim().isNotEmpty),
-                      decoration: InputDecoration(
-                        hintText: isIx ? tr('Pregúntale a IX…') : tr('Mensaje'),
-                        hintStyle: Tx.body(15.5, color: Tx.subtle),
-                        counterText: '',
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-                      ),
-                    ),
-                  ),
-                  if (!isIx)
-                    GestureDetector(
-                      onTap: _pickEmoji,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 8, 10, 8),
-                        child: Icon(CupertinoIcons.smiley_fill, color: accent, size: 24),
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-            const SizedBox(width: 4),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: _input,
-              builder: (_, value, __) {
-                final hasContent = value.text.trim().isNotEmpty || _gif != null;
-                if (_sending) {
-                  return const SizedBox(width: 44, height: 40, child: Center(child: CupertinoActivityIndicator()));
-                }
-                if (!hasContent) {
-                  if (isIx) {
-                    return Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(color: Tx.surface3, shape: BoxShape.circle, border: Border.all(color: Tx.border)),
-                      child: Icon(CupertinoIcons.arrow_up, color: Tx.subtle, size: 20),
-                    );
-                  }
-                  return GestureDetector(
-                    onTap: _quickLike,
-                    child: const SizedBox(width: 44, height: 40, child: Center(child: Text('👍', style: TextStyle(fontSize: 26)))),
-                  );
-                }
-                return GestureDetector(
-                  onTap: _send,
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      gradient: isIx ? Tx.brand : _palette.gradient,
-                      shape: BoxShape.circle,
-                      boxShadow: [BoxShadow(color: (isIx ? Tx.brandColors.core : accent).withAlpha(80), blurRadius: 10, offset: const Offset(0, 3))],
-                    ),
-                    child: Icon(isIx ? CupertinoIcons.arrow_up : CupertinoIcons.paperplane_fill, color: Colors.white, size: isIx ? 21 : 22),
-                  ),
-                );
-              },
-            ),
-          ]),
-        ],
-      ]),
+        ),
       ),
     );
   }
@@ -2378,7 +2965,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return SizedBox(
       height: 48,
       child: Row(children: [
-        IconButton(onPressed: _sending ? null : _cancelVoice, tooltip: tr('Descartar nota de voz'), icon: const Icon(CupertinoIcons.trash, color: Tx.danger)),
+        IconButton(onPressed: _cancelVoice, tooltip: tr('Descartar nota de voz'), icon: const Icon(CupertinoIcons.trash, color: Tx.danger)),
         PlayButton(playKey: 'voice-draft', song: draft, size: 38),
         const SizedBox(width: 12),
         Expanded(
@@ -2392,12 +2979,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         Tooltip(
           message: tr('Escuchar una sola vez'),
           child: GestureDetector(
-            onTap: _sending
-                ? null
-                : () {
-                    setState(() => _voiceOnce = !_voiceOnce);
-                    if (_voiceOnce) toast(context, tr('Se podrá escuchar una sola vez.'));
-                  },
+            onTap: () {
+              setState(() => _voiceOnce = !_voiceOnce);
+              if (_voiceOnce) toast(context, tr('Se podrá escuchar una sola vez.'));
+            },
             child: Container(
               width: 34,
               height: 34,
@@ -2412,29 +2997,166 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
-        _sending
-            ? const SizedBox(width: 44, height: 44, child: Center(child: CupertinoActivityIndicator()))
-            : GestureDetector(
-                onTap: _send,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(gradient: _palette.gradient, shape: BoxShape.circle),
-                  child: const Icon(CupertinoIcons.paperplane_fill, color: Colors.white, size: 19),
-                ),
-              ),
+        GestureDetector(
+          onTap: _send,
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(gradient: _palette.gradient, shape: BoxShape.circle),
+            child: const Icon(CupertinoIcons.paperplane_fill, color: Colors.white, size: 19),
+          ),
+        ),
       ]),
     );
   }
 }
 
+/// Círculo con flecha hacia abajo (como WhatsApp iOS) que aparece al subir en la conversación.
+class _JumpDownButton extends StatelessWidget {
+  const _JumpDownButton({required this.visible, required this.onTap});
+
+  final bool visible;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !visible,
+      child: AnimatedScale(
+        scale: visible ? 1 : .6,
+        duration: const Duration(milliseconds: 220),
+        curve: visible ? Curves.easeOutBack : Curves.easeOutCubic,
+        child: AnimatedOpacity(
+          opacity: visible ? 1 : 0,
+          duration: const Duration(milliseconds: 180),
+          child: GestureDetector(
+            onTap: onTap,
+            child: ClipOval(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Tx.isDark ? const Color(0xCC232328) : const Color(0xE6FFFFFF),
+                    border: Border.all(color: Tx.border),
+                  ),
+                  child: Icon(CupertinoIcons.chevron_down, size: 18, color: Tx.text),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Botón final del composer (estilo WhatsApp iOS): micrófono suelto cuando no hay texto y círculo de enviar cuando lo hay.
+class _SendOrMicButton extends StatefulWidget {
+  const _SendOrMicButton({
+    required this.send,
+    required this.enabled,
+    required this.gradient,
+    required this.glow,
+    required this.accent,
+    required this.sendIcon,
+    required this.onSend,
+    required this.onMic,
+  });
+
+  final bool send;
+  final bool enabled;
+  final Gradient gradient;
+  final Color glow;
+  final Color accent;
+  final IconData sendIcon;
+  final VoidCallback onSend;
+  final VoidCallback onMic;
+
+  @override
+  State<_SendOrMicButton> createState() => _SendOrMicButtonState();
+}
+
+class _SendOrMicButtonState extends State<_SendOrMicButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _press = AnimationController(vsync: this, duration: const Duration(milliseconds: 120));
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
+  void _tap() {
+    if (widget.send) {
+      if (!widget.enabled) return;
+      HapticFeedback.lightImpact();
+      widget.onSend();
+    } else {
+      HapticFeedback.mediumImpact();
+      widget.onMic();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.enabled;
+    final Widget face = widget.send
+        ? AnimatedContainer(
+            key: const ValueKey('send'),
+            duration: const Duration(milliseconds: 200),
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              gradient: active ? widget.gradient : null,
+              color: active ? null : Tx.surface3,
+              shape: BoxShape.circle,
+              boxShadow: active ? [BoxShadow(color: widget.glow.withAlpha(70), blurRadius: 8, offset: const Offset(0, 2))] : null,
+            ),
+            child: Icon(widget.sendIcon, color: active ? Colors.white : Tx.subtle, size: 17),
+          )
+        : SizedBox(
+            key: const ValueKey('mic'),
+            width: 36,
+            height: 36,
+            child: Icon(CupertinoIcons.mic, color: widget.accent, size: 25),
+          );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _press.forward(),
+      onTapUp: (_) => _press.reverse(),
+      onTapCancel: () => _press.reverse(),
+      onTap: _tap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(2, 0, 2, 1),
+        child: AnimatedBuilder(
+          animation: _press,
+          builder: (_, child) => Transform.scale(scale: 1 - _press.value * .12, child: child),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutBack,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, anim) => RotationTransition(
+              turns: Tween(begin: -.1, end: 0.0).animate(anim),
+              child: ScaleTransition(scale: anim, child: FadeTransition(opacity: anim, child: child)),
+            ),
+            child: face,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ComposerIcon extends StatelessWidget {
-  const _ComposerIcon({required this.icon, required this.color, required this.onTap, this.busy = false});
+  const _ComposerIcon({required this.icon, required this.color, required this.onTap, this.busy = false, this.size = 25});
 
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
   final bool busy;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -2442,9 +3164,9 @@ class _ComposerIcon extends StatelessWidget {
       onTap: busy ? null : onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 38,
-        height: 40,
-        child: Center(child: busy ? const CupertinoActivityIndicator() : Icon(icon, color: color, size: 25)),
+        width: 36,
+        height: 38,
+        child: Center(child: busy ? const CupertinoActivityIndicator() : Icon(icon, color: color, size: size)),
       ),
     );
   }
@@ -2478,10 +3200,13 @@ class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
 
 /// Burbuja con tres puntos que saltan mientras la otra persona (o alguien del grupo) escribe.
 class _TypingBubble extends StatefulWidget {
-  const _TypingBubble({this.label});
+  const _TypingBubble({this.label, this.users = const []});
 
   /// En los grupos, quién escribe.
   final String? label;
+
+  /// En los grupos, fotos de quienes escriben a la izquierda de la burbuja (como en WhatsApp).
+  final List<User> users;
 
   @override
   State<_TypingBubble> createState() => _TypingBubbleState();
@@ -2499,6 +3224,59 @@ class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderS
   @override
   Widget build(BuildContext context) {
     final bubble = Tx.isDark ? const Color(0xFF26262B) : const Color(0xFFEDEDF1);
+    final users = widget.users.take(3).toList();
+    final dots = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: bubble, borderRadius: BorderRadius.circular(20)),
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: 5),
+            _dot(i),
+          ],
+        ]),
+      ),
+    );
+    if (users.isNotEmpty) {
+      const size = 28.0;
+      const step = 14.0;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 2, top: 6, bottom: 2),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (widget.label != null)
+              Padding(
+                padding: EdgeInsets.only(left: size + step * (users.length - 1) + 18, bottom: 3),
+                child: Text(widget.label!, style: Tx.body(11.5, color: Tx.subtle)),
+              ),
+            Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: SizedBox(
+                  width: size + step * (users.length - 1),
+                  height: size,
+                  child: Stack(children: [
+                    for (var i = users.length - 1; i >= 0; i--)
+                      Positioned(
+                        left: step * i,
+                        child: Container(
+                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Tx.bg, width: 1.5)),
+                          child: Avatar(user: users[i], size: size - 3),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              dots,
+            ]),
+          ]),
+        ),
+      );
+    }
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(

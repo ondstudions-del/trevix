@@ -15,7 +15,7 @@ use Trevix\Services\AdService;
 use Trevix\Services\MediaUpload;
 
 /**
- * OND-ADS en la web: crear una campaña (promocionar una publicación, comunidad o grupo propios, o un anuncio libre)
+ * ODA-DS en la web: crear una campaña (promocionar una publicación, comunidad o grupo propios, o un anuncio libre)
  * y «Mis anuncios». ?go=ID es el toque en una tarjeta «Patrocinado» del feed: lo cuenta y lleva a su destino.
  * ?kind=post&target=ID abre el formulario con esa publicación elegida (enlace «Promocionar» de la publicación).
  */
@@ -39,7 +39,7 @@ final class AdsController extends Controller
             $this->act($tab);
         }
         $data = [
-            'title'     => t(self::TABS[$tab]['label']) . ' · OND-ADS · TREVIX',
+            'title'     => t(self::TABS[$tab]['label']) . ' · ODA-DS · TREVIX',
             'activeNav' => 'settings',
             'tab'       => $tab,
             'tabs'      => self::TABS,

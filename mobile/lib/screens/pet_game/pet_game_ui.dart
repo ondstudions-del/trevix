@@ -547,7 +547,7 @@ class GameGuideOverlay extends StatelessWidget {
   }
 }
 
-/// Créditos de OND-STUDIOS.
+/// Créditos de OOODAAA STUDIOS.
 class GameCopyright extends StatelessWidget {
   const GameCopyright({super.key, this.full = false});
 
@@ -557,7 +557,7 @@ class GameCopyright extends StatelessWidget {
   Widget build(BuildContext context) {
     final year = DateTime.now().year;
     return Text(
-      full ? '© $year OND-STUDIOS · ${tr('Todos los derechos reservados.')}' : '© $year OND-STUDIOS · $kBattleDragonsName',
+      full ? '© $year OOODAAA STUDIOS · ${tr('Todos los derechos reservados.')}' : '© $year OOODAAA STUDIOS · $kBattleDragonsName',
       textAlign: TextAlign.center,
       style: TxDark.body(10.5, weight: FontWeight.w600, color: Colors.white.withOpacity(.55)).copyWith(letterSpacing: .3),
     );

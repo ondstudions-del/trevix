@@ -7,6 +7,7 @@ use Trevix\Api\Input;
 use Trevix\Api\Reply;
 use Trevix\Core\ActionError;
 use Trevix\Models\Conversation;
+use Trevix\Services\E2eeEscrow;
 use Trevix\Services\E2eeService;
 
 /** Claves del cifrado de extremo a extremo de los chats (las usa la app; ver E2eeService). */
@@ -33,10 +34,32 @@ final class E2eeController extends ApiController
         ]) + ['message' => 'Cambiaste el PIN del cifrado.']);
     }
 
+    /**
+     * POST /me/keys/password {password} — comprueba la contraseña de la cuenta antes de usarla para proteger la clave
+     * de los chats en el teléfono (con los mismos límites de intentos que el resto de confirmaciones).
+     */
+    public function checkPassword(): never
+    {
+        \Trevix\Services\SettingsService::confirmPassword($this->user(), Input::str('password', false), 'password');
+        Reply::ok(['ok' => true]);
+    }
+
     /** POST /me/keys/recover {auth} — copia cifrada de la clave si la prueba del PIN es correcta. */
     public function recover(): never
     {
         Reply::ok(E2eeService::recover($this->uid(), Input::str('auth')));
+    }
+
+    /** GET /me/keys/escrow — la clave de los chats guardada en el servidor (cualquier sesión abierta la usa). */
+    public function escrow(): never
+    {
+        Reply::ok(E2eeEscrow::fetch($this->uid()));
+    }
+
+    /** PUT /me/keys/escrow {seed} — guarda la clave de los chats de este teléfono en el servidor. */
+    public function saveEscrow(): never
+    {
+        Reply::ok(E2eeEscrow::store($this->uid(), Input::str('seed', false)));
     }
 
     /** GET /conversations/{id}/keys */
@@ -44,6 +67,15 @@ final class E2eeController extends ApiController
     {
         $uid = $this->uid();
         Reply::ok(E2eeService::conversationKeys($uid, $this->find((int) $id, $uid)));
+    }
+
+    /** POST /conversations/{id}/keys/keep {epoch, key} — guarda la clave de una época que este teléfono todavía abre. */
+    public function keep(string $id): never
+    {
+        $uid = $this->uid();
+        $conversation = $this->find((int) $id, $uid);
+        E2eeEscrow::keepEpochKey($uid, (int) $conversation['id'], Input::int('epoch'), Input::str('key', false));
+        Reply::ok(['ok' => true]);
     }
 
     /** POST /conversations/{id}/keys {epoch, keys: [{user_id, key_id, wrapped}]} — nueva época de la clave del chat. */

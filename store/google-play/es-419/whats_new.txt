@@ -1,0 +1,4 @@
+• THE BATTLE DRAGONS: título y look del minijuego renovados.
+• Mascota: al eclosionar el huevo ya se ve tu dragón bebé.
+• Publicaciones: negrita, cursiva y listas al instante en el texto.
+• Mejoras de estabilidad y rendimiento.

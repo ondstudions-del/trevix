@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 
-/* Traducciones al inglés: OND-ADS, feed sin fin, menciones y mejoras del chat (reacciones rápidas, stickers
+/* Traducciones al inglés: ODA-DS, feed sin fin, menciones y mejoras del chat (reacciones rápidas, stickers
    favoritos y notas de voz de una sola vez). Clave: el texto en español tal como aparece en t(). */
 return [
-    // OND-ADS: servicio y controladores
+    // ODA-DS: servicio y controladores
     'Aprobaste el anuncio: ya se está mostrando en el feed.' => 'You approved the ad: it\'s now showing in the feed.',
     'Rechazaste el anuncio y devolvimos el pago a su monedero.' => 'You rejected the ad and the payment was refunded to their wallet.',
     'Retiraste el anuncio. Devolvimos los días que faltaban.' => 'You withdrew the ad. The remaining days were refunded.',
-    'Guardamos los ajustes de OND-ADS. Se aplican a las campañas nuevas.' => 'OND-ADS settings saved. They apply to new campaigns.',
+    'Guardamos los ajustes de ODA-DS. Se aplican a las campañas nuevas.' => 'ODA-DS settings saved. They apply to new campaigns.',
     'Publicación sin texto' => 'Post without text',
     'Elige de 1 a {n} días.' => 'Choose from 1 to {n} days.',
     'Tu saldo no alcanza: la campaña cuesta {price}. Recarga tu monedero.' => 'Your balance isn\'t enough: the campaign costs {price}. Top up your wallet.',
@@ -20,7 +20,7 @@ return [
     'Publicación eliminada' => 'Deleted post',
     'Comunidad eliminada' => 'Deleted community',
     'Grupo eliminado' => 'Deleted group',
-    'OND-ADS no está disponible en este momento.' => 'OND-ADS isn\'t available right now.',
+    'ODA-DS no está disponible en este momento.' => 'ODA-DS isn\'t available right now.',
     'Tienes 5 anuncios en revisión. Espera a que el equipo los revise.' => 'You have 5 ads under review. Wait for the team to review them.',
     'Este anuncio no existe.' => 'This ad doesn\'t exist.',
     'Este anuncio ya terminó.' => 'This ad has already ended.',
@@ -36,18 +36,18 @@ return [
     'Pago de anuncio {ref}' => 'Ad payment {ref}',
     'Devolución de anuncio {ref}' => 'Ad refund {ref}',
 
-    // OND-ADS: notificaciones
-    'aprobó tu anuncio de OND-ADS: ya se está mostrando en el feed.' => 'approved your OND-ADS ad: it\'s now showing in the feed.',
-    'retiró tu anuncio de OND-ADS. Devolvimos {amount} a tu monedero.' => 'withdrew your OND-ADS ad. We refunded {amount} to your wallet.',
-    'no aprobó tu anuncio de OND-ADS. Devolvimos {amount} a tu monedero.' => 'didn\'t approve your OND-ADS ad. We refunded {amount} to your wallet.',
-    'terminó de mostrar tu anuncio de OND-ADS: llegó a {n} personas. Devolvimos {amount} por los días con menos alcance.' => 'finished showing your OND-ADS ad: it reached {n} people. We refunded {amount} for the days with lower reach.',
-    'terminó de mostrar tu anuncio de OND-ADS: llegó a {n} personas.' => 'finished showing your OND-ADS ad: it reached {n} people.',
+    // ODA-DS: notificaciones
+    'aprobó tu anuncio de ODA-DS: ya se está mostrando en el feed.' => 'approved your ODA-DS ad: it\'s now showing in the feed.',
+    'retiró tu anuncio de ODA-DS. Devolvimos {amount} a tu monedero.' => 'withdrew your ODA-DS ad. We refunded {amount} to your wallet.',
+    'no aprobó tu anuncio de ODA-DS. Devolvimos {amount} a tu monedero.' => 'didn\'t approve your ODA-DS ad. We refunded {amount} to your wallet.',
+    'terminó de mostrar tu anuncio de ODA-DS: llegó a {n} personas. Devolvimos {amount} por los días con menos alcance.' => 'finished showing your ODA-DS ad: it reached {n} people. We refunded {amount} for the days with lower reach.',
+    'terminó de mostrar tu anuncio de ODA-DS: llegó a {n} personas.' => 'finished showing your ODA-DS ad: it reached {n} people.',
 
-    // OND-ADS: página y panel de administración
+    // ODA-DS: página y panel de administración
     'Cobrado (sin devoluciones)' => 'Charged (no refunds)',
-    'Resumen de OND-ADS' => 'OND-ADS summary',
-    'Secciones de OND-ADS' => 'OND-ADS sections',
-    'Ajustes de OND-ADS' => 'OND-ADS settings',
+    'Resumen de ODA-DS' => 'ODA-DS summary',
+    'Secciones de ODA-DS' => 'ODA-DS sections',
+    'Ajustes de ODA-DS' => 'ODA-DS settings',
     'Cada día pagado, el anuncio se muestra en el feed a entre {min} y {max} personas distintas. Al terminar, por cada día que no llegó al mínimo se devuelve la parte proporcional. Los cambios se aplican a las campañas nuevas.' => 'Each paid day, the ad is shown in the feed to between {min} and {max} different people. When it ends, the proportional part is refunded for each day that didn\'t reach the minimum. Changes apply to new campaigns.',
     'Aceptar anuncios nuevos y mostrarlos en el feed' => 'Accept new ads and show them in the feed',
     'Precio por día (USD)' => 'Price per day (USD)',
@@ -95,9 +95,9 @@ return [
     'Ver comunidad' => 'View community',
     'Abrir grupo' => 'Open group',
     '{n} anuncios por revisar' => '{n} ads to review',
-    'OND-ADS (anuncios)' => 'OND-ADS (ads)',
+    'ODA-DS (anuncios)' => 'ODA-DS (ads)',
     'Ver publicación' => 'View post',
-    'Promocionar con OND-ADS' => 'Promote with OND-ADS',
+    'Promocionar con ODA-DS' => 'Promote with ODA-DS',
 
     // Feed y menciones
     'Ya viste todo lo de esta pestaña. Seguimos con más publicaciones de TREVIX.' => 'You\'ve seen everything in this tab. Here are more posts from TREVIX.',

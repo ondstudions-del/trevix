@@ -424,6 +424,7 @@ $topics = [t('Fotografía'), t('Tecnología'), t('DiseñoUI'), t('Viajes'), t('M
     <div class="container lp-footer__bottom">
         <p>© <?= date('Y') ?> <?= e(t('TREVIX. Todos los derechos reservados.')) ?></p>
         <p><?= e(t('Hecho para conectar personas.')) ?></p>
+        <?php View::partial('ooodaaa-mark'); ?>
         <?php View::partial('lang-switch'); ?>
     </div>
 </footer>

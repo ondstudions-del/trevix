@@ -59,13 +59,36 @@
     const empty = $('[data-gif-empty]', picker);
     const more = $('[data-gif-more]', picker);
     let targetField = null;
+    let stickersOnly = false;
     let offset = 0;
     let requestId = 0;
     let timer = null;
 
     function kind() {
         const checked = $('[data-gif-kind]:checked', picker);
-        return checked ? checked.value : 'gif';
+        return checked ? checked.value : (stickersOnly ? 'sticker' : 'gif');
+    }
+
+    function setStickersOnly(on) {
+        stickersOnly = Boolean(on);
+        picker.classList.toggle('gif-picker--stickers-only', stickersOnly);
+        const title = $('#gif-picker-title', picker);
+        if (title) {
+            title.textContent = stickersOnly ? t('Stickers') : t('GIF y stickers');
+        }
+        const gifOpt = $('[data-gif-kind][value="gif"]', picker);
+        if (gifOpt) {
+            const wrap = gifOpt.closest('.segmented__option');
+            if (wrap) {
+                wrap.hidden = stickersOnly;
+            }
+        }
+        if (stickersOnly) {
+            const sticker = $('[data-gif-kind][value="sticker"]', picker);
+            if (sticker) {
+                sticker.checked = true;
+            }
+        }
     }
 
     /** Textarea del formulario: obligatorio solo si no hay GIF. */
@@ -125,9 +148,12 @@
                     return;
                 }
                 grid.replaceChildren();
-                items.forEach((gif) => grid.appendChild(item(Object.assign({ preview: gif.url }, gif))));
-                empty.hidden = items.length > 0;
-                empty.textContent = t('Toca la estrella de un sticker o GIF para guardarlo aquí.');
+                const list = stickersOnly ? items.filter((gif) => gif.kind === 'sticker') : items;
+                list.forEach((gif) => grid.appendChild(item(Object.assign({ preview: gif.url }, gif))));
+                empty.hidden = list.length > 0;
+                empty.textContent = stickersOnly
+                    ? t('Mantén presionado un sticker para guardarlo aquí.')
+                    : t('Toca la estrella de un sticker o GIF para guardarlo aquí.');
             } catch (error) {
                 empty.hidden = false;
                 empty.textContent = error.message;
@@ -197,13 +223,18 @@
         img.referrerPolicy = 'no-referrer';
         button.appendChild(img);
         button.addEventListener('click', () => {
-            if (targetField) {
-                setField(targetField, gif);
-                const body = bodyInput(targetField);
-                picker.close();
-                if (body) {
-                    body.focus();
-                }
+            if (!targetField) {
+                return;
+            }
+            if (stickersOnly && gif.kind !== 'sticker') {
+                toast(t('En los comentarios solo puedes usar stickers.'), 'error');
+                return;
+            }
+            setField(targetField, gif);
+            const body = bodyInput(targetField);
+            picker.close();
+            if (body) {
+                body.focus();
             }
         });
         return button;
@@ -231,13 +262,12 @@
         }
         event.preventDefault();
         targetField = field;
+        setStickersOnly(open.hasAttribute('data-stickers-only'));
         if (!picker.open) {
             picker.showModal();
         }
-        if (loadedKind !== kind()) {
-            loadedKind = kind();
-            search(true);
-        }
+        loadedKind = kind();
+        search(true);
         q.focus();
     });
 
@@ -260,5 +290,6 @@
     more.addEventListener('click', () => search(false));
     picker.addEventListener('close', () => {
         targetField = null;
+        setStickersOnly(false);
     });
 })();

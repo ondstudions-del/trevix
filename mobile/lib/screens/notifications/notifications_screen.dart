@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -18,6 +19,7 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/follow_button.dart';
 import '../../widgets/rich_body.dart';
+import '../../widgets/skeleton.dart';
 import 'notification_swipe_tile.dart';
 import '../ads/ads_screen.dart';
 import '../home/home_shell.dart';
@@ -28,6 +30,7 @@ import '../profile/profile_photo_viewer.dart';
 import '../wallet/collaborator_screen.dart';
 import '../wallet/gifts_screen.dart';
 import '../wallet/wallet_screen.dart';
+import '../xmas/xmas_tree_screen.dart';
 import 'follow_requests_screen.dart';
 import '../explore/suggestions_screen.dart';
 
@@ -42,6 +45,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   String _filter = 'all';
   final Map<String, Paged<NotificationItem>> _lists = {};
   final _scroll = ScrollController();
+  bool _skeletonHold = true;
 
   Paged<NotificationItem> get _list => _lists.putIfAbsent(
         _filter,
@@ -60,6 +64,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     activityPulse.addListener(_onActivityPulse);
     // Antes no se llamaba a refresh(): la pestaña se quedaba en «Cargando…» hasta un pull o un push.
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _skeletonHold = false);
+    });
   }
 
   void _ensureLoaded() {
@@ -197,9 +204,32 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       push(context, const AccountStatusScreen());
       return;
     }
+    if (n.isEntityVerification) {
+      final e = n.entity ?? const <String, dynamic>{};
+      final kind = asStrOrNull(target['entity_kind']) ?? asStr(e['kind']);
+      final slug = asStrOrNull(target['entity_slug']) ?? asStrOrNull(e['slug']);
+      final id = asIntOrNull(target['entity_id']) ?? asIntOrNull(e['id']);
+      if (kind == 'community' && slug != null && slug.isNotEmpty) {
+        openCommunity(context, slug);
+      } else if (kind == 'group' && id != null && id > 0) {
+        openChat(context, id);
+      }
+      return;
+    }
+    if (n.type == 'verification_approved') {
+      final app = context.read<AppState>();
+      await app.refreshMe();
+      if (!mounted) return;
+      final me = app.me;
+      if (me != null) {
+        openProfile(context, me.user.username);
+      } else {
+        push(context, const VerificationScreen());
+      }
+      return;
+    }
     if (n.type.startsWith('verification_')) {
       push(context, const VerificationScreen());
-      if (n.type == 'verification_approved') context.read<AppState>().refreshMe();
       return;
     }
     if (n.type.startsWith('topup_') || n.type.startsWith('withdrawal_') || n.type == 'wallet_adjusted') {
@@ -216,6 +246,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     if (n.type == 'gift') {
       push(context, const GiftsScreen(tab: 'received'));
+      return;
+    }
+    if (n.type == 'xmas_gift' || n.type == 'xmas_open') {
+      await openXmasTree(context);
       return;
     }
     if (n.type.startsWith('ad_')) {
@@ -268,6 +302,23 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return;
       }
     }
+    if (n.type == 'suggest_group') {
+      final code = asStrOrNull(target['group_invite_code']);
+      if (code != null && code.isNotEmpty) {
+        openGroupInvite(context, code);
+        return;
+      }
+    }
+    if (n.type == 'group_added' ||
+        n.type == 'group_request' ||
+        n.type == 'group_accepted' ||
+        n.type == 'group_admin') {
+      final cid = asIntOrNull(target['ref_id']) ?? n.refId ?? 0;
+      if (cid > 0) {
+        openChat(context, cid);
+        return;
+      }
+    }
     final postId = asIntOrNull(target['post_id']) ?? n.postId;
     final slug = asStrOrNull(target['community_slug']);
     final username = asStrOrNull(target['username']) ?? n.actor?.username;
@@ -312,7 +363,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           controller: _scroll,
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-            CupertinoSliverRefreshControl(
+            TxSliverRefresh(
               onRefresh: () async {
                 await Future.wait([
                   list.refresh(),
@@ -362,6 +413,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               listenable: list,
               builder: (context, _) => _NotificationGroupedSliver(
                 list: list,
+                skeleton: _skeletonHold,
                 filter: _filter,
                 onOpen: _open,
                 onDelete: _delete,
@@ -396,16 +448,19 @@ class _NotificationGroupedSliver extends StatelessWidget {
     required this.onOpen,
     required this.onDelete,
     required this.onMore,
+    this.skeleton = false,
   });
 
   final Paged<NotificationItem> list;
   final String filter;
+  final bool skeleton;
   final Future<void> Function(NotificationItem) onOpen;
   final Future<void> Function(NotificationItem) onDelete;
   final void Function(NotificationItem) onMore;
 
   @override
   Widget build(BuildContext context) {
+    if (skeleton) return const SliverToBoxAdapter(child: NotificationSkeletonList(count: 9));
     if (list.isPrivate && list.items.isEmpty) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
@@ -414,7 +469,7 @@ class _NotificationGroupedSliver extends StatelessWidget {
         return SliverToBoxAdapter(child: ErrorState(error: list.error!, onRetry: list.retry));
       }
       if (!list.loaded || list.loading) {
-        return const SliverToBoxAdapter(child: Loading(padding: 60));
+        return const SliverToBoxAdapter(child: NotificationSkeletonList(count: 9));
       }
       return SliverToBoxAdapter(
         child: EmptyState(
@@ -469,7 +524,9 @@ class _NotificationGroupedSliver extends StatelessWidget {
             );
           }
           if (index == cursor && list.hasMore) {
-            return list.loading ? const Loading(padding: 24) : const SizedBox.shrink();
+            return list.loading
+                ? const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: NotificationRowSkeleton())
+                : const SizedBox.shrink();
           }
           return null;
         },
@@ -493,11 +550,20 @@ class _NotificationTile extends StatelessWidget {
         'share' => CupertinoIcons.arrow_2_squarepath,
         'follow' || 'follow_accepted' || 'suggest_user' => CupertinoIcons.person_fill,
         'community_request' || 'community_accepted' || 'community_staff_alert' || 'suggest_community' => CupertinoIcons.person_3_fill,
+        'group_added' || 'group_request' || 'group_accepted' || 'group_admin' || 'suggest_group' => CupertinoIcons.chat_bubble_2_fill,
+        'suggest_post' => CupertinoIcons.sparkles,
+        'friend_post' => CupertinoIcons.bell_fill,
         'song_approved' => CupertinoIcons.checkmark_alt,
         'song_rejected' || 'song_removed' => CupertinoIcons.xmark,
         'warning' => CupertinoIcons.exclamationmark,
-        'verification_approved' => CupertinoIcons.checkmark_seal_fill,
-        'verification_rejected' => CupertinoIcons.xmark,
+        'verification_approved' || 'entity_verification_approved' => CupertinoIcons.checkmark_seal_fill,
+        'verification_rejected' || 'entity_verification_rejected' => CupertinoIcons.xmark,
+        'appeal_accepted' => CupertinoIcons.checkmark_shield_fill,
+        'appeal_rejected' => CupertinoIcons.xmark_shield_fill,
+        'follow_request' => CupertinoIcons.person_badge_plus_fill,
+        'event_going' => CupertinoIcons.calendar,
+        'featured' => CupertinoIcons.star_circle_fill,
+        'community' => CupertinoIcons.person_3_fill,
         'subscription' => CupertinoIcons.star_fill,
         'topup_approved' || 'withdrawal_paid' || 'wallet_adjusted' => CupertinoIcons.money_dollar,
         'topup_rejected' || 'withdrawal_rejected' => CupertinoIcons.xmark,
@@ -518,12 +584,17 @@ class _NotificationTile extends StatelessWidget {
         'story_reaction' => const [Color(0xFFF97316), Color(0xFFEC4899)],
         'share' => const [Tx.success, Color(0xFF0EA5E9)],
         'song_approved' => const [Tx.success, Color(0xFF14B8A6)],
-        'song_rejected' || 'song_removed' || 'warning' || 'verification_rejected' || 'topup_rejected' || 'withdrawal_rejected' => const [Tx.warning, Tx.danger],
-        'verification_approved' => const [Tx.blue, Tx.cyan],
+        'song_rejected' || 'song_removed' || 'warning' || 'verification_rejected' || 'entity_verification_rejected' || 'appeal_rejected' || 'topup_rejected' || 'withdrawal_rejected' =>
+          const [Tx.warning, Tx.danger],
+        'verification_approved' || 'entity_verification_approved' => const [Tx.blue, Tx.cyan],
+        'appeal_accepted' => const [Tx.success, Color(0xFF14B8A6)],
         'subscription' || 'collaborator_enabled' => const [Tx.warning, Color(0xFFF97316)],
         'topup_approved' || 'withdrawal_paid' || 'wallet_adjusted' => const [Tx.success, Color(0xFF14B8A6)],
         'gift' => const [Color(0xFFF59E0B), Color(0xFFEC4899)],
         'live_started' => const [Color(0xFFE11D48), Color(0xFFF97316)],
+        'group_added' || 'group_request' || 'group_accepted' || 'group_admin' || 'suggest_group' => const [Tx.blue, Tx.cyan],
+        'suggest_post' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+        'friend_post' => const [Tx.purple500, Tx.blue],
         'ad_approved' || 'ad_finished' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         'ad_rejected' => const [Tx.warning, Tx.danger],
         _ => const [Tx.purple500, Tx.blue],
@@ -532,7 +603,9 @@ class _NotificationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actor = item.actor;
+    final entity = item.entity;
     final system = actor == null && !item.isMusic;
+    final thumbUrl = entity != null ? null : item.thumbUrl;
     final colors = _colors(item.type);
     final badge = Container(
       width: 22,
@@ -556,6 +629,8 @@ class _NotificationTile extends StatelessWidget {
               child: Stack(clipBehavior: Clip.none, children: [
                 if (actor != null)
                   Avatar(user: actor, size: 46, onTap: () => openProfile(context, actor.username))
+                else if (entity != null)
+                  _EntityAvatar(entity: entity, colors: colors)
                 else
                   Container(
                     width: 46,
@@ -588,11 +663,11 @@ class _NotificationTile extends StatelessWidget {
                 ],
               ]),
             ),
-            if (item.thumbUrl != null) ...[
+            if (thumbUrl != null) ...[
               const SizedBox(width: 10),
-              NetImage(item.thumbUrl, width: 48, height: 48, radius: 10),
+              NetImage(thumbUrl, width: 48, height: 48, radius: 10),
             ],
-            if (item.thumbUrl == null && !item.read)
+            if (thumbUrl == null && !item.read)
               Container(
                 margin: const EdgeInsets.only(left: 8, top: 6),
                 width: 9,
@@ -602,6 +677,30 @@ class _NotificationTile extends StatelessWidget {
           ]),
         ),
       ),
+    );
+  }
+}
+
+/// Foto del grupo (círculo) o de la comunidad (cuadro redondeado) en avisos de verificado.
+class _EntityAvatar extends StatelessWidget {
+  const _EntityAvatar({required this.entity, required this.colors});
+
+  final Json entity;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final isGroup = asStr(entity['kind']) == 'group';
+    final url = asStrOrNull(entity['avatar_url']);
+    final radius = isGroup ? 23.0 : Tx.radiusMd;
+    if (url != null && url.isNotEmpty) {
+      return NetImage(url, width: 46, height: 46, radius: radius);
+    }
+    return Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(gradient: LinearGradient(colors: colors), borderRadius: BorderRadius.circular(radius)),
+      child: Icon(isGroup ? CupertinoIcons.chat_bubble_2_fill : CupertinoIcons.person_3_fill, color: Colors.white, size: 22),
     );
   }
 }

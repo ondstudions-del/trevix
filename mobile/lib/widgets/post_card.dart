@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../core/adult_consent.dart';
 import '../core/api.dart';
-import '../core/audio.dart';
 import '../core/catalog.dart';
 import '../core/feed_sound.dart';
 import '../core/format.dart';
@@ -25,6 +25,8 @@ import '../screens/messages/chat_screen.dart';
 import '../screens/reels/reels_screen.dart';
 import '../screens/wallet/gifts_screen.dart';
 import '../screens/wallet/collaborator_screen.dart';
+import '../screens/xmas/xmas_tree_screen.dart';
+import '../screens/xmas/xmas_widgets.dart';
 import 'common.dart';
 import 'content_gate.dart';
 import 'event_card.dart';
@@ -34,7 +36,9 @@ import 'post_translation.dart';
 import 'report_sheet.dart';
 import 'rich_body.dart';
 import 'share_sheet.dart';
-import 'song_chip.dart';
+import 'post_music.dart';
+import 'link_preview.dart';
+import 'youtube_card.dart';
 
 /// Tarjeta de publicación o hilo, con me gusta y guardado optimistas y el menú de acciones.
 class PostCard extends StatefulWidget {
@@ -63,6 +67,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
   bool _showTranslation = false;
 
   Post get p => widget.post;
+  bool get _adultOk => _adultRevealed || AdultConsent.instance.accepted(p.user.id);
+  bool get _needsAdultGate => p.adultGate && !_adultOk && !p.locked;
 
   Future<void> _contactSeller(PostListing listing) async {
     final digits = listing.contactValue?.replaceAll(RegExp(r'\D'), '') ?? '';
@@ -269,11 +275,17 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     if (_likeBusy) return;
     _likeBusy = true;
     final was = p.liked;
+    final willLike = !was;
     HapticFeedback.lightImpact();
+    // Optimista: el corazón y el contador cambian al instante.
     setState(() {
-      p.liked = !was;
+      p.liked = willLike;
       p.likes += was ? -1 : 1;
     });
+    if (willLike) {
+      _heart.forward(from: 0);
+      HapticFeedback.selectionClick();
+    }
     try {
       final res = was ? await api.delete('posts/${p.id}/like') : await api.post('posts/${p.id}/like');
       p.liked = asBool(res.map['liked']);
@@ -367,7 +379,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         actions.add(SheetAction(tr('Agregar a una lista'), CupertinoIcons.list_bullet, () => showPlaylistPicker(context, p)));
       }
       if (!p.isShare && p.visibility == 'public' && p.community == null) {
-        actions.add(SheetAction(tr('Promocionar con OND-ADS'), CupertinoIcons.speaker_2, () {
+        actions.add(SheetAction(tr('Promocionar con ODA-DS'), CupertinoIcons.speaker_2, () {
           push(context, AdsScreen(kind: 'post', targetId: p.id));
         }));
       }
@@ -393,6 +405,14 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     if ((context.read<AppState>().me?.isAdmin ?? false) && (publicPost || p.featured)) {
       actions.add(SheetAction(p.featured ? tr('Quitar de destacadas') : tr('Destacar publicación'), CupertinoIcons.star, _feature));
     }
+    final staff = context.read<AppState>().me;
+    if (staff != null && staff.isStaff && !p.isAuthor) {
+      actions.add(SheetAction(tr('Marcar +18'), CupertinoIcons.exclamationmark_shield, () => _setPostAdult('adult')));
+      actions.add(SheetAction(tr('Marcar contenido explícito'), CupertinoIcons.eye_slash, () => _setPostAdult('explicit')));
+      if (p.isAdult) {
+        actions.add(SheetAction(tr('Quitar marca +18'), CupertinoIcons.checkmark_shield, () => _setPostAdult(null)));
+      }
+    }
     actions.add(SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
       Clipboard.setData(ClipboardData(text: p.webUrl));
       toast(context, tr('Enlace copiado.'));
@@ -413,6 +433,19 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       actions.add(SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, 'post', p.id), destructive: true));
     }
     actionSheet(context, actions);
+  }
+
+  Future<void> _setPostAdult(String? label) async {
+    try {
+      final res = await api.post('admin/posts/${p.id}/adult', {'label': label ?? 'none'});
+      if (!mounted) return;
+      toast(context, asStr(res.map['message'], tr('Listo.')));
+      final fresh = await api.get('posts/${p.id}');
+      if (!mounted) return;
+      widget.onReplaced?.call(Post.fromJson(fresh.map));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
   }
 
   Future<void> _delete() async {
@@ -450,44 +483,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         const SizedBox(width: 10),
         Expanded(child: Text(tr('Ocultamos esta publicación. Verás menos contenido como este.'), style: Tx.body(13.5, color: Tx.muted))),
         TextButton(onPressed: () => _notInterested(false), child: Text(tr('Deshacer'))),
-      ]),
-    );
-  }
-
-  /// Canción de una foto o texto: una línea bajo el autor y el botón para silenciar la música del feed.
-  Widget _songLine(Song song) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
-      child: Row(children: [
-        Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => openSong(context, song.id, song: song),
-            child: Row(children: [
-              ListenableBuilder(
-                listenable: songPlayer,
-                builder: (_, __) => songPlayer.isPlaying(_soundKey)
-                    ? Equalizer(size: 13, color: Tx.accent)
-                    : Icon(CupertinoIcons.music_note, size: 13, color: Tx.muted),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text('${song.title} · ${song.artistLine}',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.muted)),
-              ),
-              if (song.isExplicit) ...[const SizedBox(width: 4), const ExplicitTag()],
-            ]),
-          ),
-        ),
-        ListenableBuilder(
-          listenable: feedSound,
-          builder: (_, __) => IconButton(
-            onPressed: feedSound.toggleMute,
-            tooltip: feedSound.muted ? tr('Activar la música de las publicaciones') : tr('Silenciar la música de las publicaciones'),
-            visualDensity: VisualDensity.compact,
-            icon: Icon(feedSound.muted ? CupertinoIcons.speaker_slash_fill : CupertinoIcons.speaker_2_fill, size: 18, color: Tx.muted),
-          ),
-        ),
       ]),
     );
   }
@@ -549,6 +544,13 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AdultConsent.instance,
+      builder: (context, _) => _buildCard(context),
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     if (_dismissed) return _dismissedNote();
     final original = p.body.trim();
     final translation = _showTranslation && _translatedBody == original ? _translation : null;
@@ -568,7 +570,20 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         ),
       _header(),
       if (p.listing != null) _listingBanner(p.listing!),
-      if (_autoSong != null) _songLine(_autoSong!),
+      if (_needsAdultGate && p.media.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: ContentGate(
+            adult: true,
+            explicit: p.adultLabel == 'explicit',
+            onRevealAdult: () async {
+              setState(() => _adultRevealed = true);
+              await AdultConsent.instance.accept(p.user.id);
+            },
+            child: Container(height: 160, width: double.infinity, color: Tx.surface3),
+          ),
+        )
+      else ...[
       if (life != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
@@ -634,46 +649,52 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
             ),
           ),
         )
-      else if (body.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            widget.detail
-                ? RichBody(body, style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45))
-                : ExpandableRichBody(
-                    body,
-                    collapsedLines: p.isThread ? 14 : 10,
-                    style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45),
-                  ),
-            if (offerTranslate) _translationLink(original),
-          ]),
-        ),
+      else if ((YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body).isNotEmpty && !_lyricsFromBody)
+        _textBody(body, original, offerTranslate),
       if (p.gif != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: GifView(gif: p.gif!, maxWidth: 300, maxHeight: 300),
         ),
-      if (p.event != null)
-        Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: EventCard(event: p.event!)),
-      if (p.media.isNotEmpty)
+      if (YouTubeCard.extractId(body) case final ytId?)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: YouTubeCard(videoId: ytId),
+        ),
+      if (p.event != null)
+        Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: EventCard(event: p.event!)),
+      if (_autoSong != null && p.media.isNotEmpty) PostMusicChip(song: _autoSong!, soundKey: _soundKey),
+      if (_autoSong != null && p.media.isEmpty)
+        PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _lyrics),
+      if (_autoSong != null && p.media.isNotEmpty && _autoSong!.lyrics.trim().isNotEmpty)
+        PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _autoSong!.lyrics),
+      if (p.media.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
           child: Stack(alignment: Alignment.center, children: [
             ContentGate(
               exclusive: p.locked,
-              adult: p.adultGate && !_adultRevealed && !p.locked,
+              adult: _needsAdultGate,
+              explicit: p.adultLabel == 'explicit',
               onSubscribe: p.locked ? _subscribeExclusive : null,
-              onRevealAdult: () => setState(() => _adultRevealed = true),
+              onRevealAdult: () async {
+                setState(() => _adultRevealed = true);
+                await AdultConsent.instance.accept(p.user.id);
+              },
               child: MediaGallery(
                 media: p.media,
-                onDoubleTap: (p.locked || (p.adultGate && !_adultRevealed)) ? null : () => _like(fromDoubleTap: true),
-                onVideoTap: (p.locked || (p.adultGate && !_adultRevealed)) ? null : () => openReels(context, start: p),
+                radius: p.media.length > 1 ? 12 : 0,
+                onDoubleTap: (p.locked || _needsAdultGate) ? null : () => _like(fromDoubleTap: true),
+                onVideoTap: (p.locked || _needsAdultGate) ? null : () => openReels(context, start: p),
               ),
             ),
-            if (!p.locked && !(_adultRevealed == false && p.adultGate)) IgnorePointer(child: _BigHeart(controller: _heart)),
+            if (!p.locked && !_needsAdultGate) IgnorePointer(child: _BigHeart(controller: _heart)),
           ]),
         ),
       if (p.poll != null) _poll(p.poll!),
+      if (p.media.isEmpty && YouTubeCard.extractId(body) == null && p.shared == null)
+        if (LinkPreviewCard.firstUrl(body) case final link?)
+          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: LinkPreviewCard(url: link)),
       if (p.shared != null)
         Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _SharedEmbed(post: p.shared!))
       else if (p.sharedUnavailable)
@@ -730,20 +751,18 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
             ),
           ),
         ),
+      if (p.xmas != null) _xmasBanner(p.xmas!),
+      ],
       _actions(),
     ]);
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: Tx.surface1,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: Tx.border),
+        border: Border(bottom: BorderSide(color: Tx.border, width: 0.5)),
       ),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
           onTap: widget.detail ? null : () => openPost(context, p.id, post: p),
           onDoubleTap: p.media.isEmpty ? () => _like(fromDoubleTap: true) : null,
           child: Stack(alignment: Alignment.center, children: [
@@ -752,6 +771,55 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ]),
         ),
       ),
+    );
+  }
+
+  /// Publicación de REGALOS DE NAVIDAD: tarjeta festiva que abre el árbol 3D del autor.
+  Widget _xmasBanner(PostXmas x) {
+    final own = p.isAuthor;
+    final give = !own && x.status == 'active';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: XmasPostBanner(
+        giftsCount: x.giftsCount,
+        cta: own ? tr('Ver mi árbol') : (give ? tr('Dejar un regalo') : tr('Ver el árbol')),
+        ctaIcon: give ? CupertinoIcons.gift_fill : null,
+        onTap: () => openXmasTree(context, treeId: x.treeId),
+      ),
+    );
+  }
+
+  bool get _lyricsFromBody {
+    final song = _autoSong;
+    if (song == null || p.media.isNotEmpty || song.lyrics.trim().isNotEmpty) return false;
+    final lines = p.body.split(RegExp(r'\r?\n')).where((l) => l.trim().isNotEmpty);
+    return lines.length >= 3;
+  }
+
+  String get _lyrics {
+    final song = _autoSong;
+    if (song == null) return '';
+    if (song.lyrics.trim().isNotEmpty) return song.lyrics;
+    return _lyricsFromBody ? p.body : '';
+  }
+
+  Widget _textBody(String body, String original, bool offerTranslate) {
+    final text = YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body;
+    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && text.length <= 220;
+    final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      widget.detail
+          ? RichBody(text, style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45))
+          : ExpandableRichBody(
+              text,
+              collapsedLines: p.isThread ? 14 : 10,
+              style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45),
+            ),
+      if (offerTranslate) _translationLink(original),
+    ]);
+    if (note) return PostNoteBubble(child: content);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: content,
     );
   }
 
@@ -811,13 +879,15 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         ),
         if (p.isAdult)
           Tooltip(
-            message: tr('Contenido para adultos: no se muestra a menores de edad'),
+            message: p.adultLabel == 'explicit'
+                ? tr('Contenido explícito: no se muestra a menores de edad')
+                : tr('Contenido para adultos: no se muestra a menores de edad'),
             triggerMode: TooltipTriggerMode.tap,
             child: Container(
               margin: const EdgeInsets.only(right: 4),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: Tx.danger)),
-              child: Text('+18', style: Tx.body(11, weight: FontWeight.w800, color: Tx.danger)),
+              child: Text(p.adultLabel == 'explicit' ? tr('Explícito') : '+18', style: Tx.body(11, weight: FontWeight.w800, color: Tx.danger)),
             ),
           ),
         if (p.isThread) _Tag(label: tr('Hilo'), icon: CupertinoIcons.text_quote),

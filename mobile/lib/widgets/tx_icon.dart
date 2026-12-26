@@ -17,6 +17,9 @@ enum TxGlyph {
         '<path fill="#FFFFFF" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M16.24 7.76l-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/>',
   ),
   plus('<path d="M5 12h14"/><path d="M12 5v14"/>'),
+  treePine(
+    '<path d="M12 3 7.5 9H10l-4.5 5.5H9L4 19h16l-5-4.5h3.5L14 9h2.5Z"/><path d="M12 19v3"/>',
+  ),
   bell(
     '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
     solid: '<path fill="#FFFFFF" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',

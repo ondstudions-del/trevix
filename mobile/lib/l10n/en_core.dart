@@ -221,6 +221,11 @@ const enCore = <String, String>{
   'Destacado': 'Featured',
   'Esta publicación ya no está disponible.': 'This post is no longer available.',
   'editado': 'edited',
+  'EDITADO': 'EDITED',
+  'Editar comentario': 'Edit comment',
+  'Comentario actualizado.': 'Comment updated.',
+  'En los comentarios solo puedes usar stickers.': 'Comments only support stickers.',
+  'Recortar': 'Trim',
   'Hilo': 'Thread',
 
   // widgets/profile_about.dart

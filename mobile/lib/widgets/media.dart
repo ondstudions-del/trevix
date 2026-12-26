@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -198,37 +199,106 @@ class MediaGallery extends StatefulWidget {
 
 class _MediaGalleryState extends State<MediaGallery> {
   int _index = 0;
+  late final PageController _pages = PageController(viewportFraction: 0.86);
+
+  /// Proporción real de imágenes sin medidas en el servidor, por URL.
+  static final Map<String, double> _measured = {};
+
+  /// Marco del feed: de 3:4 (vertical) a 1.91:1 (panorámica). Lo que no cabe se ve completo sobre su propio fondo difuminado.
+  static const _minFrame = .75, _maxFrame = 1.91;
+
+  @override
+  void initState() {
+    super.initState();
+    _measureFirst();
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant MediaGallery old) {
+    super.didUpdateWidget(old);
+    if (old.media.isEmpty || widget.media.isEmpty || old.media.first.url != widget.media.first.url) _measureFirst();
+  }
+
+  double? _real(Media m) {
+    final w = m.width, h = m.height;
+    if (w != null && h != null && w > 0 && h > 0) return w / h;
+    return _measured[m.url];
+  }
+
+  void _measureFirst() {
+    if (widget.media.isEmpty) return;
+    final m = widget.media.first;
+    if (m.isVideo || m.url.isEmpty || _real(m) != null || !m.url.startsWith('http')) return;
+    final stream = CachedNetworkImageProvider(m.url).resolve(ImageConfiguration.empty);
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      stream.removeListener(listener);
+      final w = info.image.width, h = info.image.height;
+      if (w <= 0 || h <= 0) return;
+      _measured[m.url] = w / h;
+      if (mounted) setState(() {});
+    }, onError: (_, __) => stream.removeListener(listener));
+    stream.addListener(listener);
+  }
+
+  Widget _image(Media m, double frame) {
+    final real = _real(m);
+    final image = filtered(m.filter, NetImage(m.url, fit: BoxFit.cover));
+    if (real == null || (real - frame).abs() < .06) return image;
+    return Stack(fit: StackFit.expand, children: [
+      ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22, tileMode: TileMode.decal),
+        child: Opacity(opacity: .55, child: NetImage(m.url, fit: BoxFit.cover)),
+      ),
+      filtered(m.filter, NetImage(m.url, fit: BoxFit.contain)),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
     final media = widget.media;
     if (media.isEmpty) return const SizedBox.shrink();
-    final aspect = media.first.aspect.clamp(.8, 1.9).toDouble();
+    final first = media.first;
+    final aspect = (_real(first) ?? first.aspect).clamp(_minFrame, _maxFrame).toDouble();
     final onVideoTap = widget.onVideoTap;
     Widget item(Media m, int i) => m.isVideo
         ? (onVideoTap != null ? ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap) : InlineVideo(url: m.url, aspect: m.aspect))
         : GestureDetector(
             onTap: () => pushFade(context, MediaViewer(media: media.where((x) => !x.isVideo).toList(), initial: _imageIndex(i))),
             onDoubleTap: widget.onDoubleTap,
-            child: filtered(m.filter, NetImage(m.url, fit: BoxFit.cover)),
+            child: _image(m, aspect),
           );
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(widget.radius),
       child: Container(
-        decoration: BoxDecoration(color: Tx.surface3, border: Border.all(color: Tx.border)),
+        decoration: BoxDecoration(color: media.length == 1 ? Tx.surface3 : Colors.transparent),
         child: media.length == 1
             ? AspectRatio(
-                aspectRatio: media.first.isVideo ? (onVideoTap != null ? media.first.aspect.clamp(.8, 1.9).toDouble() : media.first.aspect) : aspect,
-                child: item(media.first, 0),
+                aspectRatio: first.isVideo ? (onVideoTap != null ? first.aspect.clamp(.8, 1.9).toDouble() : first.aspect) : aspect,
+                child: item(first, 0),
               )
             : AspectRatio(
                 aspectRatio: aspect,
                 child: Stack(children: [
                   PageView.builder(
+                    controller: _pages,
+                    padEnds: false,
                     itemCount: media.length,
                     onPageChanged: (i) => setState(() => _index = i),
-                    itemBuilder: (_, i) => item(media[i], i),
+                    itemBuilder: (_, i) => Padding(
+                      padding: EdgeInsets.only(right: i == media.length - 1 ? 0 : 8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(widget.radius),
+                        child: item(media[i], i),
+                      ),
+                    ),
                   ),
                   Positioned(
                     top: 10,
@@ -608,16 +678,20 @@ class _ZoomImageState extends State<ZoomImage> with SingleTickerProviderStateMix
 /// Visor de fotos a pantalla completa: cada foto se ajusta a la pantalla (sin moverse con el teclado), se acerca con
 /// pellizco o doble toque y, sin ampliar, se cierra deslizando hacia arriba o abajo.
 class MediaViewer extends StatefulWidget {
-  const MediaViewer({super.key, required this.media, this.initial = 0}) : file = null;
+  const MediaViewer({super.key, required this.media, this.initial = 0, this.allowSave = true}) : file = null;
 
   /// Foto guardada en el teléfono (por ejemplo, una foto cifrada del chat ya descifrada).
   const MediaViewer.file(File this.file, {super.key})
       : media = const [],
-        initial = 0;
+        initial = 0,
+        allowSave = false;
 
   final List<Media> media;
   final int initial;
   final File? file;
+
+  /// false en los grupos privados para quien no es administrador: la foto no sale del grupo.
+  final bool allowSave;
 
   @override
   State<MediaViewer> createState() => _MediaViewerState();
@@ -633,7 +707,7 @@ class _MediaViewerState extends State<MediaViewer> {
 
   int get _count => widget.file != null ? 1 : widget.media.length;
 
-  bool get _canSave => widget.file == null && !widget.media[_index].isVideo;
+  bool get _canSave => widget.allowSave && widget.file == null && !widget.media[_index].isVideo;
 
   ImageProvider _image(int i) {
     final file = widget.file;

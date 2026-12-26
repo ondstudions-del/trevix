@@ -1609,7 +1609,7 @@ details.admin-settings form + form.admin-settings__footer {
     border-color: var(--brand, #8b5cf6);
 }
 
-/* OND-ADS: vista del anuncio libre en revisión */
+/* ODA-DS: vista del anuncio libre en revisión */
 .ad-review {
     display: flex;
     gap: var(--sp-3, 0.75rem);

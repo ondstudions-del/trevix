@@ -1,4 +1,4 @@
-/* OND-S · portal corporativo (identidad azul ondas + dark pro) */
+/* OOODAAA · portal corporativo (identidad azul ondas + dark pro) */
 
 /* Accesibilidad: oculto hasta Tab; evita el recuadro blanco visible sin foco */
 .onds-body .skip-link {
@@ -138,6 +138,18 @@
     box-shadow: 0 6px 18px rgba(0, 180, 255, 0.22);
     border: none;
     background: transparent;
+}
+
+.onds-logo--wordmark {
+    width: auto;
+    height: 2.6rem;
+    border-radius: 0;
+    object-fit: contain;
+    box-shadow: none;
+}
+
+.onds-footer__brand-row .onds-logo--wordmark {
+    height: 2rem;
 }
 
 .onds-nav__word {

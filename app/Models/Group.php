@@ -58,6 +58,20 @@ final class Group extends Model
         return $role === 'owner' || $role === 'admin';
     }
 
+    /** Administradores y moderadores: borran mensajes, quitan miembros y aceptan solicitudes. */
+    public static function canModerate(?string $role): bool
+    {
+        return self::isManager($role) || $role === 'moderator';
+    }
+
+    public static function setVerified(int $id, bool $verified): bool
+    {
+        return self::execute(
+            "UPDATE conversations SET is_verified = ? WHERE id = ? AND type = 'group'",
+            [$verified ? 1 : 0, $id]
+        ) > 0;
+    }
+
     public static function memberCount(int $groupId): int
     {
         return (int) self::fetchValue(
@@ -67,20 +81,33 @@ final class Group extends Model
     }
 
     /**
-     * Añade (o vuelve a añadir) a una persona. Empieza con todo leído: solo verá los mensajes desde ahora.
+     * Añade (o vuelve a añadir) a una persona. Empieza con todo leído: solo verá los mensajes desde ahora, salvo que
+     * el grupo deje ver el historial (y no esté cifrado: no tendría las claves de antes).
      * Debe llamarse dentro de una transacción.
      */
     public static function addMember(int $groupId, int $userId, string $role = 'member'): void
     {
         self::execute(
             'INSERT INTO conversation_participants (conversation_id, user_id, role, last_read_message_id, joined_at)
-             VALUES (?, ?, ?, (SELECT last_message_id FROM conversations WHERE id = ?), NOW())
-             ON DUPLICATE KEY UPDATE role = VALUES(role), left_at = NULL, joined_at = NOW(), is_muted = 0,
+             SELECT ?, ?, ?, c.last_message_id, IF(c.history_visible = 1 AND c.e2ee = 0, c.created_at, NOW())
+             FROM conversations c WHERE c.id = ?
+             ON DUPLICATE KEY UPDATE role = VALUES(role), left_at = NULL, joined_at = VALUES(joined_at), is_muted = 0,
                  last_read_message_id = VALUES(last_read_message_id), nickname = NULL, pinned_at = NULL, is_favorite = 0,
                  cleared_until_id = NULL, hidden_at = NULL, typing_at = NULL',
             [$groupId, $userId, $role, $groupId]
         );
         self::execute('DELETE FROM conversation_requests WHERE conversation_id = ? AND user_id = ?', [$groupId, $userId]);
+    }
+
+    /** Al activar el historial, quienes ya están también ven los mensajes de antes de entrar (si no está cifrado). */
+    public static function openHistory(int $groupId): void
+    {
+        self::execute(
+            'UPDATE conversation_participants cp JOIN conversations c ON c.id = cp.conversation_id
+             SET cp.joined_at = c.created_at
+             WHERE cp.conversation_id = ? AND cp.left_at IS NULL AND c.e2ee = 0',
+            [$groupId]
+        );
     }
 
     public static function removeMember(int $groupId, int $userId): void
@@ -107,7 +134,7 @@ final class Group extends Model
     {
         $next = self::fetchValue(
             "SELECT user_id FROM conversation_participants WHERE conversation_id = ? AND left_at IS NULL
-             ORDER BY role = 'admin' DESC, joined_at ASC LIMIT 1",
+             ORDER BY role = 'admin' DESC, role = 'moderator' DESC, joined_at ASC LIMIT 1",
             [$groupId]
         );
         if ($next === false) {
@@ -138,7 +165,7 @@ final class Group extends Model
              JOIN users u ON u.id = cp.user_id
              LEFT JOIN user_keys k ON k.user_id = u.id
              WHERE cp.conversation_id = ? AND cp.left_at IS NULL
-             ORDER BY FIELD(cp.role, 'owner', 'admin', 'member'), u.display_name ASC
+             ORDER BY FIELD(cp.role, 'owner', 'admin', 'moderator', 'member'), u.display_name ASC
              LIMIT $limit OFFSET $offset",
             [$groupId]
         );
@@ -180,7 +207,7 @@ final class Group extends Model
     /** Cambia los datos indicados (columnas permitidas). */
     public static function update(int $groupId, array $fields): void
     {
-        $allowed = ['title', 'description', 'avatar_path', 'cover_path', 'visibility', 'send_policy', 'invite_code'];
+        $allowed = ['title', 'description', 'avatar_path', 'cover_path', 'visibility', 'send_policy', 'history_visible', 'invite_code'];
         $sets = [];
         $params = [];
         foreach ($fields as $column => $value) {

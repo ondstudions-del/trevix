@@ -1959,3 +1959,24 @@ html.preview-banner-hidden .preview-banner {
     justify-content: center;
     margin-top: var(--sp-2);
 }
+
+/* «from OOODAAA» (empresa creadora) en los pies de página. */
+.ooodaaa-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.5rem;
+    opacity: 0.8;
+}
+
+.ooodaaa-mark__from {
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.ooodaaa-mark__logo {
+    display: block;
+    width: auto;
+    height: 1.35rem;
+}

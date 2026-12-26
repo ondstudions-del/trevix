@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
+import '../../core/appearance.dart';
 import '../../core/catalog.dart';
 import '../../core/events.dart';
 import '../../core/i18n.dart';
@@ -18,6 +19,7 @@ import '../../widgets/logo.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/feed_recommended_rail.dart';
 import '../../widgets/post_card.dart';
+import '../../widgets/skeleton.dart';
 import '../ads/ads_screen.dart';
 import '../../widgets/ond_ad_chrome.dart';
 import '../../widgets/ond_ad_meta.dart';
@@ -26,6 +28,9 @@ import '../explore/search_screen.dart';
 import '../messages/inbox_screen.dart';
 import '../reels/reels_screen.dart';
 import '../stories/stories_bar.dart';
+
+/// Barras superior e inferior del inicio ocultas mientras se baja por el feed.
+final feedChromeHidden = ValueNotifier<bool>(false);
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
@@ -41,7 +46,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   final _stories = StoriesController();
   bool _dismissedNotice = false;
 
-  /// Anuncios de OND-ADS (meta.sponsored): van después de la publicación ancla; las promocionadas llevan etiqueta en la lista.
+  /// Anuncios de ODA-DS (meta.sponsored): van después de la publicación ancla; las promocionadas llevan etiqueta en la lista.
   final Map<String, OndAdBinding> _ondAds = {};
 
   /// Primera publicación de «Sugerencias para ti» (cuando se acaba la pestaña, el feed sigue con todo lo demás).
@@ -86,6 +91,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     storiesChanged.addListener(_stories.load);
     notesChanged.addListener(_stories.load);
     _stories.load();
+    startLaunchSkeleton();
     _newerTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkNewer());
   }
 
@@ -93,6 +99,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _newerTimer?.cancel();
+    _chromeIdle?.cancel();
+    feedChromeHidden.value = false;
     tabReselect.removeListener(_onReselect);
     postCreated.removeListener(_onCreated);
     storiesChanged.removeListener(_stories.load);
@@ -265,128 +273,194 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     final msgCount = context.select<AppState, int>((s) => s.counts.messages);
     final announcement = context.select<AppState, String>((s) => s.announcement);
     final feed = _feed;
+    final bar = GlassBar(
+      showBack: false,
+      leading: const Padding(padding: EdgeInsets.only(left: 16, right: 8), child: Wordmark(size: 30, gradientText: true)),
+      actions: [
+        IconBadgeButton(glyph: TxGlyph.reels, onTap: () => openReels(context)),
+        Semantics(
+          label: tr('Buscar personas, grupos o comunidades'),
+          button: true,
+          child: IconBadgeButton(glyph: TxGlyph.search, onTap: () => push(context, const SearchScreen())),
+        ),
+        IconBadgeButton(
+          glyph: TxGlyph.send,
+          count: msgCount,
+          onTap: () => push(context, const InboxScreen()),
+        ),
+      ],
+    );
+    final topPad = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      appBar: GlassBar(
-        showBack: false,
-        leading: const Padding(padding: EdgeInsets.only(left: 16, right: 8), child: Wordmark(size: 30, gradientText: true)),
-        actions: [
-          IconBadgeButton(glyph: TxGlyph.reels, onTap: () => openReels(context)),
-          Semantics(
-            label: tr('Buscar personas, grupos o comunidades'),
-            button: true,
-            child: IconBadgeButton(glyph: TxGlyph.search, onTap: () => push(context, const SearchScreen())),
+      body: Column(children: [
+        Container(height: topPad, color: Tx.bg),
+        ValueListenableBuilder<bool>(
+          valueListenable: feedChromeHidden,
+          builder: (context, hidden, child) => TweenAnimationBuilder<double>(
+            tween: Tween(end: hidden ? 1 : 0),
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            builder: (context, t, child) => ClipRect(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                heightFactor: 1 - t,
+                child: Opacity(opacity: 1 - t, child: child),
+              ),
+            ),
+            child: child,
           ),
-          IconBadgeButton(
-            glyph: TxGlyph.send,
-            count: msgCount,
-            onTap: () => push(context, const InboxScreen()),
+          child: MediaQuery.removePadding(context: context, removeTop: true, child: bar),
+        ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onFeedScroll,
+              child: _feedBody(feed, me, announcement),
+            ),
           ),
-        ],
-      ),
-      body: Stack(children: [
-        PagedView<Post>(
-        paged: feed,
-        controller: _scroll,
-        onRefresh: _refreshHeader,
-        itemBuilder: _itemBuilder(feed),
-        header: [
-          SliverToBoxAdapter(
-            child: ValueListenableBuilder<double?>(
-              valueListenable: postUploadProgress,
-              builder: (context, progress, _) {
-                if (progress == null) return const SizedBox.shrink();
-                final pct = (progress.clamp(0, 1) * 100).round();
-                return Material(
-                  color: Tx.surface1,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Row(children: [
-                        Icon(CupertinoIcons.cloud_upload_fill, size: 16, color: Tx.accent),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            tr('Subiendo publicación… {percent} %', {'percent': '$pct'}),
-                            style: Tx.body(13.5, weight: FontWeight.w600),
+        ),
+      ]),
+    );
+  }
+
+  Timer? _chromeIdle;
+
+  void _setChromeHidden(bool hidden) {
+    if (feedChromeHidden.value != hidden) feedChromeHidden.value = hidden;
+  }
+
+  /// Al bajar se ocultan las barras; al subir, cerca del inicio o tras 2 s quieto vuelven.
+  bool _onFeedScroll(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollUpdateNotification) {
+      final d = n.scrollDelta ?? 0;
+      if (n.metrics.pixels < 140) {
+        _setChromeHidden(false);
+      } else if (d > 4) {
+        _setChromeHidden(true);
+      } else if (d < -4) {
+        _setChromeHidden(false);
+      }
+      _chromeIdle?.cancel();
+      _chromeIdle = Timer(const Duration(seconds: 2), () => _setChromeHidden(false));
+    }
+    return false;
+  }
+
+  Widget _feedBody(Paged<Post> feed, Me me, String announcement) {
+    return Stack(children: [
+        ListenableBuilder(
+          listenable: Listenable.merge([launchSkeleton, Appearance.instance]),
+          builder: (context, _) => PagedView<Post>(
+            paged: feed,
+            controller: _scroll,
+            forceSkeleton: launchSkeleton.value,
+            onRefresh: _refreshHeader,
+            itemBuilder: _itemBuilder(feed),
+            header: [
+              SliverToBoxAdapter(
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: postUploadProgress,
+                  builder: (context, progress, _) {
+                    if (progress == null) return const SizedBox.shrink();
+                    final pct = (progress.clamp(0, 1) * 100).round();
+                    return Material(
+                      color: Tx.surface1,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Row(children: [
+                            Icon(CupertinoIcons.cloud_upload_fill, size: 16, color: Tx.accent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                tr('Subiendo publicación… {percent} %', {'percent': '$pct'}),
+                                style: Tx.body(13.5, weight: FontWeight.w600),
+                              ),
+                            ),
+                            Text('$pct %', style: Tx.body(13, color: Tx.muted)),
+                          ]),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: LinearProgressIndicator(
+                              value: progress < 0.02 ? null : progress,
+                              minHeight: 4,
+                              backgroundColor: Tx.surface4,
+                              color: Tx.accent,
+                            ),
                           ),
-                        ),
-                        Text('$pct %', style: Tx.body(13, color: Tx.muted)),
-                      ]),
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(99),
-                        child: LinearProgressIndicator(
-                          value: progress < 0.02 ? null : progress,
-                          minHeight: 4,
-                          backgroundColor: Tx.surface4,
-                          color: Tx.accent,
-                        ),
+                        ]),
                       ),
-                    ]),
+                    );
+                  },
+                ),
+              ),
+              SliverToBoxAdapter(child: StoriesBar(controller: _stories)),
+              FeedRecommendedRail(
+                enabled: _tab == 'foryou' && !Appearance.instance.hideCommunityFeed,
+                skeleton: launchSkeleton.value,
+              ),
+              if (!_dismissedNotice && announcement.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _Notice(
+                    icon: CupertinoIcons.speaker_2_fill,
+                    text: announcement,
+                    onClose: () => setState(() => _dismissedNotice = true),
                   ),
-                );
+                ),
+              if (!me.emailVerified)
+                SliverToBoxAdapter(
+                  child: _Notice(
+                    icon: CupertinoIcons.mail,
+                    text: tr('Confirma tu correo ({email}) para publicar música y usar todas las funciones.', {'email': me.email}),
+                    actionLabel: tr('Reenviar enlace'),
+                    onAction: _resendVerification,
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 54,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        for (final (i, e) in feedTabs.entries.indexed)
+                          Padding(
+                            padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                            child: PillChip(
+                              label: tr(e.value),
+                              selected: _tab == e.key,
+                              onTap: () => setState(() {
+                                _tab = e.key;
+                                _newer = 0;
+                              }),
+                            ),
+                          ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            empty: EmptyState(
+              glyph: _tab == 'following' ? TxGlyph.users : TxGlyph.sparkles,
+              title: switch (_tab) {
+                'following' => tr('Aún no sigues a nadie'),
+                'trending' => tr('Nada en tendencia por ahora'),
+                _ => tr('Tu inicio está listo'),
+              },
+              message: switch (_tab) {
+                'following' => tr('Sigue a personas desde Explorar y verás aquí lo que publican.'),
+                'trending' => tr('Vuelve más tarde para ver lo más popular.'),
+                _ => tr('Publica algo o explora para descubrir personas.'),
               },
             ),
           ),
-          SliverToBoxAdapter(child: StoriesBar(controller: _stories)),
-          FeedRecommendedRail(enabled: _tab == 'foryou'),
-          if (!_dismissedNotice && announcement.isNotEmpty)
-            SliverToBoxAdapter(
-              child: _Notice(
-                icon: CupertinoIcons.speaker_2_fill,
-                text: announcement,
-                onClose: () => setState(() => _dismissedNotice = true),
-              ),
-            ),
-          if (!me.emailVerified)
-            SliverToBoxAdapter(
-              child: _Notice(
-                icon: CupertinoIcons.mail,
-                text: tr('Confirma tu correo ({email}) para publicar música y usar todas las funciones.', {'email': me.email}),
-                actionLabel: tr('Reenviar enlace'),
-                onAction: _resendVerification,
-              ),
-            ),
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 54,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-                children: [
-                  for (final e in feedTabs.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: PillChip(
-                        label: tr(e.value),
-                        selected: _tab == e.key,
-                        onTap: () => setState(() {
-                          _tab = e.key;
-                          _newer = 0;
-                        }),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        empty: EmptyState(
-          glyph: _tab == 'following' || _tab == 'friends' ? TxGlyph.users : TxGlyph.sparkles,
-          title: switch (_tab) {
-            'following' => tr('Aún no sigues a nadie'),
-            'friends' => tr('Todavía no tienes amigos aquí'),
-            'trending' => tr('Nada en tendencia por ahora'),
-            _ => tr('Tu inicio está listo'),
-          },
-          message: switch (_tab) {
-            'following' => tr('Sigue a personas desde Explorar y verás aquí lo que publican.'),
-            'friends' => tr('Los amigos son las personas que sigues y que te siguen.'),
-            'trending' => tr('Vuelve más tarde para ver lo más popular.'),
-            _ => tr('Publica algo o explora para descubrir personas.'),
-          },
         ),
-      ),
         if (feed.items.isNotEmpty && (_newer > 0 || _loadingNewer))
           Positioned(
             top: 10,
@@ -400,8 +474,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
-      ]),
-    );
+    ]);
   }
 }
 
@@ -442,9 +515,7 @@ class _NewPostsPillState extends State<_NewPostsPill> with SingleTickerProviderS
     final scale = widget.loading ? Tween<double>(begin: 0.94, end: 1.0).animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut)) : null;
     final label = widget.loading
         ? tr('Cargando publicaciones…')
-        : (widget.count == 1
-            ? tr('1 publicación nueva')
-            : tr('{n} publicaciones nuevas', {'n': widget.count > 98 ? '99+' : widget.count}));
+        : (widget.count == 1 ? tr('1 publicación nueva') : tr('{n} publicaciones nuevas', {'n': widget.count > 98 ? '99+' : widget.count}));
     final child = Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
       decoration: BoxDecoration(
@@ -527,10 +598,7 @@ class _Notice extends StatelessWidget {
               ),
           ]),
         ),
-        if (onClose != null)
-          IconButton(onPressed: onClose, icon: Icon(CupertinoIcons.xmark, size: 16, color: Tx.muted))
-        else
-          const SizedBox(width: 8),
+        if (onClose != null) IconButton(onPressed: onClose, icon: Icon(CupertinoIcons.xmark, size: 16, color: Tx.muted)) else const SizedBox(width: 8),
       ]),
     );
   }

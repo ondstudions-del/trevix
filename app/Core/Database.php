@@ -21,20 +21,32 @@ final class Database
         }
 
         $c = Config::get('database');
-        $dsn = sprintf(
-            'mysql:host=%s;port=%d;dbname=%s;charset=%s',
-            $c['host'],
-            $c['port'],
-            $c['name'],
-            $c['charset']
-        );
-
-        self::$pdo = new PDO($dsn, $c['user'], $c['password'], [
+        $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s;charset=%s', $c['host'], $c['port'], $c['name'], $c['charset']);
+        $socket = (string) (ini_get('pdo_mysql.default_socket') ?: '/var/lib/mysql/mysql.sock');
+        if (in_array($c['host'], ['127.0.0.1', 'localhost'], true) && @file_exists($socket)) {
+            $dsn = sprintf('mysql:unix_socket=%s;dbname=%s;charset=%s', $socket, $c['name'], $c['charset']);
+        }
+        $options = [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_STRINGIFY_FETCHES  => false,
-        ]);
+            // Los procesos lsphp atienden muchas peticiones seguidas: reutilizar la conexión evita abrir una por
+            // cada consulta de la app (el sondeo de contadores/chat superaba el límite del hosting).
+            PDO::ATTR_PERSISTENT         => PHP_SAPI !== 'cli',
+        ];
+
+        // El hosting rechaza («[2002] Operation not permitted») más de 20 conexiones nuevas por segundo de la
+        // cuenta: un solo reintento, pasado ese segundo y con desfase aleatorio para no volver todos a la vez.
+        try {
+            self::$pdo = new PDO($dsn, $c['user'], $c['password'], $options);
+        } catch (\PDOException $e) {
+            if (!str_contains($e->getMessage(), '[2002]')) {
+                throw $e;
+            }
+            usleep(random_int(900000, 1400000));
+            self::$pdo = new PDO($dsn, $c['user'], $c['password'], $options);
+        }
 
         $stmt = self::$pdo->prepare('SET time_zone = ?');
         $stmt->execute([date('P')]);

@@ -77,6 +77,9 @@ final class FeedController extends Controller
             'list'      => $list,
             'endText'   => t(self::END_TEXT),
             'stories'   => $preview ? DemoData::stories() : Story::tray((int) $this->viewer()['id']),
+            'livesByHost' => $preview
+                ? []
+                : \Trevix\Models\LiveSession::activeLivesByHost((int) ($this->viewer()['id'] ?? 0)),
             'aside'     => $this->asideData(),
         ]);
     }

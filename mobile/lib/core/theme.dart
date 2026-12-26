@@ -210,6 +210,9 @@ class Tx {
 
   static Color alpha(Color c, double opacity) => c.withAlpha((opacity * 255).round().clamp(0, 255));
 
+  /// Emojis TREVIX en cualquier texto: Twemoji va antes que los emojis del sistema.
+  static const emojiFallback = ['Twemoji'];
+
   static final Map<FontWeight, TextStyle> _displayBase = {};
   static final Map<FontWeight, TextStyle> _bodyBase = {};
   static final Map<(bool, double, FontWeight, Color, double?), TextStyle> _styleCache = {};
@@ -220,7 +223,7 @@ class Tx {
     final hit = _styleCache[key];
     if (hit != null) return hit;
     if (_styleCache.length >= 512) _styleCache.clear();
-    final base = _displayBase.putIfAbsent(weight, () => GoogleFonts.spaceGrotesk(fontWeight: weight));
+    final base = _displayBase.putIfAbsent(weight, () => GoogleFonts.spaceGrotesk(fontWeight: weight).copyWith(fontFamilyFallback: emojiFallback));
     return _styleCache[key] = base.copyWith(fontSize: size, color: c, letterSpacing: -0.4, height: height);
   }
 
@@ -230,7 +233,7 @@ class Tx {
     final hit = _styleCache[key];
     if (hit != null) return hit;
     if (_styleCache.length >= 512) _styleCache.clear();
-    final base = _bodyBase.putIfAbsent(weight, () => GoogleFonts.inter(fontWeight: weight));
+    final base = _bodyBase.putIfAbsent(weight, () => GoogleFonts.inter(fontWeight: weight).copyWith(fontFamilyFallback: emojiFallback));
     return _styleCache[key] = base.copyWith(fontSize: size, color: c, height: height);
   }
 
@@ -310,7 +313,8 @@ class Tx {
   static ThemeData theme({bool reduceMotion = false}) {
     final dark = _p.isDark;
     final base = ThemeData(brightness: _p.brightness, useMaterial3: true);
-    final textTheme = GoogleFonts.interTextTheme(base.textTheme).apply(bodyColor: text, displayColor: text);
+    final textTheme = GoogleFonts.interTextTheme(base.textTheme)
+        .apply(bodyColor: text, displayColor: text, fontFamilyFallback: emojiFallback);
     final scheme = dark
         ? ColorScheme.dark(
             primary: _b.mid,

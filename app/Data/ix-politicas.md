@@ -5,7 +5,7 @@ https://treviix.app/legal.php?doc=privacidad · Cookies https://treviix.app/lega
 https://treviix.app/legal.php?doc=reembolsos
 
 ## Quién opera TREVIX
-- Responsable: OND-S (Colombia). Fundador y propietario: Carlos Eduardo Solorzano Torres.
+- Responsable: OOODAAA (Colombia). Fundador y propietario: Carlos Eduardo Solorzano Torres.
 - TREVIX es gratuito, sin publicidad en el feed y sin venta de datos personales a anunciantes.
 - Contacto legal y privacidad: soporte.trevix@ond-s.com.
 
@@ -54,6 +54,12 @@ https://treviix.app/legal.php?doc=reembolsos
 ## Cookies (web)
 - La web puede usar cookies técnicas y de sesión para iniciar sesión y preferencias; detalle en legal.php?doc=cookies.
 - En la app móvil no aplica el mismo mecanismo de cookies del navegador.
+
+## Emojis (Twemoji)
+- TREVIX puede utilizar Twemoji (gráficos de emoji de código abierto, licencia CC-BY 4.0) para mostrar emojis de forma
+  uniforme en la app y en la web.
+- El uso se limita a la presentación de emojis; la atribución requerida por la licencia figura en los Términos
+  (legal.php?doc=terminos, sección «Servicios de terceros»).
 
 ## Contenido para adultos y música
 - Contenido marcado como adulto tiene restricciones de visualización según edad y ajustes.

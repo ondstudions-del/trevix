@@ -29,9 +29,35 @@ final class Comment extends Model
     public static function find(int $id): ?array
     {
         return self::fetchOne(
-            "SELECT id, post_id, user_id, parent_id FROM comments WHERE id = ? AND status = 'published' LIMIT 1",
+            "SELECT id, post_id, user_id, parent_id, body, media_path, gif_id, gift_send_id, is_edited, created_at
+             FROM comments WHERE id = ? AND status = 'published' LIMIT 1",
             [$id]
         );
+    }
+
+    /** Edita el texto de un comentario propio (sin límite de tiempo). Devuelve false si no aplica. */
+    public static function editBody(int $id, int $userId, string $body): bool
+    {
+        $comment = self::find($id);
+        if ($comment === null || (int) ($comment['user_id'] ?? 0) !== $userId) {
+            return false;
+        }
+        // Se puede editar aunque haya foto/GIF (el adjunto se conserva).
+        $changed = self::execute(
+            'UPDATE comments SET body = ?, is_edited = 1 WHERE id = ? AND user_id = ? AND status = ?',
+            [$body, $id, $userId, 'published']
+        );
+        return $changed === 1;
+    }
+
+    /** Comentario visible con la misma forma que el listado (para devolver tras editar). */
+    public static function findShaped(int $id, int $viewerId): ?array
+    {
+        $row = self::fetchOne(
+            self::SELECT . ' WHERE c.id = ? AND ' . self::VISIBLE . ' LIMIT 1',
+            [$viewerId, $id, $viewerId, $viewerId]
+        );
+        return $row !== null ? self::shape($row) : null;
     }
 
     /**
@@ -219,6 +245,7 @@ final class Comment extends Model
             'user_id'       => (int) $r['user_id'],
             'parent_id'     => $r['parent_id'] !== null ? (int) $r['parent_id'] : null,
             'body'          => $r['body'],
+            'is_edited'     => !empty($r['is_edited']),
             'gif'           => Giphy::fromRow($r),
             'gift'          => $gift,
             'media'         => isset($r['media_path']) && $r['media_path'] !== null && $r['media_path'] !== ''

@@ -14,6 +14,7 @@ use Trevix\Models\PostListing;
 use Trevix\Services\AdService;
 use Trevix\Services\CommunityRecommendService;
 use Trevix\Services\CommunityService;
+use Trevix\Services\EntityVerificationService;
 
 /**
  * Comunidades: descubrir, crear, ver, publicaciones y miembros, unirse y salir, moderar y administrar.
@@ -107,6 +108,34 @@ final class CommunityController extends ApiController
             $payload['hidden'] = filter_var(Input::raw('hidden'), FILTER_VALIDATE_BOOLEAN);
         }
         $this->respond(CommunityService::saveSettings($community, $payload), (int) $id);
+    }
+
+    /** GET /communities/{id}/verification — estado de solicitud de verificado (admin principal). */
+    public function verificationStatus(string $id): never
+    {
+        $uid = $this->uid();
+        $community = CommunityService::load($uid, (int) $id);
+        if (!CommunityService::access($community)['owner']) {
+            throw new ActionError('Solo el administrador principal puede ver esta solicitud.', 403);
+        }
+        Reply::ok(EntityVerificationService::statusForCommunity($community));
+    }
+
+    /** POST /communities/{id}/verification {note?} — pedir verificación. DELETE cancela. */
+    public function verification(string $id): never
+    {
+        $uid = $this->uid();
+        $community = CommunityService::load($uid, (int) $id);
+        if (Request::method() === 'DELETE') {
+            $status = EntityVerificationService::cancelCommunity($uid, $community);
+            Reply::ok(['message' => 'Cancelaste la solicitud de verificación.', 'verification' => $status]);
+        }
+        $status = EntityVerificationService::requestCommunity(
+            $uid,
+            $community,
+            Input::has('note') ? Input::str('note', false) : null
+        );
+        Reply::ok(['message' => 'Enviamos tu solicitud de verificación.', 'verification' => $status]);
     }
 
     /** GET /communities/{key}/rules */

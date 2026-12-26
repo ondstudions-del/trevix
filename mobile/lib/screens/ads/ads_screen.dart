@@ -25,7 +25,7 @@ const _kinds = {
   'custom': 'Anuncio libre',
 };
 
-/// OND-ADS: anuncios y promociones pagadas con el monedero (GET/POST ads, GET me/ads). Cada día cuesta el precio
+/// ODA-DS: anuncios y promociones pagadas con el monedero (GET/POST ads, GET me/ads). Cada día cuesta el precio
 /// configurado y se muestra a entre reach_min y reach_max personas en el feed; el equipo los revisa antes de empezar
 /// y, si los rechaza, devuelve todo.
 class AdsScreen extends StatefulWidget {
@@ -77,7 +77,7 @@ class _AdsScreenState extends State<AdsScreen> {
   Widget build(BuildContext context) {
     final summary = _summary;
     return Scaffold(
-      appBar: GlassBar(title: 'OND-ADS'),
+      appBar: GlassBar(title: 'ODA-DS'),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -258,7 +258,7 @@ class _CreateFormState extends State<_CreateForm> {
   @override
   Widget build(BuildContext context) {
     if (!asBool(s['enabled'])) {
-      return EmptyState(icon: CupertinoIcons.speaker_slash, title: tr('OND-ADS no está disponible'), message: tr('Vuelve a intentarlo más tarde.'));
+      return EmptyState(icon: CupertinoIcons.speaker_slash, title: tr('ODA-DS no está disponible'), message: tr('Vuelve a intentarlo más tarde.'));
     }
     final total = Money.local(_daily.cents * _days);
     return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 80), children: [
@@ -686,7 +686,7 @@ class _Error extends StatelessWidget {
       Padding(padding: const EdgeInsets.fromLTRB(6, 6, 6, 0), child: Text(text, style: Tx.body(12.5, color: Tx.danger)));
 }
 
-/// Anuncio de OND-ADS dentro del feed (meta.sponsored de GET feed). Al tocarlo se cuenta el toque
+/// Anuncio de ODA-DS dentro del feed (meta.sponsored de GET feed). Al tocarlo se cuenta el toque
 /// (POST ads/{id}/click) y se abre la publicación, la comunidad, el grupo o el enlace del anuncio libre.
 class SponsoredCard extends StatelessWidget {
   const SponsoredCard({super.key, required this.ad, required this.postCard});

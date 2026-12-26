@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:cryptography/cryptography.dart' show SimpleKeyPair;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +12,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/api.dart';
 import '../../core/appearance.dart';
+import '../../core/e2ee.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/session.dart';
@@ -38,6 +40,7 @@ class _LinkHostScreenState extends State<LinkHostScreen> with SingleTickerProvid
   int? _id;
   String? _guestName;
   String? _guestType;
+  String? _guestKey;
   String _phase = 'scan'; // scan | confirm
   Object? _error;
   String? _lastCode;
@@ -84,6 +87,7 @@ class _LinkHostScreenState extends State<LinkHostScreen> with SingleTickerProvid
         _id = asInt(res.map['id']);
         _guestName = asStr(res.map['guest_device_name'], tr('Dispositivo'));
         _guestType = asStr(res.map['guest_device_type'], 'other');
+        _guestKey = asStr(res.map['guest_e2ee_public']);
         _phase = 'confirm';
         _busy = false;
       });
@@ -108,7 +112,19 @@ class _LinkHostScreenState extends State<LinkHostScreen> with SingleTickerProvid
     if (id == null || _busy) return;
     setState(() => _busy = true);
     try {
-      await api.post('auth/vincriptar/approve', {'id': id});
+      String? box;
+      final guestKey = _guestKey;
+      final uid = context.read<AppState>().me?.user.id;
+      if (guestKey != null && guestKey.isNotEmpty && uid != null) {
+        try {
+          await e2ee.unlocking;
+          if (!e2ee.ready) await e2ee.load(uid);
+          box = await e2ee.sealForLink(guestKey);
+        } catch (_) {
+          box = null;
+        }
+      }
+      await api.post('auth/vincriptar/approve', {'id': id, if (box != null) 'e2ee_box': box});
       if (!mounted) return;
       toast(context, tr('Dispositivo vinculado.'));
       Navigator.maybePop(context, true);
@@ -279,6 +295,8 @@ class LinkGuestScreen extends StatefulWidget {
 }
 
 class _LinkGuestScreenState extends State<LinkGuestScreen> {
+  /// Par efímero para recibir la clave de los chats del teléfono que autoriza.
+  SimpleKeyPair? _linkPair;
   int? _id;
   String? _code;
   DateTime? _expiresAt;
@@ -306,9 +324,11 @@ class _LinkGuestScreenState extends State<LinkGuestScreen> {
       _status = 'loading';
     });
     try {
+      final pair = _linkPair ??= await e2ee.linkKeyPair();
       final res = await api.post('auth/vincriptar/start', {
         'device_name': AppState.deviceName,
         'device_type': Platform.isIOS || Platform.isAndroid ? 'phone' : 'other',
+        'e2ee_public': await e2ee.linkPublic(pair),
       });
       if (!mounted) return;
       setState(() {
@@ -343,7 +363,7 @@ class _LinkGuestScreenState extends State<LinkGuestScreen> {
       if (status == 'approved' && m['token'] != null && m['user'] != null) {
         _poll?.cancel();
         final state = context.read<AppState>();
-        await state.loginWithLink(m);
+        await state.loginWithLink(m, linkPair: _linkPair);
         return;
       }
       if (status == 'expired' || status == 'cancelled') {

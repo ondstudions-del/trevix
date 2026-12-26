@@ -132,6 +132,7 @@ return [
     'Esta cuenta no está disponible.' => 'This account isn\'t available.',
     'Esta conversación no existe o no participas en ella.' => 'This conversation doesn\'t exist or you\'re not part of it.',
     'Este chat está cifrado de extremo a extremo. Ábrelo en la app TREVIX para leer los mensajes cifrados y escribir.' => 'This chat is end-to-end encrypted. Open it in the TREVIX app to read the encrypted messages and reply.',
+    'Para escribir en este chat, usa la app TREVIX.' => 'To write in this chat, use the TREVIX app.',
     'Esta cuenta ya no está disponible.' => 'This account is no longer available.',
     'Mensajes' => 'Messages',
     'Esta conversación ya no está disponible.' => 'This conversation is no longer available.',

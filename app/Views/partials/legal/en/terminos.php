@@ -160,6 +160,9 @@ $privacy = '<a href="' . e(url('legal.php', ['doc' => 'privacidad'])) . '">Priva
 <p>TREVIX integrates third-party services, such as GIPHY GIFs and stickers, free music catalogs, OpenStreetMap maps
     and Google's Gemini API (for IX), and may display links to other sites. Those services have their own terms and we
     are not responsible for their content or their availability.</p>
+<p>The app and website may use <strong>Twemoji</strong> (open-source emoji graphics under the CC-BY 4.0 license) to
+    display emojis consistently across devices. Twemoji is used only to present emojis within TREVIX; the attribution
+    required by its license is provided in these policies.</p>
 
 <h2 id="responsabilidad">14. Warranties and liability</h2>
 <ul>

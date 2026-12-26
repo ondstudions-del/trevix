@@ -575,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /* ---------- Reacciones ----------
      * El botón de cada mensaje abre la barra con tus reacciones rápidas; doble clic en un mensaje reacciona con la
-     * primera (por defecto 🖤). Volver a elegir la misma la quita. */
+     * primera (por defecto ❤️). Volver a elegir la misma la quita. */
     let quick = [];
     try {
         quick = JSON.parse(scroller.getAttribute('data-quick-reactions') || '[]');

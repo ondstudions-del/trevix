@@ -8,7 +8,7 @@ use Trevix\Core\Request;
 use Trevix\Core\Response;
 use Trevix\Services\OndsSiteService;
 
-/** Portal oficial OND-S en ond-s.com: empresa creadora de TREVIX. */
+/** Portal oficial OOODAAA en ond-s.com: empresa creadora de TREVIX. */
 final class OndsSiteController extends Controller
 {
     public function index(): void
@@ -20,10 +20,10 @@ final class OndsSiteController extends Controller
         $byperon = OndsSiteService::byperonPosts(1, 8);
         $cfg = OndsSiteService::config();
         $canonical = $cfg['canonical'] . ($page > 1 ? '/?page=' . $page : '/');
-        $desc = 'OND-S crea TREVIX: red social para conectar, compartir y descubrir. Novedades, ByPeron 4.0+, acceso anticipado Android e iOS.';
+        $desc = 'OOODAAA crea TREVIX: red social para conectar, compartir y descubrir. Novedades, ByPeron 4.0+, acceso anticipado Android e iOS.';
 
         $this->render('pages/onds-site', [
-            'title'            => 'OND-S · Creadores de TREVIX',
+            'title'            => 'OOODAAA · Creadores de TREVIX',
             'description'      => $desc,
             'canonical'        => $canonical,
             'stats'            => $stats,

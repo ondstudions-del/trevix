@@ -23,7 +23,7 @@ final class Community extends Model
 
     private const COLUMNS = 'c.id, c.owner_id, c.slug, c.name, c.description, c.welcome_message, c.category, c.kind, c.color, c.location,
         c.location_city, c.location_region, c.location_lat, c.location_lng,
-        c.avatar_path, c.cover_path, c.visibility, c.hidden, c.settings, c.status, c.members_count, c.posts_count, c.created_at';
+        c.avatar_path, c.cover_path, c.visibility, c.hidden, c.settings, c.status, c.members_count, c.posts_count, c.is_verified, c.created_at';
 
     private const NOT_BLOCKED = 'NOT EXISTS (SELECT 1 FROM blocks b
         WHERE (b.blocker_id = ? AND b.blocked_id = c.owner_id) OR (b.blocker_id = c.owner_id AND b.blocked_id = ?))';
@@ -181,6 +181,12 @@ final class Community extends Model
             "SELECT user_id FROM community_members WHERE community_id = ? AND status = 'active' AND role IN ('owner', 'moderator')",
             [$communityId]
         ), 'user_id'));
+    }
+
+    /** Comunidades de las que la cuenta es dueña (para borrarlas junto con la cuenta). */
+    public static function ownedBy(int $userId): array
+    {
+        return self::fetchAll('SELECT id, avatar_path, cover_path FROM communities WHERE owner_id = ?', [$userId]);
     }
 
     public static function ownedCount(int $userId): int
@@ -709,6 +715,7 @@ final class Community extends Model
             'settings'      => self::decodeSettings($r['settings'] ?? null),
             'members_count' => (int) $r['members_count'],
             'posts_count'   => (int) $r['posts_count'],
+            'is_verified'   => !empty($r['is_verified']),
             'created_at'    => $r['created_at'],
             'membership'    => !empty($r['viewer_status']) ? ['role' => $r['viewer_role'], 'status' => $r['viewer_status']] : null,
         ];

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -104,7 +105,7 @@ class _DeveloperAppsScreenState extends State<DeveloperAppsScreen> {
                         action: SoftButton(label: tr('Crear app'), icon: CupertinoIcons.add, onPressed: _create),
                       ),
                     )
-                  : RefreshIndicator(
+                  : TxRefresh(
                       onRefresh: _load,
                       child: ListView.separated(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),

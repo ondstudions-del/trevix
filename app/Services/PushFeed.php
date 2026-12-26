@@ -86,7 +86,7 @@ final class PushFeed
         }
         foreach ($messages as $m) {
             $next['m'] = max($next['m'], (int) $m['id']);
-            $items[] = self::messageItem($m);
+            $items[] = self::messageItem($m, $uid);
         }
 
         foreach (Push::reactions($uid, $since, $next['r'], 20) as $r) {
@@ -101,7 +101,10 @@ final class PushFeed
                 'id'              => (int) $r['message_id'],
                 'conversation_id' => (int) $r['conversation_id'],
                 'title'           => trim((string) ($r['nickname'] ?? '')) !== '' ? (string) $r['nickname'] : $user['display_name'],
-                'text'            => t('Reaccionó {emoji} a tu mensaje: «{summary}»', ['emoji' => $r['emoji'], 'summary' => Message::summary($r)]),
+                'text'            => t('Reaccionó {emoji} a tu mensaje: «{summary}»', [
+                    'emoji'   => $r['emoji'],
+                    'summary' => (self::sealed($r, $uid) !== null ? E2eeEscrow::summaryFor($uid, $r, $uid) : null) ?? Message::summary($r),
+                ]),
                 'emoji'           => $r['emoji'],
                 'avatar_url'      => $user['avatar_url'],
                 'link'            => 'messages.php?c=' . (int) $r['conversation_id'],
@@ -121,7 +124,7 @@ final class PushFeed
      */
     public static function messagesFrom(int $uid, int $fromId, int $limit = 4): array
     {
-        return array_map([self::class, 'messageItem'], Push::messages($uid, max(0, $fromId - 1), $limit));
+        return array_map(static fn (array $m): array => self::messageItem($m, $uid), Push::messages($uid, max(0, $fromId - 1), $limit));
     }
 
     /**
@@ -141,13 +144,15 @@ final class PushFeed
         ];
     }
 
-    private static function messageItem(array $m): array
+    private static function messageItem(array $m, int $uid): array
     {
         if ($m['private_at'] !== null) {
             return self::privateItem('m' . $m['id'], (string) $m['created_at']);
         }
         $user = Present::user(['id' => $m['user_id']] + $m);
         $group = $m['conversation_type'] === 'group';
+        $sealed = self::sealed($m, (int) $m['sender_id']);
+        $clear = $sealed !== null ? E2eeEscrow::summaryFor($uid, $m, (int) $m['sender_id']) : null;
         return [
             'kind'            => 'message',
             'key'             => 'm' . $m['id'],
@@ -156,12 +161,12 @@ final class PushFeed
             'title'           => $group
                 ? (string) $m['group_title']
                 : (trim((string) ($m['nickname'] ?? '')) !== '' ? (string) $m['nickname'] : $user['display_name']),
-            'text'            => ($group ? $user['display_name'] . ': ' : '') . self::messageText($m),
+            'text'            => ($group ? $user['display_name'] . ': ' : '') . ($clear ?? self::messageText($m)),
             'prefix'          => $group ? $user['display_name'] . ': ' : '',
             'avatar_url'      => $group ? (Present::file($m['group_avatar']) ?? $user['avatar_url']) : $user['avatar_url'],
             'link'            => 'messages.php?c=' . (int) $m['conversation_id'],
             'encrypted'       => $m['e2ee_epoch'] !== null,
-            'e2ee'            => self::sealed($m, (int) $m['sender_id']),
+            'e2ee'            => $sealed,
             'at'              => Present::date($m['created_at']),
         ];
     }
@@ -204,6 +209,10 @@ final class PushFeed
         $action = rtrim($action, ". \t\n\r\0\x0B");
         if ($name === '' || $name === 'TREVIX') {
             return self::sentence($action);
+        }
+        // Campana del perfil / live / amigos / grupos: «Carlos publicó un reel nuevo».
+        if (in_array($type, ['new_post', 'friend_post', 'suggest_post', 'new_note', 'new_story', 'live_started', 'group_added', 'group_request', 'group_accepted', 'group_admin'], true)) {
+            return $name . ' ' . mb_strtolower(mb_substr($action, 0, 1)) . mb_substr($action, 1);
         }
         // Acciones que ya empiezan en 2.ª persona («te ha…»): «Carlos te ha seguido».
         if (preg_match('/^(te |le |ha |reaccion)/iu', $action) === 1) {

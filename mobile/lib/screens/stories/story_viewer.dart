@@ -41,7 +41,7 @@ class StoryViewer extends StatefulWidget {
   final List<StoryGroup> groups;
   final int initialGroup;
 
-  /// Anuncio OND-ADS que se muestra al pasar de grupo (cada [storyAdInterval] historias).
+  /// Anuncio ODA-DS que se muestra al pasar de grupo (cada [storyAdInterval] historias).
   final Json? storyAd;
   final int storyAdInterval;
 

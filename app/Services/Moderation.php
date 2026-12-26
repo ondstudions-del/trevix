@@ -127,6 +127,44 @@ final class Moderation
         ]);
     }
 
+    /**
+     * Marca una publicación como +18 o contenido explícito (o lo quita).
+     * @param 'adult'|'explicit'|null $label null = quitar
+     */
+    public static function setPostAdult(array $actor, array $target, ?string $label): void
+    {
+        self::guardContent($actor, $target);
+        $on = $label === 'adult' || $label === 'explicit';
+        if (!Post::setAdultFlag((int) $target['row']['id'], $on, $on ? (string) $label : 'adult')) {
+            throw new DomainException($on ? 'No se pudo marcar la publicación.' : 'La publicación no tenía marca +18.');
+        }
+        self::finish(
+            $actor,
+            $on ? 'post.adult' : 'post.adult_clear',
+            'post',
+            (int) $target['row']['id'],
+            null,
+            self::author($target) + ['label' => $on ? $label : null]
+        );
+    }
+
+    /**
+     * Marca un perfil como +18 o contenido explícito (o lo quita).
+     * @param 'adult'|'explicit'|null $label null = quitar
+     */
+    public static function setUserAdult(array $actor, array $target, ?string $label): void
+    {
+        self::guardUser($actor, $target);
+        $on = $label === 'adult' || $label === 'explicit';
+        if (!User::setAdultFlag((int) $target['id'], $on, $on ? (string) $label : 'adult')) {
+            throw new DomainException($on ? 'No se pudo marcar el perfil.' : 'El perfil no tenía marca +18.');
+        }
+        AuditLog::record((int) $actor['id'], $on ? 'user.adult' : 'user.adult_clear', 'user', (int) $target['id'], array_filter([
+            'username' => $target['username'] ?? null,
+            'label'    => $on ? $label : null,
+        ]));
+    }
+
     public static function deleteComment(array $actor, array $target, ?string $note): void
     {
         self::guardContent($actor, $target);
@@ -540,6 +578,15 @@ final class Moderation
         self::requireAdmin($actor);
         if (!Community::setVerified((int) $community['id'], $verified)) {
             throw new DomainException('No se pudo actualizar la verificación.');
+        }
+        $pending = \Trevix\Models\EntityVerificationRequest::latest('community', (int) $community['id']);
+        if ($pending !== null && ($pending['status'] ?? '') === 'pending') {
+            \Trevix\Models\EntityVerificationRequest::decide(
+                (int) $pending['id'],
+                $verified ? 'approved' : 'rejected',
+                (int) $actor['id'],
+                $verified ? null : 'Quitada por el equipo'
+            );
         }
         AuditLog::record((int) $actor['id'], $verified ? 'community.verify' : 'community.unverify', 'community', (int) $community['id'], [
             'name' => $community['name'],

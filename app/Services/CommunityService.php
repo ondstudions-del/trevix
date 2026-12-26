@@ -54,6 +54,7 @@ final class CommunityService
     ): array {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'communities');
 
         $name = self::singleLine($name);
         $description = Guard::cleanText($description);
@@ -321,7 +322,8 @@ final class CommunityService
     {
         self::requireRole(self::access($community)['manager']);
         $current = is_array($community['settings'] ?? null) ? $community['settings'] : Community::defaultSettings();
-        $settings = array_replace_recursive($current, is_array($input['settings'] ?? null) ? $input['settings'] : []);
+        $incoming = is_array($input['settings'] ?? null) ? $input['settings'] : [];
+        $settings = self::normalizeSettings($current, $incoming);
         $fields = ['settings' => $settings];
         if (array_key_exists('color', $input)) {
             $color = trim((string) $input['color']);
@@ -336,10 +338,52 @@ final class CommunityService
             $fields['welcome_message'] = mb_substr($welcome, 0, 2000) ?: null;
         }
         if (array_key_exists('hidden', $input)) {
-            $fields['hidden'] = !empty($input['hidden']);
+            $fields['hidden'] = filter_var($input['hidden'], FILTER_VALIDATE_BOOLEAN);
         }
         Community::updateSettings((int) $community['id'], $fields);
         return 'Guardaste la configuración de la comunidad.';
+    }
+
+    /**
+     * Fusiona solo claves conocidas y tipa bool/texto para que el JSON se conserve bien en longtext.
+     *
+     * @param array<string, mixed> $current
+     * @param array<string, mixed> $incoming
+     * @return array<string, mixed>
+     */
+    private static function normalizeSettings(array $current, array $incoming): array
+    {
+        $defaults = Community::defaultSettings();
+        $out = array_replace_recursive($defaults, $current);
+        $stringKeys = ['who_can_post', 'who_can_create_chats', 'sort_comments', 'sort_posts', 'default_tab', 'who_can_join', 'who_can_approve'];
+        $boolKeys = ['approve_edits', 'post_approval', 'anonymous'];
+        $allowedWho = ['members', 'admins'];
+        foreach ($stringKeys as $key) {
+            if (!array_key_exists($key, $incoming)) {
+                continue;
+            }
+            $value = trim((string) $incoming[$key]);
+            if (in_array($key, ['who_can_post', 'who_can_create_chats', 'who_can_approve'], true)) {
+                $out[$key] = in_array($value, $allowedWho, true) ? $value : ($out[$key] ?? $defaults[$key]);
+            } elseif ($value !== '') {
+                $out[$key] = mb_substr($value, 0, 40);
+            }
+        }
+        foreach ($boolKeys as $key) {
+            if (array_key_exists($key, $incoming)) {
+                $out[$key] = filter_var($incoming[$key], FILTER_VALIDATE_BOOLEAN);
+            }
+        }
+        if (isset($incoming['formats']) && is_array($incoming['formats'])) {
+            $formats = is_array($out['formats'] ?? null) ? $out['formats'] : $defaults['formats'];
+            foreach (['files', 'polls', 'events', 'gif'] as $fmt) {
+                if (array_key_exists($fmt, $incoming['formats'])) {
+                    $formats[$fmt] = filter_var($incoming['formats'][$fmt], FILTER_VALIDATE_BOOLEAN);
+                }
+            }
+            $out['formats'] = $formats;
+        }
+        return $out;
     }
 
     /** @return list<array{id:int,title:string,body:string,position:int}> */

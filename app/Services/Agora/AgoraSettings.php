@@ -42,6 +42,19 @@ final class AgoraSettings
     /** @return array{app_id: string, app_certificate: string, customer_id: string, customer_secret: string, region: string, source: string} */
     public static function resolve(): array
     {
+        $panel = [
+            'app_id'          => trim(AppSetting::get('agora_app_id')),
+            'app_certificate' => self::decrypt(AppSetting::get('agora_app_certificate')),
+            'customer_id'     => trim(AppSetting::get('agora_customer_id')),
+            'customer_secret' => self::decrypt(AppSetting::get('agora_customer_secret')),
+        ];
+        if (!in_array('', $panel, true)) {
+            return $panel + [
+                'region' => self::normalizeRegion(AppSetting::get('agora_region')),
+                'source' => 'panel',
+            ];
+        }
+
         $file = self::fileConfig();
         $appId = trim((string) ($file['app_id'] ?? ''));
         $cert = trim((string) ($file['app_certificate'] ?? ''));

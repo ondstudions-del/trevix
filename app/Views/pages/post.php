@@ -50,7 +50,7 @@ $commentCount = (int) $post['comments_count'];
                 <div class="comment-form__footer">
                     <span class="comment-form__count" id="comment-count">0 / <?= $maxComment ?></span>
                     <?php if (Giphy::enabled()): ?>
-                        <button type="button" class="btn btn--ghost btn--sm js-only" data-gif-open aria-label="<?= e(t('Añadir GIF o sticker')) ?>"><?= icon('sticker') ?> GIF</button>
+                        <button type="button" class="btn btn--ghost btn--sm js-only" data-gif-open data-stickers-only aria-label="<?= e(t('Añadir sticker')) ?>"><?= icon('sticker') ?> <?= e(t('Stickers')) ?></button>
                     <?php endif; ?>
                     <button type="submit" class="btn btn--primary btn--sm"><?= icon('send') ?> <?= e(t('Comentar')) ?></button>
                 </div>

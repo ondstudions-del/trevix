@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../core/api.dart';
 import '../../core/chat_cache.dart';
 import '../../core/chat_presence.dart';
+import '../../core/events.dart';
 import '../../core/inbox_cache.dart';
 import '../../core/network.dart';
 import '../../core/e2ee.dart';
@@ -22,6 +24,7 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/message_receipt.dart';
+import '../../widgets/skeleton.dart';
 import 'chat_screen.dart';
 import 'chat_style.dart';
 import 'e2ee_screens.dart';
@@ -46,6 +49,11 @@ class _InboxScreenState extends State<InboxScreen> {
   List<Conversation> _items = [];
   bool _loaded = false;
   bool _loading = false;
+
+  /// La primera vez que se abre la bandeja en la sesión, el skeleton se ve aunque la caché ya tenga chats.
+  static bool _sessionSkeletonShown = false;
+  bool _skeletonHold = !_sessionSkeletonShown;
+  bool get _showSkeleton => !_loaded || _skeletonHold;
   Object? _error;
   _Filter _filter = _Filter.all;
   Timer? _poll;
@@ -54,6 +62,7 @@ class _InboxScreenState extends State<InboxScreen> {
   final Set<int> _selected = {};
   bool _busy = false;
   int _maxPinned = 3;
+  VoidCallback? _chatPulseListener;
 
   String get _term => _search.text.trim();
   bool get _selecting => _selected.isNotEmpty;
@@ -61,9 +70,20 @@ class _InboxScreenState extends State<InboxScreen> {
   @override
   void initState() {
     super.initState();
+    messagesSurfaceDepth.value++;
+    if (_skeletonHold) {
+      _sessionSkeletonShown = true;
+      Future.delayed(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _skeletonHold = false);
+      });
+    }
     unawaited(PetModelCache.warmAssets());
     unawaited(_bootstrapInbox());
-    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _refresh(silent: true));
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _refresh(silent: true));
+    _chatPulseListener = () {
+      if (mounted) unawaited(_refresh(silent: true));
+    };
+    chatPulse.addListener(_chatPulseListener!);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) offerE2ee(context);
     });
@@ -71,8 +91,10 @@ class _InboxScreenState extends State<InboxScreen> {
 
   @override
   void dispose() {
+    messagesSurfaceDepth.value = (messagesSurfaceDepth.value - 1).clamp(0, 99);
     _poll?.cancel();
     _debounce?.cancel();
+    if (_chatPulseListener != null) chatPulse.removeListener(_chatPulseListener!);
     _search.dispose();
     super.dispose();
   }
@@ -92,11 +114,12 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _refresh({bool silent = false}) async {
     if (!NetworkStatus.instance.online) {
       if (_items.isNotEmpty) {
-        if (mounted) setState(() {
-          _loaded = true;
-          _loading = false;
-          _error = null;
-        });
+        if (mounted)
+          setState(() {
+            _loaded = true;
+            _loading = false;
+            _error = null;
+          });
       }
       return;
     }
@@ -143,6 +166,10 @@ class _InboxScreenState extends State<InboxScreen> {
     for (final c in items) {
       final enc = c.previewE2ee;
       if (enc == null) continue;
+      final shown = c.preview;
+      if (shown.isNotEmpty && !shown.contains('Mensaje cifrado') && !shown.contains('Encrypted message') && !shown.contains('Mensagem criptografada')) {
+        continue;
+      }
       final cipher = asStr(enc['ciphertext']);
       final epoch = asInt(enc['epoch']);
       final senderId = asInt(enc['sender_id']);
@@ -171,7 +198,8 @@ class _InboxScreenState extends State<InboxScreen> {
   }
 
   Future<void> _open(Conversation c) async {
-    unawaited(ChatCache.prefetchDisk(c.id));
+    await ChatCache.prefetchDisk(c.id);
+    if (!mounted) return;
     await push(context, ChatScreen(conversationId: c.id, user: c.user, conversation: c));
     _refresh(silent: true);
   }
@@ -240,7 +268,8 @@ class _InboxScreenState extends State<InboxScreen> {
               context,
               many ? tr('¿Eliminar {n} chats?', {'n': chosen.length}) : tr('¿Eliminar este chat?'),
               groups
-                  ? tr('Desaparecerá de tu bandeja y se borrarán sus mensajes solo para ti. Si te vuelven a escribir, aparecerá de nuevo. Seguirás en los grupos; para salir usa «Salir del grupo».')
+                  ? tr(
+                      'Desaparecerá de tu bandeja y se borrarán sus mensajes solo para ti. Si te vuelven a escribir, aparecerá de nuevo. Seguirás en los grupos; para salir usa «Salir del grupo».')
                   : tr('Desaparecerá de tu bandeja y se borrarán sus mensajes solo para ti. Si te vuelven a escribir, aparecerá de nuevo.'),
               action: tr('Eliminar'),
               destructive: true,
@@ -265,9 +294,7 @@ class _InboxScreenState extends State<InboxScreen> {
       if (!mounted) return;
       toast(
         context,
-        action == 'private'
-            ? tr('Para verlos, escribe tu PIN en el buscador de los chats.')
-            : '${res.map['message'] ?? tr('Listo.')}',
+        action == 'private' ? tr('Para verlos, escribe tu PIN en el buscador de los chats.') : '${res.map['message'] ?? tr('Listo.')}',
       );
       setState(_selected.clear);
       await _refresh(silent: true);
@@ -286,8 +313,7 @@ class _InboxScreenState extends State<InboxScreen> {
         _Filter.streaks => _items.where((c) => c.hasPetStreak).toList(),
       };
 
-  List<Conversation> get _streakChats =>
-      _items.where((c) => c.hasPetStreak).toList()..sort((a, b) => b.petStreakDays.compareTo(a.petStreakDays));
+  List<Conversation> get _streakChats => _items.where((c) => c.hasPetStreak).toList()..sort((a, b) => b.petStreakDays.compareTo(a.petStreakDays));
 
   Widget _selectionBar() {
     final chosen = _chosen;
@@ -309,7 +335,8 @@ class _InboxScreenState extends State<InboxScreen> {
             item(allMuted ? CupertinoIcons.bell : CupertinoIcons.bell_slash, allMuted ? tr('Reactivar') : tr('Silenciar'), allMuted ? 'unmute' : 'mute'),
             item(CupertinoIcons.checkmark_circle, tr('Leído'), 'read'),
             item(CupertinoIcons.lock, tr('Privado'), 'private'),
-            item(allFavorite ? CupertinoIcons.star_slash : CupertinoIcons.star, allFavorite ? tr('Quitar') : tr('Favorito'), allFavorite ? 'unfavorite' : 'favorite'),
+            item(allFavorite ? CupertinoIcons.star_slash : CupertinoIcons.star, allFavorite ? tr('Quitar') : tr('Favorito'),
+                allFavorite ? 'unfavorite' : 'favorite'),
             item(CupertinoIcons.text_badge_xmark, tr('Vaciar'), 'clear', danger: true),
             item(CupertinoIcons.trash, tr('Eliminar'), 'delete', danger: true),
           ]),
@@ -326,11 +353,11 @@ class _InboxScreenState extends State<InboxScreen> {
     final now = DateTime.now();
     final recent = canSeePresence
         ? (_items.where((c) {
-      if (c.isGroup || !c.available || c.blocked) return false;
-      if (c.online) return true;
-      final seen = c.lastSeenAt;
-      return seen != null && now.difference(seen) < const Duration(hours: 24);
-    }).toList()
+            if (c.isGroup || !c.available || c.blocked) return false;
+            if (c.online) return true;
+            final seen = c.lastSeenAt;
+            return seen != null && now.difference(seen) < const Duration(hours: 24);
+          }).toList()
           ..sort((a, b) {
             if (a.online != b.online) return a.online ? -1 : 1;
             final aa = a.lastSeenAt ?? DateTime.fromMillisecondsSinceEpoch(0);
@@ -357,8 +384,8 @@ class _InboxScreenState extends State<InboxScreen> {
                   onPressed: () => setState(_selected.clear),
                   child: Icon(CupertinoIcons.xmark, color: Tx.text, size: 24),
                 ),
-                titleWidget:
-                    Text(_selected.length == 1 ? tr('1 seleccionado') : tr('{n} seleccionados', {'n': _selected.length}), style: Tx.display(18, weight: FontWeight.w700)),
+                titleWidget: Text(_selected.length == 1 ? tr('1 seleccionado') : tr('{n} seleccionados', {'n': _selected.length}),
+                    style: Tx.display(18, weight: FontWeight.w700)),
                 actions: [
                   TextButton(
                     onPressed: () => setState(() {
@@ -380,7 +407,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
               ),
         bottomNavigationBar: _selecting ? _selectionBar() : null,
-        body: RefreshIndicator(
+        body: TxRefresh(
           onRefresh: _refresh,
           child: CustomScrollView(slivers: [
             SliverToBoxAdapter(
@@ -470,24 +497,23 @@ class _InboxScreenState extends State<InboxScreen> {
                         onTap: () => openSupportChat(context),
                         avatar: const IxLogo(size: 58, circular: true, glow: true),
                       ),
-                      for (final c in recent)
-                        TweenAnimationBuilder<double>(
-                          key: ValueKey('active-${c.id}'),
-                          tween: Tween(begin: 0.92, end: 1),
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-                          child: _ActiveItem(
-                            label: c.title.split(' ').first,
-                            subtitle: c.online
-                                ? null
-                                : (c.lastSeenAt != null
-                                    ? timeAgo(c.lastSeenAt).replaceAll(' ', '').replaceAll('min', 'min')
-                                    : null),
-                            onTap: () => _open(c),
-                            avatar: Avatar(user: c.user, size: 58, online: c.online),
+                      if (_showSkeleton)
+                        for (var i = 0; i < 5; i++) const PersonBubbleSkeleton()
+                      else
+                        for (final c in recent)
+                          TweenAnimationBuilder<double>(
+                            key: ValueKey('active-${c.id}'),
+                            tween: Tween(begin: 0.92, end: 1),
+                            duration: const Duration(milliseconds: 280),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
+                            child: _ActiveItem(
+                              label: c.title.split(' ').first,
+                              subtitle: c.online ? null : (c.lastSeenAt != null ? timeAgo(c.lastSeenAt).replaceAll(' ', '').replaceAll('min', 'min') : null),
+                              onTap: () => _open(c),
+                              avatar: Avatar(user: c.user, size: 58, online: c.online),
+                            ),
                           ),
-                        ),
                     ],
                   ),
                 ),
@@ -579,13 +605,14 @@ class _InboxScreenState extends State<InboxScreen> {
               ),
             if (_error != null && !_loaded)
               SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: _error!, onRetry: _refresh))
-            else if (!_loaded)
-              const SliverFillRemaining(hasScrollBody: false, child: Loading())
+            else if (_showSkeleton)
+              const SliverToBoxAdapter(child: ChatSkeletonList(count: 9))
             else if (visible.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: _term.isNotEmpty
-                    ? EmptyState(icon: CupertinoIcons.search, title: tr('Sin resultados'), message: tr('Ningún chat ni mensaje coincide con «{term}».', {'term': _term}))
+                    ? EmptyState(
+                        icon: CupertinoIcons.search, title: tr('Sin resultados'), message: tr('Ningún chat ni mensaje coincide con «{term}».', {'term': _term}))
                     : _filter == _Filter.groups
                         ? EmptyState(
                             icon: CupertinoIcons.person_3,
@@ -607,17 +634,17 @@ class _InboxScreenState extends State<InboxScreen> {
                                         title: tr('Sin rachas'),
                                         message: tr('Cuando actives una mascota con alguien, el chat aparecerá aquí.'),
                                       )
-                                : EmptyState(
-                                    icon: CupertinoIcons.chat_bubble_2,
-                                    title: tr('Tu bandeja está vacía'),
-                                    message: tr('Escribe a alguien para empezar una conversación.'),
-                                    action: GradientButton(
-                                      label: tr('Nuevo mensaje'),
-                                      icon: CupertinoIcons.square_pencil,
-                                      expand: false,
-                                      onPressed: () => push(context, const NewMessageScreen()),
-                                    ),
-                                  ),
+                                    : EmptyState(
+                                        icon: CupertinoIcons.chat_bubble_2,
+                                        title: tr('Tu bandeja está vacía'),
+                                        message: tr('Escribe a alguien para empezar una conversación.'),
+                                        action: GradientButton(
+                                          label: tr('Nuevo mensaje'),
+                                          icon: CupertinoIcons.square_pencil,
+                                          expand: false,
+                                          onPressed: () => push(context, const NewMessageScreen()),
+                                        ),
+                                      ),
               )
             else
               SliverList.builder(
@@ -690,8 +717,7 @@ class _ActiveItem extends StatelessWidget {
           avatar,
           const SizedBox(height: 7),
           Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.muted)),
-          if (subtitle != null && subtitle!.isNotEmpty)
-            Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.subtle)),
+          if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.subtle)),
         ]),
       ),
     );
@@ -763,9 +789,7 @@ class ConversationTile extends StatelessWidget {
     final showReceipt = receipt != OutgoingReceipt.none && match == null && !c.typing;
     final canSeePresence = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
     final isIx = !c.isGroup && isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername);
-    final cardBg = selected
-        ? Tx.alpha(Tx.accent, .14)
-        : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
+    final cardBg = selected ? Tx.alpha(Tx.accent, .14) : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Material(
@@ -801,10 +825,10 @@ class ConversationTile extends StatelessWidget {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Flexible(
-                      child: Text(c.title,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
+                      child:
+                          Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
-                    if (!c.isGroup && c.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                    if ((!c.isGroup && c.user.isVerified) || (c.isGroup && (c.group?.isVerified ?? false))) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                     if (isIx) ...[const SizedBox(width: 5), const IxBadge(compact: true)],
                     if (c.e2ee) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 11, color: Tx.subtle)],
                     if (c.favorite) ...[const SizedBox(width: 4), const Icon(CupertinoIcons.star_fill, size: 12, color: Color(0xFFFBBF24))],

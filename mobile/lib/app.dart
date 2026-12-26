@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +18,7 @@ import 'screens/livekit/incoming_call_sheet.dart';
 import 'screens/settings/app_lock_screen.dart';
 import 'widgets/common.dart';
 import 'widgets/logo.dart';
+import 'widgets/maintenance_banner.dart';
 import 'widgets/offline_banner.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -104,13 +108,15 @@ class _TrevixAppState extends State<TrevixApp> with WidgetsBindingObserver {
       darkTheme: theme,
       themeMode: Tx.isDark ? ThemeMode.dark : ThemeMode.light,
       locale: Lang.instance.locale,
-      supportedLocales: const [Locale('es'), Locale('en')],
+      supportedLocales: const [Locale('es'), Locale('en'), Locale('pt')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       builder: (context, child) => LiveKitCallListener(
-        child: OfflineBanner(
-          child: MediaQuery(
-            data: _appearance.apply(MediaQuery.of(context)),
-            child: AnnotatedRegion<SystemUiOverlayStyle>(value: Tx.overlay, child: child ?? const SizedBox.shrink()),
+        child: MaintenanceBanner(
+          child: OfflineBanner(
+            child: MediaQuery(
+              data: _appearance.apply(MediaQuery.of(context)),
+              child: AnnotatedRegion<SystemUiOverlayStyle>(value: Tx.overlay, child: child ?? const SizedBox.shrink()),
+            ),
           ),
         ),
       ),
@@ -134,11 +140,29 @@ class _Gate extends StatefulWidget {
 class _GateState extends State<_Gate> {
   Key? _current;
 
+  /// El logo se dibuja (~1,2 s) y queda 3 s en pantalla antes de entrar; solo en el arranque en frío.
+  bool _splashHold = true;
+  Timer? _splashTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _splashTimer = Timer(const Duration(milliseconds: 4200), () {
+      if (mounted) setState(() => _splashHold = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _splashTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final Widget child;
-    if (state.boot == BootState.loading) {
+    if (state.boot == BootState.loading || (_splashHold && state.boot == BootState.ready)) {
       child = const _Splash(key: ValueKey('splash'));
     } else if (state.boot == BootState.failed) {
       child = _BootError(key: const ValueKey('error'), message: state.bootError ?? '', onRetry: state.start);
@@ -166,26 +190,169 @@ class _GateState extends State<_Gate> {
   }
 }
 
-class _Splash extends StatelessWidget {
+class _Splash extends StatefulWidget {
   const _Splash({super.key});
 
   @override
+  State<_Splash> createState() => _SplashState();
+}
+
+class _SplashState extends State<_Splash> with SingleTickerProviderStateMixin {
+  late final AnimationController _wave = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3200),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce) {
+      _wave.stop();
+      _wave.value = .5;
+    } else if (!_wave.isAnimating) {
+      _wave.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final brand = Tx.brandColors;
+    final primary = brand.core;
+    final secondary = brand.secondary;
+    final dotBase = isDark ? Tx.alpha(Tx.text, .09) : Tx.alpha(Tx.text, .08);
+
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(center: Alignment(0, -.2), radius: .9, colors: [Color(0x407C3AED), Tx.bg]),
-        ),
-        child: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TrevixLogo(size: 92, glow: true),
-            SizedBox(height: 34),
-            CupertinoActivityIndicator(radius: 11, color: Tx.accent),
-          ]),
-        ),
+      backgroundColor: Tx.bg,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedBuilder(
+            animation: _wave,
+            builder: (_, __) => CustomPaint(
+              painter: _SplashDotGridPainter(
+                progress: Curves.easeInOutSine.transform(_wave.value),
+                primary: primary,
+                secondary: secondary,
+                baseColor: dotBase,
+                isDark: isDark,
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Column(
+              children: [
+                const Spacer(),
+                const TrevixLogoDraw(size: 96, glow: true, loop: false),
+                const SizedBox(height: 24),
+                Text(
+                  'TREVIX',
+                  style: Tx.display(22, weight: FontWeight.w700).copyWith(letterSpacing: 2.4),
+                ),
+                const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'from',
+                        style: Tx.body(12.5, color: Tx.muted, weight: FontWeight.w500).copyWith(letterSpacing: .5),
+                      ),
+                      const SizedBox(height: 4),
+                      const OoodaaaLogo(height: 34),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
+}
+
+class _SplashDotGridPainter extends CustomPainter {
+  const _SplashDotGridPainter({
+    required this.progress,
+    required this.primary,
+    required this.secondary,
+    required this.baseColor,
+    required this.isDark,
+  });
+
+  final double progress;
+  final Color primary;
+  final Color secondary;
+  final Color baseColor;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const spacing = 22.0;
+    final waveX = (-0.2 + progress * 1.4) * size.width;
+    final bandWidth = size.width * 0.42;
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    // Suave aura del color de marca que acompaña el barrido
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        center: Alignment(-0.6 + progress * 1.2, -0.15),
+        radius: 0.85,
+        colors: [
+          primary.withValues(alpha: isDark ? 0.16 : 0.12),
+          Colors.transparent,
+        ],
+      ).createShader(Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, glowPaint);
+
+    final cols = (size.width / spacing).ceil() + 1;
+    final rows = (size.height / spacing).ceil() + 1;
+    final offsetX = (size.width - (cols - 1) * spacing) / 2;
+    final offsetY = (size.height - (rows - 1) * spacing) / 2;
+
+    for (var r = 0; r < rows; r++) {
+      final y = offsetY + r * spacing;
+      final yn = size.height > 0 ? (y / size.height).clamp(0.0, 1.0) : 0.0;
+      // Leve inclinación diagonal para que la onda se sienta orgánica
+      final rowShift = (yn - 0.5) * size.width * 0.18;
+
+      for (var c = 0; c < cols; c++) {
+        final x = offsetX + c * spacing;
+        final dist = ((x + rowShift) - waveX).abs();
+        final t = (1.0 - (dist / bandWidth)).clamp(0.0, 1.0);
+        final pulse = t * t * (3.0 - 2.0 * t); // smoothstep
+
+        final radius = 1.35 + pulse * 1.85;
+        final xn = size.width > 0 ? (x / size.width).clamp(0.0, 1.0) : 0.0;
+        final brandTone = Color.lerp(primary, secondary, (xn + yn) * 0.5) ?? primary;
+        final activeAlpha = isDark ? (0.14 + pulse * 0.52) : (0.12 + pulse * 0.44);
+
+        paint.color = pulse > 0.01
+            ? Color.lerp(baseColor, brandTone.withValues(alpha: activeAlpha), pulse) ?? baseColor
+            : baseColor;
+
+        // Sutil respiración vertical al pasar la onda
+        final dy = math.sin(pulse * math.pi) * -2.0;
+        canvas.drawCircle(Offset(x, y + dy), radius, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SplashDotGridPainter old) =>
+      old.progress != progress ||
+      old.primary != primary ||
+      old.secondary != secondary ||
+      old.isDark != isDark;
 }
 
 class _BootError extends StatelessWidget {

@@ -19,9 +19,9 @@ use Trevix\Models\User;
 use Trevix\Models\Wallet;
 
 /**
- * OND-ADS (web y API). Cualquiera puede promocionar una publicación pública, una comunidad pública o un grupo público
+ * ODA-DS (web y API). Cualquiera puede promocionar una publicación pública, una comunidad pública o un grupo público
  * propios, o publicar un anuncio libre (imagen, texto y botón con enlace). Se paga con el monedero al crearlo
- * (precio por día × días, panel › OND-ADS) y la administración lo revisa: si lo rechaza, se devuelve todo.
+ * (precio por día × días, panel › ODA-DS) y la administración lo revisa: si lo rechaza, se devuelve todo.
  *
  * Aprobado, se muestra en el feed (una tarjeta «Patrocinado» por página) a entre reach_min y reach_max personas
  * distintas por día durante los días pagados. Al terminar se liquida: por cada día que no llegó a reach_min personas
@@ -43,7 +43,7 @@ final class AdService
         ];
     }
 
-    /** Pantalla de OND-ADS: precio, saldo, lo que se puede promocionar y las campañas propias. */
+    /** Pantalla de ODA-DS: precio, saldo, lo que se puede promocionar y las campañas propias. */
     public static function summary(int $userId, ?array $user = null): array
     {
         $user ??= User::findActiveById($userId);
@@ -106,7 +106,7 @@ final class AdService
         Guard::verifiedEmail($user);
         $s = self::settings();
         if (!$s['enabled']) {
-            throw new ActionError('OND-ADS no está disponible en este momento.', 503);
+            throw new ActionError('ODA-DS no está disponible en este momento.', 503);
         }
         $kind = (string) ($input['kind'] ?? '');
         if (!isset(Ad::KINDS[$kind])) {
@@ -445,7 +445,7 @@ final class AdService
         return $refund;
     }
 
-    /** Liquida las campañas cuyo plazo terminó (se llama al repartir anuncios y al abrir las pantallas de OND-ADS). */
+    /** Liquida las campañas cuyo plazo terminó (se llama al repartir anuncios y al abrir las pantallas de ODA-DS). */
     public static function settleDue(): void
     {
         foreach (Ad::dueIds() as $id) {
@@ -462,7 +462,7 @@ final class AdService
                     Notification::notifySystem((int) $closed['user_id'], 'ad_finished', $id);
                 }
             } catch (Throwable $e) {
-                error_log('[OND-ADS] No se pudo liquidar la campaña ' . $id . ': ' . $e->getMessage());
+                error_log('[ODA-DS] No se pudo liquidar la campaña ' . $id . ': ' . $e->getMessage());
             }
         }
     }
@@ -497,7 +497,7 @@ final class AdService
                 ]];
             }
         } catch (Throwable $e) {
-            error_log('[OND-ADS] ' . $e->getMessage());
+            error_log('[ODA-DS] ' . $e->getMessage());
         }
         return null;
     }

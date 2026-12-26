@@ -48,6 +48,7 @@ class CommunityTile extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600))),
+                if (c.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                 if (c.isPrivate) ...[const SizedBox(width: 5), Icon(CupertinoIcons.lock_fill, size: 12, color: Tx.subtle)],
               ]),
               const SizedBox(height: 2),
@@ -107,7 +108,10 @@ class CommunityCard extends StatelessWidget {
               Transform.translate(
                 offset: const Offset(0, -12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700)),
+                  Row(children: [
+                    Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700))),
+                    if (c.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
+                  ]),
                   const SizedBox(height: 2),
                   Text('${tr(c.category)} · ${plural(c.membersCount, 'miembro', 'miembros')}',
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: Tx.muted)),

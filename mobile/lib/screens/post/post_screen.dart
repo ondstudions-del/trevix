@@ -14,6 +14,7 @@ import '../../core/paged.dart';
 import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/twemoji.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/gift_banner.dart';
@@ -25,6 +26,7 @@ import '../../widgets/post_card.dart';
 import '../../widgets/post_translation.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/rich_body.dart';
+import '../../widgets/skeleton.dart';
 
 class PostScreen extends StatefulWidget {
   const PostScreen({super.key, required this.postId, this.initial, this.focusComment = false});
@@ -69,14 +71,17 @@ class _PostScreenState extends State<PostScreen> {
   Future<void> _load() async {
     try {
       final res = await api.get('posts/${widget.postId}');
-      if (mounted) setState(() => _post = Post.fromJson(res.map));
+      if (mounted) setState(() {
+        _post = Post.fromJson(res.map);
+        _error = null;
+      });
     } catch (e) {
       if (mounted && _post == null) setState(() => _error = e);
     }
   }
 
   Future<void> _pickGif() async {
-    final gif = await pickGif(context);
+    final gif = await pickGif(context, stickersOnly: true);
     if (gif != null && mounted) setState(() => _gif = gif);
   }
 
@@ -91,7 +96,13 @@ class _PostScreenState extends State<PostScreen> {
   }
 
   Future<void> _send() async {
-    final text = _input.text.trim();
+    final raw = _input.text.trim();
+    final cleaned = TwemojiCatalog.sanitize(raw);
+    if (cleaned != raw && mounted) {
+      toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      _input.value = TextEditingValue(text: cleaned, selection: TextSelection.collapsed(offset: cleaned.length));
+    }
+    final text = cleaned.trim();
     final gif = _gif;
     final photo = _photo;
     if ((text.isEmpty && gif == null && photo == null) || _sending) return;
@@ -159,6 +170,51 @@ class _PostScreenState extends State<PostScreen> {
     }
   }
 
+  void _replaceComment(Comment updated) {
+    setState(() {
+      final i = _comments.items.indexWhere((x) => x.id == updated.id);
+      if (i >= 0) {
+        _comments.items[i] = updated;
+      } else {
+        for (final root in _comments.items) {
+          final j = root.replies.indexWhere((x) => x.id == updated.id);
+          if (j >= 0) root.replies[j] = updated;
+        }
+      }
+    });
+    _comments.changed();
+  }
+
+  Future<void> _editComment(Comment c) async {
+    final controller = TextEditingController(text: c.body);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Editar comentario')),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 5,
+          maxLength: context.read<AppState>().limit('comment_body', 1000),
+          decoration: InputDecoration(hintText: tr('Comentario')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancelar'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: Text(tr('Guardar'))),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null || next == c.body.trim() || !mounted) return;
+    try {
+      final res = await api.patch('comments/${c.id}', {'body': next});
+      _replaceComment(Comment.fromJson(res.map));
+      if (mounted) toast(context, tr('Comentario actualizado.'));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   void _reply(Comment c) {
     setState(() => _replyTo = c);
     final mention = '@${c.user.username} ';
@@ -176,14 +232,19 @@ class _PostScreenState extends State<PostScreen> {
     return Scaffold(
       appBar: GlassBar(title: post?.isThread == true ? tr('Hilo') : tr('Publicación')),
       body: _deleted
-          ? EmptyState(icon: CupertinoIcons.trash, title: tr('Publicación eliminada'))
+          ? EmptyState(icon: CupertinoIcons.trash, title: tr('Publicación eliminada'), message: tr('Ya no puedes verla ni interactuar con ella.'))
           : post == null
               ? (_error != null
-                  ? ErrorState(error: _error!, onRetry: () {
-                      setState(() => _error = null);
-                      _load();
-                    })
-                  : const Loading())
+                  ? (_error is ApiException && (_error as ApiException).status == 404
+                      ? NotFoundState(
+                          title: tr('Publicación no encontrada'),
+                          message: tr('Puede que la hayan eliminado o que el enlace ya no sea válido.'),
+                        )
+                      : ErrorState(error: _error!, onRetry: () {
+                          setState(() => _error = null);
+                          _load();
+                        }))
+                  : const PostSkeletonList(count: 1))
               : Column(children: [
                   Expanded(
                     child: GestureDetector(
@@ -228,6 +289,7 @@ class _PostScreenState extends State<PostScreen> {
                           comment: c,
                           onReply: _reply,
                           onDelete: _deleteComment,
+                          onEdit: _editComment,
                         ),
                       ),
                     ),
@@ -294,11 +356,7 @@ class _PostScreenState extends State<PostScreen> {
                 height: 42,
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 alignment: Alignment.center,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: Tx.accent, width: 1.4)),
-                  child: Text('GIF', style: Tx.body(11.5, weight: FontWeight.w800, color: Tx.accent)),
-                ),
+                child: Icon(CupertinoIcons.smiley_fill, size: 22, color: Tx.accent),
               ),
             )
           else
@@ -313,6 +371,13 @@ class _PostScreenState extends State<PostScreen> {
               maxLength: context.read<AppState>().limit('comment_body', 1000),
               textCapitalization: TextCapitalization.sentences,
               style: Tx.body(15),
+              inputFormatters: [
+                TrevixEmojiInputFormatter(
+                  onStripped: () {
+                    if (mounted) toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+                  },
+                ),
+              ],
               decoration: fieldDecoration(reply != null ? tr('Escribe tu respuesta…') : tr('Añade un comentario… usa @ para mencionar')).copyWith(
                 counterText: '',
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
@@ -422,6 +487,7 @@ class CommentTile extends StatefulWidget {
     required this.comment,
     required this.onReply,
     required this.onDelete,
+    this.onEdit,
     this.isReply = false,
     this.onHide,
     this.reactionPath,
@@ -431,6 +497,7 @@ class CommentTile extends StatefulWidget {
   final Comment comment;
   final ValueChanged<Comment> onReply;
   final ValueChanged<Comment> onDelete;
+  final ValueChanged<Comment>? onEdit;
   final ValueChanged<Comment>? onHide;
   final bool isReply;
   final String Function(Comment c)? reactionPath;
@@ -472,93 +539,90 @@ class _CommentTileState extends State<CommentTile> {
   }
 
   void _menu(BuildContext context) {
+    final mine = comment.user.id == context.read<AppState>().me?.id;
+    final canEdit = widget.onEdit != null && (comment.canEdit || mine);
     actionSheet(context, [
       SheetAction(tr('Responder'), CupertinoIcons.reply, () => widget.onReply(comment)),
+      if (canEdit) SheetAction(tr('Editar'), CupertinoIcons.pencil, () => widget.onEdit!(comment)),
       if (comment.body.trim().isNotEmpty)
         SheetAction(tr('Ver traducción'), CupertinoIcons.globe, _translate),
       SheetAction(tr('Ver perfil'), CupertinoIcons.person, () => openProfile(context, comment.user.username)),
       if (widget.onHide != null) SheetAction(tr('Ocultar comentario'), CupertinoIcons.eye_slash, () => widget.onHide!(comment)),
       if (comment.canDelete) SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => widget.onDelete(comment), destructive: true),
-      if (!comment.canDelete || comment.user.id != context.read<AppState>().me?.id)
+      if (!comment.canDelete || !mine)
         SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, widget.reportTarget, comment.id), destructive: true),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final mine = comment.user.id == context.read<AppState>().me?.id;
     final body = (_showTranslation && _translatedBody == comment.body && _translation != null) ? _translation!.body : comment.body;
     return Padding(
-      padding: EdgeInsets.fromLTRB(widget.isReply ? 46 : 16, 8, widget.isReply ? 0 : 16, 4),
+      padding: EdgeInsets.fromLTRB(widget.isReply ? 0 : 16, widget.isReply ? 10 : 12, 12, widget.isReply ? 2 : 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           onLongPress: () => _menu(context),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Avatar(user: comment.user, size: widget.isReply ? 30 : 36, onTap: () => openProfile(context, comment.user.username)),
+            Avatar(user: comment.user, size: widget.isReply ? 28 : 36, onTap: () => openProfile(context, comment.user.username)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-                  decoration: BoxDecoration(
-                    color: mine ? Tx.alpha(Tx.purple, .12) : Tx.surface2,
-                    borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                      bottomRight: Radius.circular(18),
-                      topLeft: Radius.circular(6),
+                Row(children: [
+                  Flexible(child: GestureDetector(onTap: () => openProfile(context, comment.user.username), child: NameLine(user: comment.user, size: 13.5))),
+                  const SizedBox(width: 6),
+                  Text(timeAgo(comment.createdAt), style: Tx.body(12, color: Tx.subtle)),
+                  if (comment.isEdited) ...[
+                    Text(' · ', style: Tx.body(12, color: Tx.subtle)),
+                    Text(tr('EDITADO'), style: Tx.body(11, color: Tx.subtle, weight: FontWeight.w600)),
+                  ],
+                  const Spacer(),
+                  GestureDetector(
+                    onTap: () => _menu(context),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Icon(CupertinoIcons.ellipsis, size: 16, color: Tx.subtle),
                     ),
-                    border: Border.all(color: mine ? Tx.alpha(Tx.purple500, .25) : Tx.border),
                   ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    GestureDetector(onTap: () => openProfile(context, comment.user.username), child: NameLine(user: comment.user, size: 13.5)),
-                    if (body.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      RichBody(body, style: Tx.body(14.5, height: 1.4)),
-                    ],
-                    if (comment.body.trim().isNotEmpty && _translation?.sameLanguage != true) ...[
-                      const SizedBox(height: 4),
-                      GestureDetector(
-                        onTap: _translate,
-                        child: Text(
-                          _translating
-                              ? tr('Traduciendo…')
-                              : (_showTranslation && _translation != null ? tr('Ver original') : tr('Ver traducción')),
-                          style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent),
-                        ),
-                      ),
-                    ],
-                    if (comment.gift != null) ...[
-                      GiftMediaCard(gift: comment.gift!, price: comment.gift!.price),
-                    ],
-                    if (comment.gif != null) ...[
-                      const SizedBox(height: 6),
-                      GifView(gif: comment.gif!, maxWidth: 180, maxHeight: 180),
-                    ],
-                    if (comment.media != null) ...[
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: NetImage(comment.media!.url, width: 200, fit: BoxFit.cover),
-                      ),
-                    ],
-                  ]),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, top: 4),
-                  child: Row(children: [
-                    Text(timeAgo(comment.createdAt), style: Tx.body(12, color: Tx.subtle)),
-                    const SizedBox(width: 12),
-                    _CommentReactions(comment: comment, reactionPath: widget.reactionPath),
-                    const SizedBox(width: 12),
-                    GestureDetector(
-                      onTap: () => widget.onReply(comment),
-                      child: Text(tr('Responder'), style: Tx.body(12, weight: FontWeight.w600, color: Tx.muted)),
+                ]),
+                if (body.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  RichBody(body, style: Tx.body(14.5, height: 1.35)),
+                ],
+                if (comment.body.trim().isNotEmpty && _translation?.sameLanguage != true) ...[
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: _translate,
+                    child: Text(
+                      _translating
+                          ? tr('Traduciendo…')
+                          : (_showTranslation && _translation != null ? tr('Ver original') : tr('Ver traducción')),
+                      style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent),
                     ),
+                  ),
+                ],
+                if (comment.gift != null) ...[
+                  const SizedBox(height: 6),
+                  GiftMediaCard(gift: comment.gift!, price: comment.gift!.price),
+                ],
+                if (comment.gif != null) ...[
+                  const SizedBox(height: 6),
+                  GifView(gif: comment.gif!, maxWidth: 180, maxHeight: 180),
+                ],
+                if (comment.media != null) ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: NetImage(comment.media!.url, width: 200, fit: BoxFit.cover),
+                  ),
+                ],
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    _CommentReactions(comment: comment, reactionPath: widget.reactionPath),
                     const SizedBox(width: 16),
                     GestureDetector(
-                      onTap: () => _menu(context),
-                      child: Icon(CupertinoIcons.ellipsis, size: 15, color: Tx.subtle),
+                      onTap: () => widget.onReply(comment),
+                      child: Text(tr('Responder'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.muted)),
                     ),
                   ]),
                 ),
@@ -566,20 +630,29 @@ class _CommentTileState extends State<CommentTile> {
             ),
           ]),
         ),
-        if (!widget.isReply)
-          for (final r in comment.replies)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: CommentTile(
-                comment: r,
-                onReply: widget.onReply,
-                onDelete: widget.onDelete,
-                onHide: widget.onHide,
-                isReply: true,
-                reactionPath: widget.reactionPath,
-                reportTarget: widget.reportTarget,
+        if (!widget.isReply && comment.replies.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 18, top: 2),
+            child: DecoratedBox(
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: Tx.border, width: 1.5))),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: Column(children: [
+                  for (final r in comment.replies)
+                    CommentTile(
+                      comment: r,
+                      onReply: widget.onReply,
+                      onDelete: widget.onDelete,
+                      onEdit: widget.onEdit,
+                      onHide: widget.onHide,
+                      isReply: true,
+                      reactionPath: widget.reactionPath,
+                      reportTarget: widget.reportTarget,
+                    ),
+                ]),
               ),
             ),
+          ),
       ]),
     );
   }

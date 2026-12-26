@@ -48,6 +48,10 @@ final class AccountService
         }
 
         $id = (int) $user['id'];
+        if ($user['status'] === 'pending_deletion') {
+            RateLimit::clear('login', $accountKey);
+            throw AccountDeletionService::loginBlock($id);
+        }
         if ($user['status'] === 'suspended') {
             $until = $user['suspended_until'] ? strtotime((string) $user['suspended_until']) : false;
             if ($until === false || $until > time()) {
@@ -155,6 +159,7 @@ final class AccountService
             throw $e;
         }
         RateLimit::hit('register', $ip);
+        FollowerAdminService::followAnchored($id);
 
         $sent = AccountMail::verification(['id' => $id, 'email' => $data['email'], 'display_name' => $data['display_name']]);
         Ix::welcome($id, $data);

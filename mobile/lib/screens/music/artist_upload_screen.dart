@@ -26,6 +26,7 @@ class ArtistUploadScreen extends StatefulWidget {
 class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
   final _title = TextEditingController();
   final _featuring = TextEditingController();
+  final _lyrics = TextEditingController();
   String? _genre;
   bool _explicit = false;
   bool _rights = false;
@@ -38,6 +39,7 @@ class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
   void dispose() {
     _title.dispose();
     _featuring.dispose();
+    _lyrics.dispose();
     super.dispose();
   }
 
@@ -98,6 +100,7 @@ class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
       final res = await api.upload('me/music', fields: {
         'title': _title.text.trim(),
         'featuring': _featuring.text.trim(),
+        'lyrics': _lyrics.text.trim(),
         'genre': _genre!,
         'explicit': _explicit ? '1' : '0',
         'rights': '1',
@@ -214,6 +217,15 @@ class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
           maxLength: state.limit('song_featuring', 120),
           style: Tx.body(16),
           decoration: fieldDecoration(tr('Artistas invitados (opcional)'), label: tr('Con la participación de'), error: _errors['featuring']),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _lyrics,
+          maxLength: 4000,
+          minLines: 3,
+          maxLines: 6,
+          style: Tx.body(16),
+          decoration: fieldDecoration(tr('Letra de la canción (opcional)'), label: tr('Letra')),
         ),
         const SizedBox(height: 10),
         Text(tr('Género'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.muted)),

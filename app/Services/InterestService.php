@@ -34,7 +34,9 @@ final class InterestService
         if ($userId < 1 || $postId < 1 || $weight == 0.0) {
             return;
         }
-        $score = 'GREATEST(LEAST(score * POW(' . self::DECAY . ', DATEDIFF(NOW(), updated_at)) + VALUES(score), ' . self::MAX_SCORE . '), ' . self::MIN_SCORE . ')';
+        // Columnas calificadas: posts también tiene updated_at y MySQL lo marca como ambiguo.
+        $score = static fn (string $t): string => "GREATEST(LEAST($t.score * POW(" . self::DECAY . ", DATEDIFF(NOW(), $t.updated_at)) + VALUES(score), "
+            . self::MAX_SCORE . '), ' . self::MIN_SCORE . ')';
         try {
             $db = Database::connection();
             $db->prepare(
@@ -42,14 +44,14 @@ final class InterestService
                  SELECT ?, ph.hashtag_id, ?, NOW()
                  FROM post_hashtags ph JOIN posts p ON p.id = ph.post_id
                  WHERE ph.post_id = ? AND p.user_id <> ?
-                 ON DUPLICATE KEY UPDATE score = $score, updated_at = NOW()"
+                 ON DUPLICATE KEY UPDATE score = {$score('hashtag_interests')}, updated_at = NOW()"
             )->execute([$userId, $weight, $postId, $userId]);
             $db->prepare(
                 "INSERT INTO topic_interests (user_id, topic_id, score, updated_at)
                  SELECT ?, pt.topic_id, ?, NOW()
                  FROM post_topics pt JOIN posts p ON p.id = pt.post_id
                  WHERE pt.post_id = ? AND p.user_id <> ?
-                 ON DUPLICATE KEY UPDATE score = $score, updated_at = NOW()"
+                 ON DUPLICATE KEY UPDATE score = {$score('topic_interests')}, updated_at = NOW()"
             )->execute([$userId, $weight, $postId, $userId]);
         } catch (Throwable $e) {
             error_log('TREVIX intereses: ' . $e->getMessage());

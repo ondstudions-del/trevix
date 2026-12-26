@@ -1,18 +1,27 @@
 import 'i18n.dart';
 
-const _months = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const _monthsEs = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const _monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const _monthNames = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const _monthsPt = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const _monthNamesEs = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const _monthNamesEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const _days = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const _monthNamesPt = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const _daysEs = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const _daysEn = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _daysPt = ['segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo'];
 
-bool get _en => Lang.instance.en;
+String get _code => Lang.instance.code;
+bool get _en => _code == 'en';
+bool get _pt => _code == 'pt';
 
-/// Separador decimal del idioma: «1,5» en español y «1.5» en inglés.
+/// Separador decimal: «1.5» en inglés; «1,5» en español y portugués.
 String _decimal(String n) => _en ? n : n.replaceAll('.', ',');
 
 String _hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+List<String> get _months => _en ? _monthsEn : (_pt ? _monthsPt : _monthsEs);
+List<String> get _monthNames => _en ? _monthNamesEn : (_pt ? _monthNamesPt : _monthNamesEs);
+List<String> get _days => _en ? _daysEn : (_pt ? _daysPt : _daysEs);
 
 /// Separador de fecha en el chat (hora en 12 h, no 24 h).
 String chatDateDivider(DateTime? date) {
@@ -22,7 +31,7 @@ String chatDateDivider(DateTime? date) {
   return '${date.day} ${shortMonth(date)} ${date.year} · $t';
 }
 
-/// Hora de chat estilo WhatsApp: «3:05 PM» / «3:05 p. m.»
+/// Hora de chat estilo WhatsApp: «3:05 PM» / «3:05 p. m.» / «15:05» pt usa a.m./p.m. corto.
 String chatClock12(DateTime? date) {
   if (date == null) return '';
   final h = date.hour;
@@ -32,15 +41,22 @@ String chatClock12(DateTime? date) {
   if (_en) {
     return '$hour12:$mm ${h >= 12 ? 'PM' : 'AM'}';
   }
+  if (_pt) {
+    return '$hour12:$mm ${h >= 12 ? 'PM' : 'AM'}';
+  }
   return '$hour12:$mm ${h >= 12 ? 'p. m.' : 'a. m.'}';
 }
 
-/// «ahora», «5 min», «3 h», «2 d», «12 mar», «12 mar 2025» (en inglés «now», «Mar 12»…).
+/// «ahora», «5 min», «3 h», «2 d», «12 mar», «12 mar 2025».
 String timeAgo(DateTime? date) {
   if (date == null) return '';
   final now = DateTime.now();
   final diff = now.difference(date);
-  if (diff.inSeconds < 60) return _en ? 'now' : 'ahora';
+  if (diff.inSeconds < 60) {
+    if (_en) return 'now';
+    if (_pt) return 'agora';
+    return 'ahora';
+  }
   if (diff.inMinutes < 60) return '${diff.inMinutes} min';
   if (diff.inHours < 24) return '${diff.inHours} h';
   if (diff.inDays < 7) return '${diff.inDays} d';
@@ -56,42 +72,53 @@ String fullDate(DateTime? date) {
       : '${date.day} ${shortMonth(date)} ${date.year} · ${_hm(date)}';
 }
 
-String shortMonth(DateTime date) => (_en ? _monthsEn : _months)[date.month - 1];
+String shortMonth(DateTime date) => _months[date.month - 1];
 
-/// «sábado 14 de nov · 20:00 – 23:00» (fecha y horario de un evento); en inglés «Saturday, Nov 14 · 20:00 – 23:00».
+/// Fecha y horario de un evento.
 String eventWhen(DateTime? starts, DateTime? ends) {
   if (starts == null) return '';
   final sameDay = ends != null && ends.year == starts.year && ends.month == starts.month && ends.day == starts.day;
   String day(DateTime d) => _en ? '${shortMonth(d)} ${d.day}' : '${d.day} ${shortMonth(d)}';
   final end = ends == null ? '' : ' – ${sameDay ? _hm(ends) : '${day(ends)} ${_hm(ends)}'}';
-  final weekday = (_en ? _daysEn : _days)[starts.weekday - 1];
-  return _en
-      ? '$weekday, ${day(starts)} · ${_hm(starts)}$end'
-      : '$weekday ${starts.day} de ${shortMonth(starts)} · ${_hm(starts)}$end';
+  final weekday = _days[starts.weekday - 1];
+  if (_en) {
+    return '$weekday, ${day(starts)} · ${_hm(starts)}$end';
+  }
+  if (_pt) {
+    return '$weekday, ${starts.day} de ${shortMonth(starts)} · ${_hm(starts)}$end';
+  }
+  return '$weekday ${starts.day} de ${shortMonth(starts)} · ${_hm(starts)}$end';
 }
 
 String monthYear(DateTime? date) {
   if (date == null) return '';
-  return _en ? '${_monthNamesEn[date.month - 1]} ${date.year}' : '${_monthNames[date.month - 1]} de ${date.year}';
+  if (_en) return '${_monthNames[date.month - 1]} ${date.year}';
+  if (_pt) return '${_monthNames[date.month - 1]} de ${date.year}';
+  return '${_monthNames[date.month - 1]} de ${date.year}';
 }
 
-/// «14 de marzo» o «14 de marzo de 1998» (en inglés «March 14» o «March 14, 1998»).
+/// Cumpleaños.
 String birthday(int day, int month, [int? year]) {
   final m = (month - 1).clamp(0, 11);
-  if (_en) return '${_monthNamesEn[m]} $day${year != null ? ', $year' : ''}';
+  if (_en) return '${_monthNames[m]} $day${year != null ? ', $year' : ''}';
+  if (_pt) return '$day de ${_monthNames[m]}${year != null ? ' de $year' : ''}';
   return '$day de ${_monthNames[m]}${year != null ? ' de $year' : ''}';
 }
 
-/// 950 · 1,2 mil · 3,4 M (en inglés 950 · 1.2K · 3.4M).
+/// 950 · 1,2 mil · 3,4 M (en inglés 950 · 1.2K · 3.4M; pt 1,2 mil / 3,4 mi).
 String compact(int n) {
   if (n < 1000) return '$n';
   if (n < 1000000) {
     final v = n / 1000;
     final s = v >= 100 ? '${v.round()}' : _decimal(v.toStringAsFixed(1).replaceAll('.0', ''));
-    return _en ? '${s}K' : '$s mil';
+    if (_en) return '${s}K';
+    if (_pt) return '$s mil';
+    return '$s mil';
   }
   final s = _decimal((n / 1000000).toStringAsFixed(1).replaceAll('.0', ''));
-  return _en ? '${s}M' : '$s M';
+  if (_en) return '${s}M';
+  if (_pt) return '$s mi';
+  return '$s M';
 }
 
 /// 1541 → «1.541» (en inglés «1,541»).
@@ -105,7 +132,7 @@ String grouped(int n) {
   return b.toString();
 }
 
-/// Metros a kilómetros: 2595 → «2,60 km»; desde 100 km con un decimal.
+/// Metros a kilómetros.
 String km(int meters) {
   final v = meters / 1000;
   return '${_decimal(v.toStringAsFixed(v >= 100 ? 1 : 2))} km';

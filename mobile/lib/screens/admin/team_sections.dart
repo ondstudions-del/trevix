@@ -12,6 +12,7 @@ enum TeamNative {
   users,
   wallet,
   appeals,
+  deletions,
   support,
   gifts,
   ads,
@@ -84,6 +85,7 @@ final teamSections = <TeamSection>[
     moderationTab: 'oauth',
   ),
   TeamSection(id: 'appeals', label: 'Apelaciones', group: 'Moderación', icon: CupertinoIcons.doc_text, color: Tx.warning, badgeKey: 'appeals', kind: TeamNative.appeals),
+  TeamSection(id: 'deletions', label: 'Cuentas en eliminación', group: 'Moderación', icon: CupertinoIcons.person_crop_circle_badge_minus, color: Tx.danger, kind: TeamNative.deletions),
   TeamSection(
     id: 'support',
     label: 'Soporte IX',
@@ -116,7 +118,7 @@ final teamSections = <TeamSection>[
     kind: TeamNative.wallet,
   ),
   TeamSection(id: 'gifts', label: 'Regalos', group: 'Economía', icon: CupertinoIcons.gift_fill, color: Tx.pink, adminOnly: true, kind: TeamNative.gifts),
-  TeamSection(id: 'ads', label: 'OND-ADS', group: 'Economía', icon: CupertinoIcons.speaker_2_fill, color: Tx.warning, adminOnly: true, badgeKey: 'ads', kind: TeamNative.ads),
+  TeamSection(id: 'ads', label: 'ODA-DS', group: 'Economía', icon: CupertinoIcons.speaker_2_fill, color: Tx.warning, adminOnly: true, badgeKey: 'ads', kind: TeamNative.ads),
   TeamSection(
     id: 'push',
     label: 'Avisos push',

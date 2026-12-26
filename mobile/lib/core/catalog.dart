@@ -3,7 +3,7 @@
 
 import 'i18n.dart';
 
-Map<String, String> get feedTabs => {'foryou': tr('Para ti'), 'following': tr('Siguiendo'), 'friends': tr('Amigos'), 'trending': tr('Tendencias')};
+Map<String, String> get feedTabs => {'foryou': tr('Para ti'), 'following': tr('Siguiendo'), 'trending': tr('Tendencias')};
 
 Map<String, String> get visibilities => {'public': tr('Público'), 'followers': tr('Seguidores'), 'private': tr('Solo yo')};
 

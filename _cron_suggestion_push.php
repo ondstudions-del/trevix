@@ -2,8 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Cron: sugerencias de amistad y comunidades (máx. ~1 aviso por usuario cada 36 h, alternando tipo).
- * Hostinger / hPanel: programar 1× al día, p. ej.
+ * Cron: sugerencias de publicaciones, personas, grupos y comunidades (límites en SuggestionPushService).
+ * Hostinger / hPanel: 0 12,15,18,21,0 * * * (UTC: de 7:00 a 19:00 en UTC-5), p. ej.
  *   wget -q -O - "https://treviix.app/_cron_suggestion_push.php?t=TOKEN"
  * El token es cl060- + SHA256('trevix-suggestion-push-060') (mismo secreto que _migrate_060.php).
  */
@@ -22,7 +22,8 @@ use Trevix\Services\SuggestionPushService;
 
 try {
     $stats = SuggestionPushService::run();
-    echo 'OK friend=' . $stats['friend'] . ' community=' . $stats['community']
+    echo 'OK post=' . $stats['post'] . ' friend=' . $stats['friend']
+        . ' group=' . $stats['group'] . ' community=' . $stats['community']
         . ' sent=' . $stats['sent'] . ' skipped=' . $stats['skipped'] . "\n";
 } catch (Throwable $e) {
     http_response_code(500);

@@ -22,6 +22,7 @@ final class Config
         self::mergeOptionalPhp($directory . '/livekit.credentials.php');
         self::mergeOptionalPhp($directory . '/gemini.credentials.php');
         self::mergeOptionalPhp($directory . '/r2.credentials.php');
+        self::mergeOptionalPhp($directory . '/e2ee.credentials.php');
 
         if (self::isProduction()) {
             self::$items['app']['debug'] = false;

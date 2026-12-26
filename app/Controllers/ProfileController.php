@@ -197,6 +197,24 @@ final class ProfileController extends Controller
             'isBlocked' => $isBlocked,
             'message'   => $message,
             'storyRing' => !$preview && !$isBlocked && $viewer !== null ? Story::ringFor((int) $profile['id'], (int) $viewer['id']) : null,
+            'activeLive' => (static function () use ($preview, $isBlocked, $profile, $viewer): ?array {
+                if ($preview || $isBlocked) {
+                    return null;
+                }
+                $live = \Trevix\Services\LiveKitService::presentActiveLive(
+                    \Trevix\Models\LiveSession::activeLiveForUser((int) $profile['id'])
+                );
+                if ($live === null) {
+                    return null;
+                }
+                if (!empty($live['is_adult'])) {
+                    $vid = (int) ($viewer['id'] ?? 0);
+                    if ($vid < 1 || !\Trevix\Models\Post::viewerIsAdult($vid)) {
+                        return null;
+                    }
+                }
+                return $live;
+            })(),
             'alertsOn'  => !$preview && !$isOwn && !$isBlocked && $viewer !== null && \Trevix\Models\ProfileAlert::isOn((int) $viewer['id'], (int) $profile['id']),
             'canView'   => $canView,
             'collaborator' => $collaborator ?? null,

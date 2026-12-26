@@ -18,6 +18,12 @@ class InboxCache {
     } catch (_) {}
   }
 
+  static Future<void> clear() async {
+    try {
+      await (await SharedPreferences.getInstance()).remove(_key);
+    } catch (_) {}
+  }
+
   static Future<List<Conversation>?> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();

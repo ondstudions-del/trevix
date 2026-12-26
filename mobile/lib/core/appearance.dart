@@ -30,6 +30,12 @@ class Appearance extends ChangeNotifier {
   bool reduceMotion = false;
   bool highContrast = false;
 
+  /// Oculta el carrusel «De tus comunidades» del inicio.
+  bool hideCommunityFeed = false;
+
+  /// Traduce al idioma de la app los mensajes de los chats y grupos escritos en otro idioma.
+  bool chatTranslation = true;
+
   Brightness _platform = Brightness.dark;
 
   Brightness get brightness => switch (choice) {
@@ -48,6 +54,8 @@ class Appearance extends ChangeNotifier {
     boldText = p.getBool('trevix_bold_text') ?? false;
     reduceMotion = p.getBool('trevix_reduce_motion') ?? false;
     highContrast = p.getBool('trevix_high_contrast') ?? false;
+    hideCommunityFeed = p.getBool('trevix_hide_community_feed') ?? false;
+    chatTranslation = p.getBool('trevix_chat_translation') ?? true;
     _platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     _apply();
     // Solo reaplicar si el lanzador no coincide (evitar thrash disable/enable en cada arranque).
@@ -109,6 +117,18 @@ class Appearance extends ChangeNotifier {
     highContrast = v;
     _changed();
     (await SharedPreferences.getInstance()).setBool('trevix_high_contrast', v);
+  }
+
+  Future<void> setHideCommunityFeed(bool v) async {
+    hideCommunityFeed = v;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setBool('trevix_hide_community_feed', v);
+  }
+
+  Future<void> setChatTranslation(bool v) async {
+    chatTranslation = v;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setBool('trevix_chat_translation', v);
   }
 
   void _apply() => Tx.use(TxPalette.resolve(brightness, highContrast: highContrast), brand: brand.colors);

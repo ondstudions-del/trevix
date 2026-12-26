@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -171,7 +172,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     final media = preview == null ? null : asStrOrNull(preview['media']);
     final canOpen = preview != null && (widget.type == 'post' || widget.type == 'comment' || widget.type == 'user' || widget.type == 'community');
 
-    return RefreshIndicator(
+    return TxRefresh(
       onRefresh: _load,
       color: Tx.accentSoft,
       child: ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 60), children: [

@@ -26,6 +26,7 @@ final class AppController extends ApiController
 {
     public function config(): never
     {
+        \Trevix\Services\AccountDeletionService::purgeDueLater();
         $limits = (array) Config::get('app.limits');
         $uploads = (array) Config::get('app.uploads');
         Reply::ok([

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -325,7 +326,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
         child: CustomScrollView(
           physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
           slivers: [
-            CupertinoSliverRefreshControl(onRefresh: _refresh),
+            TxSliverRefresh(onRefresh: _refresh),
             SliverToBoxAdapter(child: _header(l)),
             ListenableBuilder(
               listenable: _posts,

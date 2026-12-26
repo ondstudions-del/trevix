@@ -3,9 +3,9 @@ class AppConfig {
   static const site = String.fromEnvironment('TREVIX_SITE', defaultValue: 'https://treviix.app/');
   static const apiBase = '${site}api/v1/';
 
-  /// Versión visible de la app (p. ej. OND 4.5.0); debe coincidir con «version» de pubspec.yaml.
+  /// Versión visible de la app (p. ej. ByCar 5.0); debe coincidir con «version» de pubspec.yaml.
   /// Historial en docs/VERSIONES.md.
-  static const version = 'OND 4.5.2';
+  static const version = 'UNIVERSE 6.0.7';
 
   static String web(String path) => '$site$path';
 

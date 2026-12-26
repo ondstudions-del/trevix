@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
+import '../../core/e2ee.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
@@ -155,6 +159,9 @@ class _PasswordPageState extends State<PasswordPage> {
         'password': _password.text,
         'password_confirmation': _confirm.text,
       });
+      // La copia de la clave de los chats va protegida con la contraseña: se vuelve a guardar con la nueva.
+      final password = _password.text;
+      unawaited(e2ee.rewrapWithPassword(password).then((_) {}, onError: (_) {}));
       if (!mounted) return;
       toast(context, '${res.map['message'] ?? tr('Tu contraseña se actualizó.')}');
       Navigator.pop(context);
@@ -285,7 +292,7 @@ class _SessionsPageState extends State<SessionsPage> {
           ? ErrorState(error: _error!, onRetry: _load)
           : items == null
               ? const Loading()
-              : RefreshIndicator(
+              : TxRefresh(
                   onRefresh: _load,
                   color: Tx.accentSoft,
                   child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 60), children: [

@@ -7,7 +7,8 @@ namespace Trevix\Models;
  * Cifrado de extremo a extremo. El servidor solo guarda:
  * - la clave pública X25519 de cada cuenta (user_keys) y la copia de la privada cifrada con el PIN;
  * - la clave de cada época de cada chat, cifrada para cada participante (conversation_keys).
- * Nunca ve las claves privadas ni el contenido de los mensajes. Una época vale mientras sus claves cubran
+ * - una copia de la clave privada cifrada con el secreto del servidor (e2ee_escrow, ver E2eeEscrow) para que todas
+ *   las sesiones de la cuenta lean los chats y los avisos muestren el mensaje. Una época vale mientras sus claves cubran
  * exactamente a los participantes actuales que tienen clave, con su clave vigente; si no, la app de quien escribe
  * crea una época nueva (POST /conversations/{id}/keys).
  */
@@ -142,6 +143,61 @@ final class E2ee extends Model
             );
         }
         return true;
+    }
+
+    public static function escrowOf(int $userId): ?array
+    {
+        return self::fetchOne('SELECT * FROM e2ee_escrow WHERE user_id = ? LIMIT 1', [$userId]);
+    }
+
+    public static function saveEscrow(int $userId, int $keyId, string $blob): void
+    {
+        self::execute(
+            'INSERT INTO e2ee_escrow (user_id, key_id, blob_data) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE key_id = VALUES(key_id), blob_data = VALUES(blob_data)',
+            [$userId, $keyId, $blob]
+        );
+        try {
+            self::execute(
+                'INSERT INTO e2ee_escrow_keys (user_id, key_id, blob_data) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE blob_data = VALUES(blob_data)',
+                [$userId, $keyId, $blob]
+            );
+        } catch (\Throwable) {
+            // La tabla del historial llega con la migración 087.
+        }
+    }
+
+    public static function escrowKey(int $userId, int $keyId): ?array
+    {
+        try {
+            return self::fetchOne(
+                'SELECT * FROM e2ee_escrow_keys WHERE user_id = ? AND key_id = ? LIMIT 1',
+                [$userId, $keyId]
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Claves de una época del chat, de todos los participantes. */
+    public static function wrapsOfEpoch(int $conversationId, int $epoch): array
+    {
+        return self::fetchAll(
+            'SELECT user_id, user_key_id, wrapped, wrapper_public FROM conversation_keys
+             WHERE conversation_id = ? AND epoch = ?',
+            [$conversationId, $epoch]
+        );
+    }
+
+    /** Clave de la época cifrada para esta persona, con la clave pública de quien la cifró. */
+    public static function wrapFor(int $conversationId, int $epoch, int $userId): ?array
+    {
+        return self::fetchOne(
+            'SELECT user_key_id, wrapped, wrapper_public FROM conversation_keys
+             WHERE conversation_id = ? AND epoch = ? AND user_id = ? LIMIT 1',
+            [$conversationId, $epoch, $userId]
+        );
     }
 
     /** Conversaciones cifradas en las que participa (para avisar del cambio de código de seguridad). */

@@ -89,6 +89,11 @@ $emptyTexts = [
                 </div>
             </div>
 
+            <div class="field">
+                <label class="field__label" for="song-lyrics"><?= e(t('Letra')) ?> <span class="field__hint"><?= e(t('(opcional)')) ?></span></label>
+                <textarea class="input" id="song-lyrics" name="lyrics" rows="4" maxlength="4000" placeholder="<?= e(t('Si la pones, se muestra en las publicaciones con esta canción.')) ?>"><?= e($value('lyrics')) ?></textarea>
+            </div>
+
             <div class="form__grid">
                 <div class="field">
                     <label class="field__label" for="song-genre"><?= e(t('Género')) ?></label>

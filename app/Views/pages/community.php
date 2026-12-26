@@ -53,7 +53,7 @@ $csrfAction = static function (string $action, int $userId, string $label, strin
                 <?php endif; ?>
             </div>
         </div>
-        <h1 class="community-hero__name" id="community-name"><?= e($community['name']) ?></h1>
+        <h1 class="community-hero__name" id="community-name"><?= e($community['name']) ?> <?= !empty($community['is_verified']) ? icon('badge-check', 'verified', t('Comunidad verificada')) : '' ?></h1>
         <p class="community-hero__meta">
             <span><?= $private ? icon('lock') . ' ' . e(t('Comunidad privada')) : icon('globe') . ' ' . e(t('Comunidad pública')) ?></span>
             <?php if ($community['category'] !== ''): ?>

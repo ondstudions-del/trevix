@@ -38,6 +38,22 @@ class NetImage extends StatelessWidget {
     Widget child;
     if (u == null || u.isEmpty) {
       child = Container(width: width, height: height, color: Tx.surface3);
+    } else if (_isLocalMediaUrl(u)) {
+      final path = u.startsWith('file:') ? Uri.parse(u).toFilePath(windows: Platform.isWindows) : u;
+      child = Image.file(
+        File(path),
+        fit: fit,
+        width: width,
+        height: height,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => Container(
+          width: width,
+          height: height,
+          color: Tx.surface3,
+          alignment: Alignment.center,
+          child: Icon(CupertinoIcons.photo, color: Tx.subtle),
+        ),
+      );
     } else if (_isGifUrl(u)) {
       // Descarga con caché en disco + deduplicación + reintento; Image.file anima siempre sin congelar el primer fotograma.
       child = _CachedGifImage(url: u, fit: fit, width: width, height: height);
@@ -70,6 +86,13 @@ class NetImage extends StatelessWidget {
     }
     return radius > 0 ? ClipRRect(borderRadius: BorderRadius.circular(radius), child: child) : child;
   }
+}
+
+bool _isLocalMediaUrl(String u) {
+  if (u.startsWith('file:') || u.startsWith('/')) return true;
+  // Rutas Windows absolutas (C:\… o \\server\…).
+  if (u.length > 2 && u[1] == ':' && (u[2] == '\\' || u[2] == '/')) return true;
+  return false;
 }
 
 /// Caché en memoria de archivos GIF ya resueltos en disco para pintarlos al instante al hacer scroll o reconstruir.
@@ -316,6 +339,44 @@ class VerifiedBadge extends StatelessWidget {
       blendMode: BlendMode.srcIn,
       shaderCallback: (b) => Tx.brand.createShader(Offset.zero & b.size),
       child: Icon(CupertinoIcons.checkmark_seal_fill, size: size),
+    );
+  }
+}
+
+/// Insignia del rol en un grupo: creador y administrador con el degradado de la marca, moderador en azul suave.
+class GroupRoleBadge extends StatelessWidget {
+  const GroupRoleBadge({super.key, required this.role, this.compact = false});
+
+  final String role;
+
+  /// Solo el icono con una etiqueta corta («Admin», «Mod»), para los nombres en las burbujas.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (role != 'owner' && role != 'admin' && role != 'moderator') return const SizedBox.shrink();
+    final mod = role == 'moderator';
+    final label = compact
+        ? switch (role) { 'owner' => tr('Creador'), 'admin' => tr('Admin'), _ => tr('Mod') }
+        : groupRoleLabel(role);
+    final icon = switch (role) {
+      'owner' => CupertinoIcons.star_circle_fill,
+      'admin' => CupertinoIcons.shield_lefthalf_fill,
+      _ => CupertinoIcons.hammer_fill,
+    };
+    final fs = compact ? 10.0 : 11.5;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 1.5 : 3),
+      decoration: BoxDecoration(
+        gradient: mod ? null : Tx.brand,
+        color: mod ? Tx.alpha(Tx.blue, .16) : null,
+        borderRadius: BorderRadius.circular(compact ? 7 : 9),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: fs + 1, color: mod ? Tx.blue400 : Colors.white),
+        const SizedBox(width: 3),
+        Text(label, style: Tx.body(fs, weight: FontWeight.w700, color: mod ? Tx.blue400 : Colors.white)),
+      ]),
     );
   }
 }
@@ -650,11 +711,64 @@ class ErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (error is ApiException && (error as ApiException).status == 404) {
+      return const NotFoundState();
+    }
     return EmptyState(
       icon: CupertinoIcons.wifi_exclamationmark,
       title: tr('No se pudo cargar'),
       message: errorText(error),
       action: SoftButton(label: tr('Reintentar'), icon: CupertinoIcons.refresh, onPressed: onRetry),
+    );
+  }
+}
+
+/// Contenido que ya no existe (404): publicación, perfil, chat…
+class NotFoundState extends StatelessWidget {
+  const NotFoundState({super.key, this.title, this.message, this.onBack});
+
+  final String? title;
+  final String? message;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              gradient: Tx.brandSoft,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: Tx.borderStrong),
+            ),
+            child: Center(
+              child: ShaderMask(
+                blendMode: BlendMode.srcIn,
+                shaderCallback: (b) => Tx.brandText.createShader(Offset.zero & b.size),
+                child: Text('404', style: Tx.display(28, weight: FontWeight.w700)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          Text(title ?? tr('No encontrado'), textAlign: TextAlign.center, style: Tx.display(20)),
+          const SizedBox(height: 8),
+          Text(
+            message ?? tr('Este contenido ya no está disponible o el enlace no es válido.'),
+            textAlign: TextAlign.center,
+            style: Tx.body(14.5, color: Tx.muted, height: 1.45),
+          ),
+          const SizedBox(height: 22),
+          SoftButton(
+            label: tr('Volver'),
+            icon: CupertinoIcons.arrow_left,
+            onPressed: onBack ?? () => Navigator.of(context).maybePop(),
+          ),
+        ]),
+      ),
     );
   }
 }

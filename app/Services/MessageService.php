@@ -161,7 +161,7 @@ final class MessageService
             }
             if ($conversation['type'] === 'group') {
                 $policy = ($conversation['group']['send_policy'] ?? $conversation['send_policy'] ?? 'all') ?: 'all';
-                if ($policy === 'admins' && !Group::isManager($conversation['group']['role'] ?? $conversation['role'] ?? null)) {
+                if ($policy === 'admins' && !Group::canModerate($conversation['group']['role'] ?? $conversation['role'] ?? null)) {
                     throw new ActionError('Solo los administradores pueden enviar mensajes en este grupo.', 403);
                 }
                 return [$conversation, null, $conversationId];
@@ -210,6 +210,7 @@ final class MessageService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'messages');
         [, $recipient, $conversationId] = self::target($uid, null, $to);
         $id = $conversationId ?? \Trevix\Core\Database::transaction(static fn (): int => Conversation::openDirect($uid, (int) $recipient['id']));
         self::petSafe(static fn () => PetStreakService::touch($id, $uid));
@@ -228,6 +229,7 @@ final class MessageService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'messages');
         [$conversation] = self::target($uid, $conversationId, '');
         if (E2ee::keyOf($uid) === null) {
             throw ActionError::field('e2ee', 'Configura el cifrado en la app antes de escribir.', 409);
@@ -344,6 +346,7 @@ final class MessageService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'messages');
         $story = $storyId > 0 ? Story::findVisible($storyId, $uid) : null;
         if ($story === null) {
             throw new ActionError('Esta historia ya no está disponible.', 404);
@@ -427,6 +430,7 @@ final class MessageService
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'messages');
         $note = $noteId > 0 ? Note::findVisible($noteId, $uid) : null;
         if ($note === null) {
             throw new ActionError('Esta nota ya no está disponible.', 404);
@@ -575,12 +579,25 @@ final class MessageService
      * privacidad de mensajes y límite de envíos). La imagen o la nota de voz se copian.
      *
      * @param list<string> $usernames
-     * @return array{sent: list<array{username:string, conversation_id:int}>, failed: array<string, string>}
+     * @param list<int> $groupIds
+     * @return array{sent: list<array{username?:string, conversation_id:int}>, failed: array<string, string>}
      */
-    public static function forward(array $user, int $messageId, array $usernames): array
+    /** En los grupos privados solo el dueño y los administradores sacan mensajes del grupo. */
+    public static function canShareOut(int $uid, int $conversationId): bool
+    {
+        $conversation = Conversation::findFor($conversationId, $uid);
+        if ($conversation === null || ($conversation['type'] ?? '') !== 'group') {
+            return true;
+        }
+        $group = $conversation['group'] ?? [];
+        return ($group['visibility'] ?? 'private') !== 'private' || Group::isManager($group['role'] ?? null);
+    }
+
+    public static function forward(array $user, int $messageId, array $usernames, array $groupIds = []): array
     {
         $uid = (int) $user['id'];
         Guard::verifiedEmail($user);
+        Guard::assertAllowed($user, 'messages');
         $message = self::usable($uid, $messageId);
         if ($message['e2ee_epoch'] !== null || !empty($message['view_once'])) {
             throw new ActionError('Este mensaje está cifrado o es de visualización única: reenvíalo desde la app.');
@@ -593,12 +610,18 @@ final class MessageService
             static fn ($u) => mb_strtolower(trim(ltrim(trim((string) $u), '@'))),
             $usernames
         ))));
+        $groupIds = array_values(array_unique(array_filter(array_map('intval', $groupIds), static fn (int $g) => $g > 0)));
+        $sourceId = (int) $message['conversation_id'];
+        if (!self::canShareOut($uid, $sourceId) && ($usernames !== [] || array_diff($groupIds, [$sourceId]) !== [])) {
+            throw ActionError::field('to', 'En este grupo privado solo los administradores pueden compartir fuera. Puedes reenviarlo dentro del mismo grupo.');
+        }
         $max = (int) Config::get('app.chat.max_forward', 5);
-        if ($usernames === []) {
+        $total = count($usernames) + count($groupIds);
+        if ($total === 0) {
             throw ActionError::field('to', 'Elige a quién reenviarlo.');
         }
-        if (count($usernames) > $max) {
-            throw ActionError::field('to', t('Puedes reenviarlo a {n} personas como máximo.', ['n' => $max]));
+        if ($total > $max) {
+            throw ActionError::field('to', t('Puedes reenviarlo a {n} chats como máximo.', ['n' => $max]));
         }
         self::action($uid);
 
@@ -649,6 +672,50 @@ final class MessageService
                     'shared_post_id' => !empty($message['shared_post_id']) ? (int) $message['shared_post_id'] : null,
                 ]);
                 $sent[] = ['username' => $username, 'conversation_id' => $cid];
+            } catch (Throwable $e) {
+                MediaUpload::delete($media['path'] ?? null);
+                MediaUpload::delete($media['poster_path'] ?? null);
+                throw $e;
+            }
+        }
+        foreach ($groupIds as $gid) {
+            $key = 'group:' . $gid;
+            $conv = Conversation::findFor($gid, $uid);
+            $reason = null;
+            if ($conv === null || ($conv['type'] ?? '') !== 'group') {
+                $reason = t('Ya no perteneces a ese grupo.');
+            } elseif (!empty($conv['e2ee'])) {
+                $reason = t('Ese grupo está cifrado de extremo a extremo: reenvíalo desde la app.');
+            } elseif (RateLimit::tooManyAttempts('message_send', $rateKey)) {
+                $reason = t('Enviaste muchos mensajes seguidos. Espera un momento.');
+            }
+            if ($reason !== null) {
+                $failed[$key] = $reason;
+                continue;
+            }
+            RateLimit::hit('message_send', $rateKey);
+            $media = null;
+            if ($message['media_path'] !== null) {
+                $media = MediaUpload::duplicate((string) $message['media_path']);
+                if ($media === null) {
+                    $failed[$key] = t('El archivo del mensaje ya no está disponible.');
+                    continue;
+                }
+                $media += [
+                    'mime_type' => $message['media_mime'], 'duration' => $message['media_duration'],
+                    'width' => $message['media_width'], 'height' => $message['media_height'],
+                ];
+                if (!empty($message['media_poster'])) {
+                    $media['poster_path'] = MediaUpload::duplicate((string) $message['media_poster'])['path'] ?? null;
+                }
+            }
+            try {
+                [$cid] = Conversation::send($uid, null, $gid, $message['body'], $media, null, null, $gif, [
+                    'forwarded'      => true,
+                    'location'       => $location,
+                    'shared_post_id' => !empty($message['shared_post_id']) ? (int) $message['shared_post_id'] : null,
+                ]);
+                $sent[] = ['conversation_id' => $cid];
             } catch (Throwable $e) {
                 MediaUpload::delete($media['path'] ?? null);
                 MediaUpload::delete($media['poster_path'] ?? null);
@@ -729,6 +796,12 @@ final class MessageService
         }
         if (array_key_exists('theme', $changes)) {
             Conversation::setTheme($conversationId, $uid, (string) $changes['theme']);
+        }
+        if (array_key_exists('bubble_style', $changes)) {
+            $bs = (string) ($changes['bubble_style'] ?? 'classic');
+            if (in_array($bs, ['classic', 'pill', 'sharp', 'outline', 'glass'], true)) {
+                Conversation::setBubbleStyle($conversationId, $uid, $bs);
+            }
         }
     }
 
@@ -851,14 +924,21 @@ final class MessageService
     /** «Escribiendo…» en un chat donde se puede escribir (ni bloqueado ni con una cuenta no disponible). */
     public static function typing(int $uid, int $conversationId, bool $typing): void
     {
+        self::presence($uid, $conversationId, $typing ? 'typing' : 'none');
+    }
+
+    /** Presencia: none | typing | recording. */
+    public static function presence(int $uid, int $conversationId, string $state): void
+    {
+        $state = in_array($state, ['typing', 'recording'], true) ? $state : 'none';
         $conversation = Conversation::findFor($conversationId, $uid);
         if ($conversation === null) {
             throw new ActionError('Esta conversación no existe o no participas en ella.', 404);
         }
-        if ($typing && ($conversation['type'] !== 'group' && (!$conversation['available'] || $conversation['blocked']))) {
+        if ($state !== 'none' && ($conversation['type'] !== 'group' && (!$conversation['available'] || $conversation['blocked']))) {
             return;
         }
-        Conversation::setTyping($conversationId, $uid, $typing);
+        Conversation::setPresence($conversationId, $uid, $state);
     }
 
     private static function action(int $uid): void
@@ -935,7 +1015,7 @@ final class MessageService
             throw new ActionError('No puedes editar este mensaje.', 403);
         }
         if (!Message::editBody($messageId, $uid, $body)) {
-            throw new ActionError('No puedes editar este mensaje (solo texto propio durante 15 min).', 403);
+            throw new ActionError('No puedes editar este mensaje (solo texto propio, sin adjuntos).', 403);
         }
         $row = Message::find($messageId);
         return $row ?? $message;
@@ -949,7 +1029,7 @@ final class MessageService
             throw new ActionError('No puedes eliminar este mensaje.', 403);
         }
         $own = (int) ($message['sender_id'] ?? 0) === $uid;
-        $groupAdmin = $conversation['type'] === 'group' && Group::isManager($conversation['group']['role'] ?? null);
+        $groupAdmin = $conversation['type'] === 'group' && Group::canModerate($conversation['group']['role'] ?? null);
         $deleted = $own
             ? Message::deleteOwn($messageId, $uid)
             : ($groupAdmin && $message['kind'] === 'message' && Message::deleteByModerator($messageId));

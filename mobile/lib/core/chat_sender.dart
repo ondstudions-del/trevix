@@ -77,7 +77,14 @@ class ChatSender {
   ChatSender._();
 
   /// [conversationId] del chat o, para un chat nuevo con una persona, [to] (su usuario).
-  static Future<Sent> send({int? conversationId, String? to, bool chatEncrypted = false, required int myId, required Outgoing out}) async {
+  static Future<Sent> send({
+    int? conversationId,
+    String? to,
+    bool chatEncrypted = false,
+    required int myId,
+    required Outgoing out,
+    void Function(double progress)? onProgress,
+  }) async {
     var id = conversationId;
     var encrypted = chatEncrypted;
     if (id == null && to != null && e2ee.ready) {
@@ -86,12 +93,12 @@ class ChatSender {
       encrypted = c.e2ee;
     }
     if (id != null && await e2ee.shouldEncrypt(id, chatEncrypted: encrypted)) {
-      return _encrypted(id, myId, out);
+      return _encrypted(id, myId, out, onProgress: onProgress);
     }
-    return _plain(id, to, out);
+    return _plain(id, to, out, onProgress: onProgress);
   }
 
-  static Future<Sent> _plain(int? id, String? to, Outgoing out) async {
+  static Future<Sent> _plain(int? id, String? to, Outgoing out, {void Function(double)? onProgress}) async {
     final fields = <String, dynamic>{
       'body': out.voicePath != null ? '' : out.text,
       if (out.gif != null) 'gif_id': out.gif!.id,
@@ -114,13 +121,21 @@ class ChatSender {
         Upload('image', out.imagePath!, filename: 'foto.${ChatMedia.extFor(ChatMedia.mimeFor(out.imagePath!))}'),
     ];
     final ApiResponse res = uploads.isNotEmpty
-        ? await api.upload(path, fields: fields.map((k, v) => MapEntry(k, '$v')), files: uploads)
+        ? await api.upload(path, fields: fields.map((k, v) => MapEntry(k, '$v')), files: uploads, onProgress: onProgress)
         : await api.post(path, fields);
     final data = res.map;
-    return Sent(asInt(data['conversation_id'], id ?? 0), data['message'] is Map ? Message.fromJson(asMap(data['message'])) : null);
+    final message = data['message'] is Map ? Message.fromJson(asMap(data['message'])) : null;
+    final cid = asInt(data['conversation_id'], id ?? 0);
+    if (message != null && !out.viewOnce) {
+      final source = out.imagePath ?? out.videoPath ?? out.voicePath;
+      if (source != null && cid > 0) {
+        await ChatMedia.keep(cid, message.id, source, ChatMedia.mimeFor(source));
+      }
+    }
+    return Sent(cid, message);
   }
 
-  static Future<Sent> _encrypted(int id, int myId, Outgoing out) async {
+  static Future<Sent> _encrypted(int id, int myId, Outgoing out, {void Function(double)? onProgress}) async {
     SealedFile? sealed;
     final source = out.imagePath ?? out.videoPath ?? out.voicePath;
     final payload = <String, dynamic>{'t': 'text', 'b': out.text};
@@ -148,6 +163,7 @@ class ChatSender {
           'k': sealed.key,
           'm': mime,
           's': sealed.size,
+          if (sealed.chunked) 'c': 1,
           if (w > 0) 'w': w,
           if (h > 0) 'h': h,
           if (out.voicePath != null) 'd': out.voiceSeconds,
@@ -177,7 +193,12 @@ class ChatSender {
         };
         try {
           final res = sealed != null
-              ? await api.upload('conversations/$id/messages', fields: fields, files: [Upload('file', sealed.path, filename: 'cifrado.bin')])
+              ? await api.upload(
+                  'conversations/$id/messages',
+                  fields: fields,
+                  files: [Upload('file', sealed.path, filename: 'cifrado.bin')],
+                  onProgress: onProgress,
+                )
               : await api.post('conversations/$id/messages', fields);
           final data = res.map;
           final message = data['message'] is Map ? Message.fromJson(asMap(data['message'])) : null;

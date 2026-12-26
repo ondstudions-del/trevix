@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/chat_media.dart';
+import '../../core/chat_translation.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
@@ -19,6 +20,7 @@ import '../../widgets/logo.dart';
 import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/emoji_text.dart';
 import '../../widgets/gif_picker.dart';
+import '../../widgets/link_preview.dart';
 import '../../widgets/media.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/pet_emote_overlay.dart';
@@ -51,12 +53,31 @@ class ChatBubble extends StatelessWidget {
     this.onUnlock,
     this.onAvatarTap,
     this.onPollVote,
+    this.onReactions,
     this.highlight = false,
     this.showTime = false,
     this.timeColor,
     this.onWallpaper = false,
     this.isIx = false,
+    this.ticks = false,
+    this.read = false,
+    this.senderIsAdmin = false,
+    this.senderRole,
+    this.allowSave = true,
+    this.bubbleStyle = 'classic',
   });
+
+  /// false en los grupos privados para quien no es administrador: no se guardan las fotos en el teléfono.
+  final bool allowSave;
+
+  /// Palomitas de estado (solo mensajes propios): una gris enviada, dos cian leído.
+  final bool ticks;
+  final bool read;
+  final bool senderIsAdmin;
+
+  /// Rol de quien envía en el grupo (`owner`, `admin`, `moderator`): se muestra su insignia junto al nombre.
+  final String? senderRole;
+  final String bubbleStyle;
 
   final Message message;
   final ChatPalette palette;
@@ -79,8 +100,11 @@ class ChatBubble extends StatelessWidget {
   final VoidCallback? onLocationTap;
   final VoidCallback? onViewOnce;
 
-  /// El chat está cifrado y falta el PIN en este teléfono.
+  /// El chat está cifrado y faltan sus claves en este teléfono.
   final VoidCallback? onUnlock;
+
+  /// Toque en las reacciones: quién reaccionó (sin él, abre el menú del mensaje).
+  final VoidCallback? onReactions;
   final VoidCallback? onAvatarTap;
   final bool highlight;
   final bool showTime;
@@ -88,16 +112,22 @@ class ChatBubble extends StatelessWidget {
   final bool onWallpaper;
   final bool isIx;
 
-  static const _big = Radius.circular(18);
-  static const _small = Radius.circular(5);
+  static const _big = Radius.circular(17);
+  static const _tailCorner = Radius.circular(3);
+
+  static Color _nameColor(int seed) {
+    final colors = [Tx.purple, Tx.blue, Tx.cyan, Tx.success, Tx.warning, Tx.danger];
+    return colors[seed.abs() % colors.length];
+  }
 
   @override
   Widget build(BuildContext context) {
     final m = message;
     final mine = m.isMine;
+    final tailed = last && !isIx;
     final radius = mine
-        ? BorderRadius.only(topLeft: _big, bottomLeft: _big, topRight: first ? _big : _small, bottomRight: last ? _big : _small)
-        : BorderRadius.only(topRight: _big, bottomRight: _big, topLeft: first ? _big : _small, bottomLeft: last ? _big : _small);
+        ? BorderRadius.only(topLeft: _big, bottomLeft: _big, topRight: _big, bottomRight: tailed ? _tailCorner : _big)
+        : BorderRadius.only(topRight: _big, bottomRight: _big, topLeft: _big, bottomLeft: tailed ? _tailCorner : _big);
     final outBg = ChatPalette.outgoingBubble(palette);
     final ixMine = isIx && mine;
     final ixReply = isIx && !mine;
@@ -110,67 +140,93 @@ class ChatBubble extends StatelessWidget {
             ? (ChatPalette.lightBubble(outBg) ? palette.end : Colors.white)
             : Tx.accent);
     final p = m.payload;
-    final text = m.text;
+    final text = ChatTranslation.instance.textFor(m);
     final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null;
 
-    final top = <Widget>[];
-    if (m.forwarded && !m.deleted) {
-      top.add(Padding(
-        padding: const EdgeInsets.only(bottom: 3, left: 4, right: 4),
+    final darkBubble = ixMine || (mine ? !ChatPalette.lightBubble(outBg) : Tx.isDark);
+    final head = <Widget>[];
+    if (showName && !mine && m.sender != null && !m.deleted) {
+      head.add(Padding(
+        padding: const EdgeInsets.only(bottom: 2),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(CupertinoIcons.arrowshape_turn_up_right_fill, size: 11, color: Tx.subtle),
+          Flexible(
+            child: Text(m.sender!.displayName,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700, color: _nameColor(m.sender!.id))),
+          ),
+          if (m.sender!.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 13)],
+          if (senderRole != null && senderRole != 'member')
+            ...[const SizedBox(width: 5), GroupRoleBadge(role: senderRole!, compact: true)]
+          else if (senderIsAdmin)
+            ...[const SizedBox(width: 5), const GroupRoleBadge(role: 'admin', compact: true)],
+        ]),
+      ));
+    }
+    if (m.forwarded && !m.deleted) {
+      head.add(Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(CupertinoIcons.arrowshape_turn_up_right_fill, size: 11, color: soft),
           const SizedBox(width: 4),
-          Text(tr('Reenviado'), style: Tx.body(11.5, color: Tx.subtle)),
+          Text(tr('Reenviado'), style: Tx.body(12, color: soft).copyWith(fontStyle: FontStyle.italic)),
         ]),
       ));
     }
     final reply = m.reply;
     if (reply != null && !m.deleted) {
-      top.add(GestureDetector(
+      final bar = mine ? (darkBubble ? Colors.white : palette.accent) : Tx.accent;
+      head.add(GestureDetector(
         onTap: onReplyTap,
         child: Container(
-          margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.fromLTRB(12, 7, 12, 14),
-          constraints: const BoxConstraints(maxWidth: 240),
-          decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tx.border)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(CupertinoIcons.reply, size: 11, color: Tx.subtle),
-              const SizedBox(width: 4),
+          margin: const EdgeInsets.only(bottom: 5),
+          constraints: const BoxConstraints(minWidth: 140, maxWidth: 260),
+          decoration: BoxDecoration(
+            color: darkBubble ? Colors.white.withAlpha(30) : Colors.black.withAlpha(13),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: IntrinsicHeight(
+            child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(width: 4, color: bar),
               Flexible(
-                child: Text(replyName?.call(reply) ?? (reply.isMine ? tr('Tú') : reply.senderName),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(11.5, weight: FontWeight.w600, color: Tx.subtle)),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 10, 7),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(replyName?.call(reply) ?? (reply.isMine ? tr('Tú') : reply.senderName),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, weight: FontWeight.w700, color: bar)),
+                    const SizedBox(height: 1),
+                    Text(reply.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: soft, height: 1.25)),
+                  ]),
+                ),
               ),
             ]),
-            const SizedBox(height: 2),
-            Text(reply.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.muted)),
-          ]),
+          ),
         ),
       ));
+    }
+    Widget meta({bool overlay = false, Color? color}) {
+      final c = color ?? (overlay ? Colors.white : soft);
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        if (m.pinned) ...[Icon(CupertinoIcons.pin_fill, size: 10, color: c), const SizedBox(width: 3)],
+        if (m.expiresAt != null) ...[Icon(CupertinoIcons.timer, size: 10, color: c), const SizedBox(width: 3)],
+        if (m.isEdited) ...[Text(tr('Editado'), style: Tx.body(11, color: c)), const SizedBox(width: 4)],
+        if (m.createdAt != null) Text(chatClock12(m.createdAt), style: Tx.body(11, color: c)),
+        if (ticks && mine && !m.deleted) ...[const SizedBox(width: 3), _Ticks(read: read, color: c)],
+      ]);
     }
 
     final content = <Widget>[];
     var mediaOnly = false;
     var bare = false;
+    var metaInline = false;
+    var photoLike = false;
     if (m.deleted) {
       content.add(Text(tr('Mensaje eliminado'), style: Tx.body(14.5, color: soft).copyWith(fontStyle: FontStyle.italic)));
     } else if (m.viewOnce != null) {
       content.add(_ViewOnceTile(message: m, mine: mine, onTap: onViewOnce));
     } else if (m.encrypted && p == null) {
-      content.add(GestureDetector(
-        onTap: onUnlock,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(CupertinoIcons.lock_fill, size: 14, color: soft),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              onUnlock != null
-                  ? tr('Mensaje cifrado · toca para escribir tu PIN')
-                  : (m.undecryptable ? tr('No se puede leer este mensaje en este teléfono') : tr('Descifrando…')),
-              style: Tx.body(14, color: soft).copyWith(fontStyle: FontStyle.italic),
-            ),
-          ),
-        ]),
+      content.add(Text(
+        m.undecryptable ? tr('Mensaje no disponible') : tr('Cargando…'),
+        style: Tx.body(14, color: soft).copyWith(fontStyle: FontStyle.italic),
       ));
     } else if (m.mediaCleared && (m.file != null || m.imageUrl == null) && (p?.file != null || (m.body ?? '').isEmpty && m.gif == null && m.location == null)) {
       content.add(Row(mainAxisSize: MainAxisSize.min, children: [
@@ -325,12 +381,14 @@ class ChatBubble extends StatelessWidget {
       final hasImage = m.imageUrl != null || m.video != null || type == 'image' || type == 'video';
       final gif = m.gif ?? (type == 'gif' && p?.gif != null ? Gif.fromJson(_gifJson(p!.gif!)) : null);
       final location = m.location ?? (type == 'location' && p?.location != null ? MessageLocation.maybe(p!.location) : null);
-      if (m.imageUrl != null) {
+      final localImage = m.localPath != null && m.video == null && m.voice == null && type != 'video' && type != 'voice';
+      if (m.imageUrl != null || localImage) {
+        final imageSrc = localImage ? Uri.file(m.localPath!).toString() : m.imageUrl!;
         content.add(GestureDetector(
-          onTap: () => pushFade(context, MediaViewer(media: [Media(type: 'image', url: m.imageUrl!)])),
+          onTap: () => pushFade(context, MediaViewer(media: [Media(type: 'image', url: imageSrc)], allowSave: allowSave)),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 300, maxWidth: 240),
-            child: NetImage(m.imageUrl, radius: 18, fit: BoxFit.cover),
+            child: NetImage(imageSrc, radius: 18, fit: BoxFit.cover),
           ),
         ));
       } else if (type == 'image') {
@@ -355,15 +413,32 @@ class ChatBubble extends StatelessWidget {
         content.add(SizedBox(width: 250, child: SongChip(song: m.song!, playKey: 'msg:${m.id}', compact: true)));
       }
       final caption = type == 'voice' ? '' : text;
+      if (content.isEmpty && !emojiOnly && !m.isStoryReaction) {
+        if (LinkPreviewCard.firstUrl(caption) case final link?) {
+          content.add(SizedBox(width: 250, child: LinkPreviewCard(url: link, compact: true, onDark: darkBubble)));
+        }
+      }
       if (caption.isNotEmpty) {
         if (content.isNotEmpty) content.add(const SizedBox(height: 6));
-        content.add(emojiOnly
-            ? ChatBigEmoji(text: caption)
-            : m.isStoryReaction
-                ? Text(caption, style: const TextStyle(fontSize: 44, height: 1.1))
-                : RichBody(caption, onlyLinks: true, style: Tx.body(15.5, color: fg, height: ixReply ? 1.42 : 1.33), linkColor: bubbleLink));
+        if (emojiOnly) {
+          content.add(ChatBigEmoji(text: caption));
+        } else if (m.isStoryReaction) {
+          content.add(Text(caption, style: const TextStyle(fontSize: 44, height: 1.1)));
+        } else {
+          metaInline = true;
+          content.add(Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 8,
+            children: [
+              RichBody(caption, onlyLinks: true, style: Tx.body(16, color: fg, height: ixReply ? 1.42 : 1.3), linkColor: bubbleLink),
+              if (showTime) Padding(padding: const EdgeInsets.only(top: 4, bottom: 0), child: meta()),
+            ],
+          ));
+        }
       }
       mediaOnly = caption.isEmpty && poll == null && (hasImage || gif != null) && story == null;
+      photoLike = mediaOnly && (hasImage || (gif != null && !gif.isSticker));
       bare = (mediaOnly && gif != null && gif.isSticker) || emojiOnly || m.isStoryReaction && caption.isNotEmpty && story == null;
       if (mediaOnly && hasImage) bare = true;
     }
@@ -382,87 +457,123 @@ class ChatBubble extends StatelessWidget {
         ),
       );
     }
-    if (!m.deleted && (m.pinned || m.expiresAt != null || m.encrypted)) {
-      content.add(Padding(
-        padding: const EdgeInsets.only(top: 3),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (m.pinned) Icon(CupertinoIcons.pin_fill, size: 10, color: bare ? Tx.subtle : soft),
-          if (m.expiresAt != null) ...[const SizedBox(width: 4), Icon(CupertinoIcons.timer, size: 10, color: bare ? Tx.subtle : soft)],
-          if (m.encrypted) ...[const SizedBox(width: 4), Icon(CupertinoIcons.lock_fill, size: 9, color: bare ? Tx.subtle : soft)],
-        ]),
-      ));
+    if (head.isNotEmpty) {
+      if (bare && !emojiOnly) {
+        bare = false;
+        mediaOnly = true;
+      }
+      if (!bare) {
+        content.insertAll(
+            0,
+            mediaOnly
+                ? [Padding(padding: const EdgeInsets.fromLTRB(6, 3, 6, 0), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: head))]
+                : head);
+      }
+    }
+    final showMeta = showTime && !m.isSystem;
+    final overlayMeta = showMeta && !metaInline && photoLike;
+    final metaBelow = showMeta && !metaInline && !overlayMeta && bare;
+    if (showMeta && !metaInline && !overlayMeta && !metaBelow) {
+      content.add(Padding(padding: const EdgeInsets.only(top: 3), child: meta()));
     }
 
-    final bubble = GestureDetector(
-      onLongPress: onLongPress,
-      onDoubleTap: onDoubleTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        padding: bare
-            ? EdgeInsets.zero
-            : (mediaOnly
-                ? const EdgeInsets.all(3)
-                : (ixReply ? const EdgeInsets.symmetric(horizontal: 15, vertical: 11) : const EdgeInsets.symmetric(horizontal: 13, vertical: 9))),
-        decoration: bare
-            ? BoxDecoration(color: highlight ? Tx.alpha(palette.accent, .2) : Colors.transparent, borderRadius: radius)
-            : BoxDecoration(
-                gradient: ixMine && !highlight ? Tx.brand : null,
-                color: highlight
-                    ? Tx.alpha(palette.accent, mine ? .72 : .28)
-                    : (ixMine
-                        ? null
-                        : (mine
-                            ? ChatPalette.outgoingBubble(palette)
-                            : (ixReply
-                                ? (Tx.isDark ? Tx.surface2 : Tx.surface1)
-                                : ChatPalette.incomingBubble(onWallpaper: onWallpaper)))),
-                borderRadius: radius,
-                border: ixReply
-                    ? Border.all(color: Tx.alpha(Tx.accent, Tx.isDark ? .30 : .22), width: 1)
-                    : (!mine && !Tx.isDark && !onWallpaper ? Border.all(color: Colors.black.withAlpha(10)) : null),
-                boxShadow: [
-                  if (ixMine)
-                    BoxShadow(color: Tx.alpha(Tx.brandColors.core, .32), blurRadius: 16, offset: const Offset(0, 6))
-                  else if (ixReply)
-                    BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 36 : 14), blurRadius: 14, offset: const Offset(0, 4))
-                  else ...[
-                    BoxShadow(color: Colors.black.withAlpha(mine ? 26 : 20), blurRadius: mine ? 14 : 10, offset: Offset(0, mine ? 4 : 2)),
-                    if (mine)
-                      BoxShadow(color: ChatPalette.outgoingBubble(palette).withAlpha(48), blurRadius: 6, offset: const Offset(0, 1)),
-                  ],
-                ],
-              ),
-        child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
-      ),
+    final style = bubbleStyle;
+    final styledRadius = switch (style) {
+      'pill' => BorderRadius.circular(24),
+      'sharp' => BorderRadius.circular(6),
+      'outline' => BorderRadius.circular(16),
+      'glass' => BorderRadius.circular(20),
+      _ => radius,
+    };
+    final baseBubbleColor = highlight
+        ? Tx.alpha(palette.accent, mine ? .72 : .28)
+        : (mine
+            ? ChatPalette.outgoingBubble(palette)
+            : (ixReply ? (Tx.isDark ? Tx.surface2 : Tx.surface1) : ChatPalette.incomingBubble(onWallpaper: onWallpaper)));
+    final bubbleColor = switch (style) {
+      'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
+      'glass' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Colors.white : Colors.white), mine ? .32 : (Tx.isDark ? .12 : .68)),
+      _ => baseBubbleColor,
+    };
+    final bubbleBorder = ixReply
+        ? Border.all(color: Tx.alpha(Tx.accent, Tx.isDark ? .30 : .22), width: 1)
+        : switch (style) {
+            'outline' => Border.all(color: mine ? palette.accent : Tx.borderStrong, width: 1.5),
+            'glass' => Border.all(color: Colors.white.withAlpha(Tx.isDark ? 45 : 150), width: 1),
+            _ => null,
+          };
+    final drawTail = style == 'classic' && tailed && !bare && !ixMine && !ixReply;
+
+    Widget bubbleBox = AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      padding: bare
+          ? EdgeInsets.zero
+          : (mediaOnly
+              ? const EdgeInsets.all(3)
+              : (ixReply ? const EdgeInsets.symmetric(horizontal: 15, vertical: 11) : const EdgeInsets.fromLTRB(10, 6, 9, 6))),
+      decoration: bare
+          ? BoxDecoration(color: highlight ? Tx.alpha(palette.accent, .2) : Colors.transparent, borderRadius: styledRadius)
+          : BoxDecoration(
+              gradient: ixMine && !highlight ? Tx.brand : null,
+              color: ixMine && !highlight ? null : bubbleColor,
+              borderRadius: styledRadius,
+              border: bubbleBorder,
+              boxShadow: [
+                if (ixMine)
+                  BoxShadow(color: Tx.alpha(Tx.brandColors.core, .32), blurRadius: 16, offset: const Offset(0, 6))
+                else if (ixReply)
+                  BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 36 : 14), blurRadius: 14, offset: const Offset(0, 4))
+                else
+                  BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 60 : 34), blurRadius: 1, offset: const Offset(0, 1)),
+              ],
+            ),
+      child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
     );
+    if (overlayMeta || drawTail) {
+      bubbleBox = Stack(clipBehavior: Clip.none, children: [
+        if (drawTail)
+          Positioned(
+            bottom: 0,
+            right: mine ? -6 : null,
+            left: mine ? null : -6,
+            child: CustomPaint(size: const Size(12, 15), painter: _TailPainter(color: bubbleColor, mine: mine)),
+          ),
+        bubbleBox,
+        if (overlayMeta)
+          Positioned(
+            right: 8,
+            bottom: 7,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: Colors.black.withAlpha(95), borderRadius: BorderRadius.circular(10)),
+              child: meta(overlay: true),
+            ),
+          ),
+      ]);
+    }
+
+    final bubble = GestureDetector(onLongPress: onLongPress, onDoubleTap: onDoubleTap, child: bubbleBox);
 
     final column = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      if (showName && !mine)
-        Padding(
-          padding: const EdgeInsets.only(left: 12, bottom: 3),
-          child: Text(m.sender?.displayName ?? '', style: Tx.body(12, weight: FontWeight.w600, color: Tx.subtle)),
-        ),
-      ...top,
+      if (bare) ...head,
       bubble,
-      if (showTime && m.createdAt != null && !m.deleted && !m.isSystem)
+      if (metaBelow)
         Padding(
-          padding: EdgeInsets.only(top: 4, left: mine ? 0 : 6, right: mine ? 6 : 0, bottom: 2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (m.isEdited) ...[
-                Text(tr('editado'), style: Tx.body(9.5, color: timeColor ?? Tx.subtle).copyWith(fontStyle: FontStyle.italic)),
-                const SizedBox(width: 5),
-              ],
-              Text(chatClock12(m.createdAt), style: Tx.body(10, color: timeColor ?? Tx.subtle, weight: FontWeight.w500)),
-            ],
+          padding: const EdgeInsets.only(top: 2),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: onWallpaper ? Colors.black.withAlpha(80) : (Tx.isDark ? Tx.surface3 : Colors.white),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: meta(color: onWallpaper ? Colors.white : Tx.muted),
           ),
         ),
-      if (m.reactions.isNotEmpty) _ReactionPill(message: m, onTap: onLongPress),
+      if (m.reactions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: _ReactionPill(message: m, onTap: onReactions ?? onLongPress)),
     ]);
 
     return Padding(
-      padding: EdgeInsets.only(top: first ? 8 : 1.5),
+      padding: EdgeInsets.only(top: first ? 6 : 2, left: mine ? 0 : 6, right: mine ? 6 : 0),
       child: Row(
         mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -488,6 +599,60 @@ class ChatBubble extends StatelessWidget {
   }
 
   static Json _gifJson(Map<String, dynamic> g) => {'id': g['id'], 'kind': g['kind'], 'url': g['url'], 'width': g['w'], 'height': g['h'], 'title': g['title']};
+}
+
+/// Una palomita (enviado) o dos en cian (leído).
+class _Ticks extends StatelessWidget {
+  const _Ticks({required this.read, required this.color});
+
+  final bool read;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = read ? Tx.cyan : color;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, anim) => ScaleTransition(scale: anim, child: child),
+      child: SizedBox(
+        key: ValueKey(read),
+        width: read ? 18 : 13,
+        height: 12,
+        child: Stack(clipBehavior: Clip.none, children: [
+          Positioned(left: 0, top: -1, child: Icon(CupertinoIcons.checkmark_alt, size: 14, color: c)),
+          if (read) Positioned(left: 5, top: -1, child: Icon(CupertinoIcons.checkmark_alt, size: 14, color: c)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Colita de la última burbuja del grupo (estilo WhatsApp iOS).
+class _TailPainter extends CustomPainter {
+  _TailPainter({required this.color, required this.mine});
+
+  final Color color;
+  final bool mine;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(6, 0)
+      ..quadraticBezierTo(6, h * .78, w, h)
+      ..quadraticBezierTo(w * .45, h + .5, 0, h)
+      ..close();
+    if (!mine) {
+      canvas.translate(w, 0);
+      canvas.scale(-1, 1);
+    }
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_TailPainter old) => old.color != color || old.mine != mine;
 }
 
 class _ChatPollCard extends StatelessWidget {
@@ -868,7 +1033,7 @@ class _SecureVoiceState extends State<_SecureVoice> {
   }
 }
 
-/// Reproductor de una nota de voz dentro de la burbuja.
+/// Reproductor de una nota de voz dentro de la burbuja (estilo WhatsApp iOS con 1x / 1.5x / 2x y seek en ondas).
 class VoicePlayer extends StatelessWidget {
   const VoicePlayer({super.key, required this.voice, required this.playKey, required this.mine, required this.palette});
 
@@ -880,35 +1045,47 @@ class VoicePlayer extends StatelessWidget {
   Future<void> _toggle(BuildContext context) async {
     final song = Song(id: 0, title: tr('Nota de voz'), duration: voice.duration, audioUrl: voice.url);
     await songPlayer.toggle(playKey, song);
+    if (songPlayer.currentKey == playKey && songPlayer.speed != 1.0) {
+      await songPlayer.setSpeed(songPlayer.speed);
+    }
     final error = songPlayer.error;
     if (error != null && songPlayer.currentKey == null && context.mounted) toast(context, error, error: true);
   }
 
+  String _speedLabel(double s) => s == 1.5 ? '1.5×' : (s == 2.0 ? '2×' : '1×');
+
   @override
   Widget build(BuildContext context) {
     final fg = mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground();
+    final isLightOut = mine && ChatPalette.lightBubble(ChatPalette.outgoingBubble(palette));
+    final accent = isLightOut ? palette.end : (mine ? Colors.white : Tx.accent);
     final playFill = mine
-        ? (ChatPalette.lightBubble(ChatPalette.outgoingBubble(palette)) ? Colors.white : Colors.white.withAlpha(38))
-        : Tx.alpha(Tx.purple, .22);
-    final playIcon = mine && ChatPalette.lightBubble(ChatPalette.outgoingBubble(palette)) ? palette.end : (mine ? Colors.white : fg);
+        ? (isLightOut ? Colors.white : Colors.white.withAlpha(36))
+        : Tx.alpha(Tx.accent, .16);
+    final playIcon = isLightOut ? palette.end : (mine ? Colors.white : Tx.accent);
+    final pillBg = mine
+        ? (isLightOut ? Colors.black.withAlpha(18) : Colors.white.withAlpha(36))
+        : (Tx.isDark ? Colors.white.withAlpha(22) : Colors.black.withAlpha(16));
+
     return SizedBox(
-      width: 210,
+      width: 238,
       child: ListenableBuilder(
         listenable: songPlayer,
         builder: (context, _) {
           final active = songPlayer.currentKey == playKey;
           final playing = songPlayer.isPlaying(playKey);
           final loading = songPlayer.isLoading(playKey);
-          return Row(children: [
+          final speed = songPlayer.speed;
+          return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             GestureDetector(
               onTap: () => _toggle(context),
               child: Container(
-                width: 34,
-                height: 34,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: playFill),
                 child: loading
-                    ? Padding(padding: const EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2, color: playIcon))
-                    : Icon(playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, color: playIcon, size: 16),
+                    ? Padding(padding: const EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2, color: playIcon))
+                    : Icon(playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, color: playIcon, size: 18),
               ),
             ),
             const SizedBox(width: 10),
@@ -916,14 +1093,44 @@ class VoicePlayer extends StatelessWidget {
               child: StreamBuilder<Duration>(
                 stream: active ? songPlayer.position : null,
                 builder: (context, snap) {
-                  final total = (songPlayer.duration?.inMilliseconds ?? voice.duration * 1000).toDouble();
-                  final pos = active ? (snap.data?.inMilliseconds ?? 0).toDouble() : 0.0;
-                  final progress = total <= 0 ? 0.0 : (pos / total).clamp(0.0, 1.0).toDouble();
-                  return Row(children: [
-                    Expanded(child: CustomPaint(size: const Size(double.infinity, 26), painter: _WavePainter(progress, fg, voice.duration + playKey.length))),
-                    const SizedBox(width: 8),
-                    Text(clock(active && pos > 0 ? pos / 1000 : voice.duration), style: Tx.body(12, weight: FontWeight.w600, color: fg)),
-                  ]);
+                  final totalMs = (songPlayer.duration?.inMilliseconds ?? voice.duration * 1000).toDouble();
+                  final posMs = active ? (snap.data?.inMilliseconds ?? 0).toDouble() : 0.0;
+                  final progress = totalMs <= 0 ? 0.0 : (posMs / totalMs).clamp(0.0, 1.0).toDouble();
+                  void seekAt(double dx, double width) {
+                    if (!active || width <= 0 || totalMs <= 0) return;
+                    final f = (dx / width).clamp(0.0, 1.0);
+                    songPlayer.seek(Duration(milliseconds: (totalMs * f).round()));
+                  }
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LayoutBuilder(
+                        builder: (_, box) => GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (d) => seekAt(d.localPosition.dx, box.maxWidth),
+                          onHorizontalDragUpdate: (d) => seekAt(d.localPosition.dx, box.maxWidth),
+                          child: SizedBox(
+                            height: 28,
+                            width: double.infinity,
+                            child: CustomPaint(
+                              painter: _WavePainter(progress, accent, fg.withAlpha(80), voice.duration + playKey.length, showThumb: active || progress > 0),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(children: [
+                        Text(
+                          clock(active && posMs > 0 ? posMs / 1000 : voice.duration),
+                          style: Tx.body(11.5, weight: FontWeight.w600, color: fg.withAlpha(190)),
+                        ),
+                        const Spacer(),
+                        _SpeedPill(label: _speedLabel(speed), fast: speed > 1.0, fg: fg, idleBg: pillBg),
+                      ]),
+                    ],
+                  );
                 },
               ),
             ),
@@ -934,30 +1141,141 @@ class VoicePlayer extends StatelessWidget {
   }
 }
 
+/// Pastilla de velocidad (1× → 1.5× → 2×): rebote con resorte, número que sube, onda expansiva y degradado de marca.
+class _SpeedPill extends StatefulWidget {
+  const _SpeedPill({required this.label, required this.fast, required this.fg, required this.idleBg});
+
+  final String label;
+  final bool fast;
+  final Color fg;
+  final Color idleBg;
+
+  @override
+  State<_SpeedPill> createState() => _SpeedPillState();
+}
+
+class _SpeedPillState extends State<_SpeedPill> with TickerProviderStateMixin {
+  late final AnimationController _pop = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+  late final AnimationController _ring = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+
+  late final Animation<double> _scale = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 1.0, end: .82).chain(CurveTween(curve: Curves.easeOut)), weight: 25),
+    TweenSequenceItem(tween: Tween(begin: .82, end: 1.0).chain(CurveTween(curve: Curves.elasticOut)), weight: 75),
+  ]).animate(_pop);
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    _ring.dispose();
+    super.dispose();
+  }
+
+  void _tap() {
+    HapticFeedback.selectionClick();
+    _pop.forward(from: 0);
+    _ring.forward(from: 0);
+    songPlayer.cycleSpeed();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = MediaQuery.of(context).disableAnimations;
+    return GestureDetector(
+      onTap: _tap,
+      behavior: HitTestBehavior.opaque,
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+        if (!reduce)
+          AnimatedBuilder(
+            animation: _ring,
+            builder: (_, __) {
+              if (_ring.value == 0 || _ring.value == 1) return const SizedBox.shrink();
+              final t = Curves.easeOutCubic.transform(_ring.value);
+              return IgnorePointer(
+                child: Transform.scale(
+                  scale: 1 + t * .9,
+                  child: Container(
+                    width: 38,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Tx.alpha(Tx.brandColors.mid, (1 - t) * .7), width: 2 * (1 - t) + .5),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ScaleTransition(
+          scale: reduce ? const AlwaysStoppedAnimation(1.0) : _scale,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            constraints: const BoxConstraints(minWidth: 34),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+            decoration: BoxDecoration(
+              gradient: widget.fast ? Tx.brand : null,
+              color: widget.fast ? null : widget.idleBg,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: widget.fast ? [BoxShadow(color: Tx.alpha(Tx.purple, .35), blurRadius: 10, offset: const Offset(0, 3))] : null,
+            ),
+            child: AnimatedSwitcher(
+              duration: Duration(milliseconds: reduce ? 120 : 260),
+              switchInCurve: Curves.easeOutBack,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) => reduce
+                  ? FadeTransition(opacity: anim, child: child)
+                  : FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(begin: const Offset(0, .6), end: Offset.zero).animate(anim),
+                        child: child,
+                      ),
+                    ),
+              child: Text(
+                widget.label,
+                key: ValueKey(widget.label),
+                textAlign: TextAlign.center,
+                style: Tx.body(11, weight: FontWeight.w800, color: widget.fast ? Colors.white : widget.fg),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _WavePainter extends CustomPainter {
-  _WavePainter(this.progress, this.color, this.seed);
+  _WavePainter(this.progress, this.activeColor, this.inactiveColor, this.seed, {this.showThumb = false});
 
   final double progress;
-  final Color color;
+  final Color activeColor;
+  final Color inactiveColor;
   final int seed;
+  final bool showThumb;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const bars = 26;
+    const bars = 30;
     final gap = size.width / bars;
     for (var i = 0; i < bars; i++) {
-      final h = (((i * 7 + seed) * 31) % 17 + 5) / 22 * size.height;
+      final h = (((i * 7 + seed) * 31) % 17 + 4) / 21 * (size.height - 6);
       final paint = Paint()
-        ..color = i / bars <= progress ? color : color.withAlpha(90)
-        ..strokeWidth = 2.4
+        ..color = i / bars <= progress ? activeColor : inactiveColor
+        ..strokeWidth = 2.3
         ..strokeCap = StrokeCap.round;
       final x = i * gap + gap / 2;
       canvas.drawLine(Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), paint);
     }
+    if (showThumb) {
+      final tx = (progress * size.width).clamp(4.5, size.width - 4.5);
+      canvas.drawCircle(Offset(tx, size.height / 2), 4.5, Paint()..color = activeColor);
+    }
   }
 
   @override
-  bool shouldRepaint(_WavePainter old) => old.progress != progress || old.color != color;
+  bool shouldRepaint(_WavePainter old) =>
+      old.progress != progress || old.activeColor != activeColor || old.inactiveColor != inactiveColor || old.showThumb != showThumb;
 }
 
 /// Publicación o reel compartido: al tocarlo se abre (los reels en Reels). Si ya no se puede ver, lo dice.
@@ -1140,12 +1458,60 @@ class _GridPainter extends CustomPainter {
 }
 
 /// Aviso centrado dentro del chat (p. ej. «activó los mensajes temporales»).
+/// Aviso al comienzo de un chat cifrado (como WhatsApp). Toca para ver el código de seguridad.
+class EncryptedChatNotice extends StatelessWidget {
+  const EncryptedChatNotice({super.key, this.onTap, this.group = false});
+
+  final VoidCallback? onTap;
+  final bool group;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Tx.isDark ? const Color(0xFFFCD34D) : const Color(0xFF8A5A00);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 24),
+      child: Center(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 330),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: Tx.isDark ? Tx.alpha(Tx.warning, .14) : const Color(0xFFFFF4CC),
+              borderRadius: BorderRadius.circular(Tx.radiusMd),
+              border: Border.all(color: Tx.alpha(Tx.warning, Tx.isDark ? .28 : .35)),
+            ),
+            child: Text.rich(
+              TextSpan(children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(padding: const EdgeInsets.only(right: 5), child: Icon(CupertinoIcons.lock_fill, size: 12, color: ink)),
+                ),
+                TextSpan(
+                  text: group
+                      ? tr('Los mensajes y archivos de este grupo están cifrados de extremo a extremo. ')
+                      : tr('Los mensajes y archivos de este chat están cifrados de extremo a extremo. '),
+                ),
+                if (onTap != null) TextSpan(text: tr('Toca para más información.'), style: Tx.body(12.5, weight: FontWeight.w700, color: ink)),
+              ]),
+              textAlign: TextAlign.center,
+              style: Tx.body(12.5, color: ink, height: 1.38),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class SystemNote extends StatelessWidget {
-  const SystemNote({super.key, required this.text, required this.onWallpaper, this.code});
+  const SystemNote({super.key, required this.text, required this.onWallpaper, this.code, this.onEncryptedTap, this.group = false});
 
   final String text;
   final bool onWallpaper;
   final String? code;
+  final VoidCallback? onEncryptedTap;
+  final bool group;
 
   @override
   Widget build(BuildContext context) {
@@ -1211,15 +1577,15 @@ class _ReactionOptionState extends State<ReactionOption> with SingleTickerProvid
           scale: _press.value.clamp(0.85, 1.15),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 180),
-            width: 46,
-            height: 46,
+            width: 42,
+            height: 42,
+            margin: const EdgeInsets.symmetric(horizontal: 1),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: widget.selected ? Tx.alpha(Tx.accent, .28) : Tx.alpha(Tx.surface4, .6),
-              border: widget.selected ? Border.all(color: Tx.alpha(Tx.accent, .45)) : null,
+              color: widget.selected ? Tx.alpha(Tx.isDark ? Colors.white : Colors.black, .1) : (widget.emoji == null ? Tx.alpha(Tx.isDark ? Colors.white : Colors.black, .06) : Colors.transparent),
             ),
-            child: widget.emoji != null ? Text(widget.emoji!, style: const TextStyle(fontSize: 30)) : Icon(widget.icon, color: Tx.muted, size: 22),
+            child: widget.emoji != null ? Text(widget.emoji!, style: const TextStyle(fontSize: 28)) : Icon(widget.icon, color: Tx.muted, size: 20),
           ),
         ),
       ),

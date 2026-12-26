@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -23,6 +24,7 @@ import '../browser/browser_screen.dart';
 import '../communities/communities_screen.dart';
 import '../communities/community_widgets.dart';
 import '../home/home_shell.dart';
+import '../messages/group_screens.dart';
 import '../music/music_screen.dart';
 import '../reels/reels_screen.dart';
 import 'explore_lives_viewer.dart';
@@ -315,6 +317,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     final people = asList(data['people'], User.fromJson);
     final tags = asList(data['hashtags'], Hashtag.fromJson);
     final communities = asList(data['communities'], Community.fromJson);
+    final groups = asList(data['groups'], (j) => Map<String, dynamic>.from(j));
     final media = asList(data['media'], Post.fromJson).where((p) => p.media.isNotEmpty).toList();
     final featured = asList(data['featured'], Post.fromJson);
 
@@ -322,7 +325,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
       controller: _scroll,
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
-        CupertinoSliverRefreshControl(onRefresh: _load),
+        TxSliverRefresh(onRefresh: _load),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
@@ -549,6 +552,18 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
             ),
           ),
+        ],
+        if (groups.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: SectionTitle(
+              tr('Grupos para ti'),
+              trailing: GestureDetector(
+                onTap: () => push(context, const PublicGroupsScreen()),
+                child: Text(tr('Ver todos'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent)),
+              ),
+            ),
+          ),
+          ...groups.take(5).map((g) => SliverToBoxAdapter(child: PublicGroupTile(group: g))),
         ],
         if (media.isNotEmpty) ...[
           SliverToBoxAdapter(child: SectionTitle(tr('Multimedia'))),

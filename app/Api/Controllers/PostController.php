@@ -28,7 +28,7 @@ final class PostController extends ApiController
      * «Para ti» se ordena por intereses (hashtags de lo que la persona mira, comenta, guarda o comparte) y pagina
      * con page + seed (los dos vienen en next).
      * Al terminarse la pestaña, next lleva more=1 y el feed sigue con sugerencias (meta.suggested en su primera
-     * página). meta.sponsored = {position, ad}: anuncio de OND-ADS para mostrar tras esa cantidad de publicaciones.
+     * página). meta.sponsored = {position, ad}: anuncio de ODA-DS para mostrar tras esa cantidad de publicaciones.
      */
     public function feed(): never
     {
@@ -49,7 +49,7 @@ final class PostController extends ApiController
                 $sponsoredOut = ['position' => $sponsored['position'], 'ad' => Present::ad($sponsored['ad'])];
             }
         } catch (Throwable $e) {
-            error_log('[OND-ADS] feed sponsored: ' . $e->getMessage());
+            error_log('[ODA-DS] feed sponsored: ' . $e->getMessage());
         }
         Reply::ok(Present::posts($result['posts']), [
             'next'      => $result['next'],
@@ -268,7 +268,8 @@ final class PostController extends ApiController
     {
         $user = $this->user();
         $media = null;
-        if (!empty($_FILES['image']['error']) && (int) $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $imgErr = (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (isset($_FILES['image']) && $imgErr !== UPLOAD_ERR_NO_FILE) {
             try {
                 $stored = \Trevix\Services\MediaUpload::storeCommentImage('image');
                 $media = ['path' => (string) $stored['path'], 'width' => (int) $stored['width'], 'height' => (int) $stored['height']];
@@ -291,11 +292,19 @@ final class PostController extends ApiController
             'user_id'    => (int) $user['id'],
             'parent_id'  => $result['parent_id'],
             'body'       => $result['body'],
+            'is_edited'  => false,
             'gif'        => $result['gif'],
             'media'      => $result['media'],
             'created_at' => date('Y-m-d H:i:s'),
             'user'       => $user,
         ], $result['post_owner_id']));
+    }
+
+    /** PATCH /comments/{id} {body} — editar texto propio (sin límite de tiempo). */
+    public function editComment(string $id): never
+    {
+        $result = CommentService::edit($this->uid(), (int) $id, Input::str('body', false));
+        Reply::ok(Present::comment($result['comment'], $result['post_owner_id']));
     }
 
     /**

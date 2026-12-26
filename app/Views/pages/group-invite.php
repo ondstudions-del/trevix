@@ -8,9 +8,13 @@ use Trevix\Core\Auth;
  * @var string $code
  * @var array  $group
  * @var int    $members
- * @var string $state  none | requested | member
+ * @var string $state        none | requested | member
+ * @var bool   $isAndroid
+ * @var string $playStoreUrl
  */
 $public = ($group['visibility'] ?? 'private') === 'public';
+$isAndroid = !empty($isAndroid);
+$playStoreUrl = (string) ($playStoreUrl ?? 'https://play.google.com/store/apps/details?id=com.ondsc.trevix');
 $face = ['display_name' => $group['title'], 'username' => 'g' . $group['id'], 'avatar_path' => $group['avatar_path'] ?? null];
 ?>
 <header class="page-header">
@@ -28,7 +32,7 @@ $face = ['display_name' => $group['title'], 'username' => 'g' . $group['id'], 'a
     <?php endif; ?>
     <div class="group-invite__body">
         <?= avatar($face, 'xl', 'group-invite__avatar') ?>
-        <h2 class="group-invite__title"><?= e($group['title']) ?></h2>
+        <h2 class="group-invite__title"><?= e($group['title']) ?> <?= !empty($group['is_verified']) ? icon('badge-check', 'verified', t('Grupo verificado')) : '' ?></h2>
         <p class="group-invite__meta">
             <?= icon($public ? 'users' : 'lock') ?>
             <?= e($public ? t('Grupo público') : t('Grupo privado')) ?> · <?= e(compact_number($members)) ?> <?= plural($members, 'participante', 'participantes') ?>
@@ -38,6 +42,18 @@ $face = ['display_name' => $group['title'], 'username' => 'g' . $group['id'], 'a
         <?php endif; ?>
         <?php if (!empty($group['e2ee'])): ?>
             <p class="group-invite__note"><?= icon('lock') ?> <?= e(t('Los mensajes de este grupo están cifrados de extremo a extremo: se leen en la app TREVIX.')) ?></p>
+        <?php endif; ?>
+
+        <?php if ($isAndroid): ?>
+            <div class="group-invite__android" role="note">
+                <p class="group-invite__android-text">
+                    <?= icon('smartphone') ?>
+                    <span><?= e(t('Para entrar en este grupo debes descargar la app TREVIX en Google Play Store e iniciar sesión.')) ?></span>
+                </p>
+                <a class="btn btn--primary" href="<?= e($playStoreUrl) ?>" target="_blank" rel="noopener noreferrer">
+                    <?= icon('download') ?> <?= e(t('Descargar en Google Play')) ?>
+                </a>
+            </div>
         <?php endif; ?>
 
         <div class="group-invite__actions">

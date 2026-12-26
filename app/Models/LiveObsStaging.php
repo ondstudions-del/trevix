@@ -37,6 +37,12 @@ final class LiveObsStaging extends Model
         self::execute('DELETE FROM live_obs_staging WHERE host_user_id = ?', [$hostId]);
     }
 
+    /** Vacía todo el staging OBS (tras liberar cuota Ingress en LiveKit). */
+    public static function clearAll(): void
+    {
+        self::execute('DELETE FROM live_obs_staging');
+    }
+
     /** @return list<string> */
     public static function allIngressIds(): array
     {

@@ -12,14 +12,25 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance().then((prefs) {
       _muted = prefs.getBool(_prefKey) ?? false;
+      _prefsReady = true;
+      if (_muted) {
+        for (final key in List<String>.from(_visible)) {
+          songPlayer.stop(key);
+        }
+      }
       notifyListeners();
-    }).catchError((_) {});
+      _sync();
+    }).catchError((_) {
+      _prefsReady = true;
+      _sync();
+    });
   }
 
   static final FeedSound instance = FeedSound._();
   static const _prefKey = 'feed_sound_muted';
 
   bool _muted = false;
+  bool _prefsReady = false;
   bool _foreground = true;
 
   /// Publicaciones a la vista con canción, de la que apareció antes a la última.
@@ -32,7 +43,10 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
     if (!song.available || song.audioUrl.isEmpty) return;
     songPlayer.prefetch(song);
     _songs[key] = song;
-    if (_visible.isNotEmpty && _visible.last == key) return;
+    if (_visible.isNotEmpty && _visible.last == key) {
+      if (_muted || !_prefsReady) songPlayer.stop(key);
+      return;
+    }
     _visible
       ..remove(key)
       ..add(key);
@@ -63,7 +77,7 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _sync() {
-    if (_muted || !_foreground || _visible.isEmpty) return;
+    if (!_prefsReady || _muted || !_foreground || _visible.isEmpty) return;
     final key = _visible.last;
     final song = _songs[key];
     if (song == null || songPlayer.currentKey == key) return;

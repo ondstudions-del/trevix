@@ -10,7 +10,7 @@ use Trevix\Core\Request;
 use Trevix\Services\AdService;
 use Trevix\Services\MediaUpload;
 
-/** OND-ADS: crear anuncios (se pagan con el monedero), mis anuncios, cancelar y toques en las tarjetas del feed. */
+/** ODA-DS: crear anuncios (se pagan con el monedero), mis anuncios, cancelar y toques en las tarjetas del feed. */
 final class AdController extends ApiController
 {
     /** GET /ads — precio por día, personas por día, saldo y lo que se puede promocionar. */

@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -185,7 +186,7 @@ class _SummaryState extends State<_Summary> {
       if (data['pending_verifications'] != null) ('Verificados por revisar', 'pending_verifications', CupertinoIcons.checkmark_seal_fill, Tx.blue400),
     ];
     final values = {...stats, 'pending_verifications': data['pending_verifications']};
-    return RefreshIndicator(
+    return TxRefresh(
       onRefresh: _load,
       color: Tx.accentSoft,
       child: ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 60), children: [
@@ -874,8 +875,10 @@ class _VerificationReview extends StatefulWidget {
 }
 
 class _VerificationReviewState extends State<_VerificationReview> {
+  String _kind = 'users';
   String _status = 'pending';
   Map<String, int> _counts = {};
+  Map<String, int> _entityPending = {};
   final Set<int> _busy = {};
   late Paged<Json> _list = _make();
 
@@ -886,21 +889,194 @@ class _VerificationReviewState extends State<_VerificationReview> {
     'cancelled': 'Canceladas',
   };
 
-  Paged<Json> _make() => Paged<Json>('admin/verification', (j) => j, query: {'status': _status}, onMeta: (meta) {
+  bool get _entities => _kind == 'entities';
+
+  Paged<Json> _make() => Paged<Json>(_entities ? 'admin/entity-verification' : 'admin/verification', (j) => j, query: {'status': _status}, onMeta: (meta) {
         final counts = asMap(meta['counts']).map((k, v) => MapEntry(k, asInt(v)));
         Future.microtask(() {
           if (mounted) setState(() => _counts = counts);
         });
       });
 
-  void _switch(String status) {
-    if (status == _status) return;
+  @override
+  void initState() {
+    super.initState();
+    _loadEntityPending();
+  }
+
+  Future<void> _loadEntityPending() async {
+    try {
+      final res = await api.get('admin/entity-verification', {'status': 'pending', 'per_page': '1'});
+      final counts = asMap(res.meta['counts']).map((k, v) => MapEntry(k, asInt(v)));
+      if (mounted) setState(() => _entityPending = counts);
+    } catch (_) {}
+  }
+
+  void _switch(String status, {String? kind}) {
+    if (status == _status && (kind == null || kind == _kind)) return;
     final old = _list;
     setState(() {
       _status = status;
+      if (kind != null) {
+        _kind = kind;
+        _counts = {};
+      }
       _list = _make();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  Future<void> _actEntity(Json r, bool approve) async {
+    final id = asInt(r['id']);
+    final isGroup = asStr(r['subject_type']) == 'group';
+    final name = asStr(isGroup ? r['group_title'] : r['community_name']);
+    final text = await prompt(
+      context,
+      approve ? tr('Verificar «{name}»', {'name': name}) : tr('Rechazar «{name}»', {'name': name}),
+      hint: approve ? tr('Nota interna (opcional)') : tr('Motivo (lo verá el administrador)'),
+      action: approve ? tr('Verificar') : tr('Rechazar'),
+      maxLength: 255,
+      required: !approve,
+    );
+    if (text == null || !mounted) return;
+    setState(() => _busy.add(id));
+    try {
+      final res = await api.post('admin/entity-verification/$id/${approve ? 'approve' : 'reject'}', {
+        if (approve && text.isNotEmpty) 'note': text,
+        if (!approve) 'reason': text,
+      });
+      if (!mounted) return;
+      toast(context, '${res.map['message'] ?? tr('Listo.')}');
+      _list.remove((x) => asInt(x['id']) == id);
+      setState(() {
+        _counts['pending'] = ((_counts['pending'] ?? 1) - 1).clamp(0, 1 << 30);
+        _entityPending['pending'] = ((_entityPending['pending'] ?? 1) - 1).clamp(0, 1 << 30);
+      });
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _busy.remove(id));
+  }
+
+  void _openEntity(Json r) {
+    if (asStr(r['subject_type']) == 'group') {
+      final code = asStr(r['group_invite_code']);
+      if (code.isNotEmpty) openGroupInvite(context, code);
+    } else {
+      final slug = asStr(r['community_slug']);
+      if (slug.isNotEmpty) openCommunity(context, slug);
+    }
+  }
+
+  Widget _entityItem(Json r) {
+    final id = asInt(r['id']);
+    final isGroup = asStr(r['subject_type']) == 'group';
+    final name = asStr(isGroup ? r['group_title'] : r['community_name'], isGroup ? tr('Grupo eliminado') : tr('Comunidad eliminada'));
+    final avatar = asStrOrNull(isGroup ? r['group_avatar'] : r['community_avatar']);
+    final members = asInt(isGroup ? r['group_members'] : r['community_members']);
+    final description = asStrOrNull(isGroup ? r['group_description'] : r['community_description']);
+    final already = asBool(isGroup ? r['group_verified'] : r['community_verified']);
+    final requester = User.fromJson({
+      'id': r['requester_id'],
+      'username': r['requester_username'],
+      'display_name': r['requester_name'],
+      'avatar_url': r['requester_avatar'],
+    });
+    final note = asStrOrNull(r['note']);
+    final decision = asStrOrNull(r['decision_note']);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Tx.surface1, borderRadius: BorderRadius.circular(18), border: Border.all(color: Tx.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openEntity(r),
+          child: Row(children: [
+            SizedBox(
+              width: 52,
+              height: 52,
+              child: Stack(clipBehavior: Clip.none, children: [
+                (avatar ?? '').isNotEmpty
+                    ? NetImage(avatar, width: 52, height: 52, radius: isGroup ? 26 : Tx.radiusMd)
+                    : Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          gradient: Tx.brand,
+                          borderRadius: BorderRadius.circular(isGroup ? 26 : Tx.radiusMd),
+                        ),
+                        child: Icon(isGroup ? CupertinoIcons.chat_bubble_2_fill : CupertinoIcons.person_3_fill, color: Colors.white, size: 24),
+                      ),
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(color: Tx.surface1, shape: BoxShape.circle),
+                    child: Icon(isGroup ? CupertinoIcons.chat_bubble_2_fill : CupertinoIcons.person_3_fill, size: 13, color: Tx.accent),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700))),
+                  if (already) ...[
+                    const SizedBox(width: 4),
+                    Icon(CupertinoIcons.checkmark_seal_fill, size: 15, color: Tx.blue400),
+                  ],
+                ]),
+                Text(
+                  '${isGroup ? tr('Grupo') : tr('Comunidad')} · ${plural(members, 'miembro', 'miembros')}',
+                  style: Tx.body(12.5, color: Tx.accent),
+                ),
+                Text(timeAgo(asDate(r['created_at'])), style: Tx.body(12, color: Tx.subtle)),
+              ]),
+            ),
+            Icon(CupertinoIcons.chevron_forward, size: 16, color: Tx.subtle),
+          ]),
+        ),
+        if (description != null && description.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(description.trim(), maxLines: 3, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted, height: 1.35)),
+          ),
+        const SizedBox(height: 10),
+        GestureDetector(
+          onTap: () => openProfile(context, requester.username),
+          child: Row(children: [
+            Avatar(user: requester, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(tr('Lo pidió @{user}', {'user': requester.username}),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted)),
+            ),
+          ]),
+        ),
+        if (note != null && note.trim().isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 8), child: Text(note.trim(), style: Tx.body(13.5, height: 1.35))),
+        if (decision != null && decision.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('${tr('Nota: {note}', {'note': decision.trim()})}${r['reviewer_username'] != null ? ' (@${r['reviewer_username']})' : ''}',
+                style: Tx.body(12.5, color: Tx.muted)),
+          ),
+        if (_status == 'pending') ...[
+          const SizedBox(height: 10),
+          if (_busy.contains(id))
+            const Center(child: CupertinoActivityIndicator())
+          else
+            Row(children: [
+              Expanded(child: SoftButton(label: tr('Rechazar'), icon: CupertinoIcons.xmark, color: Tx.danger, onPressed: () => _actEntity(r, false))),
+              const SizedBox(width: 10),
+              Expanded(child: GradientButton(label: tr('Verificar'), icon: CupertinoIcons.checkmark_seal_fill, height: 40, onPressed: () => _actEntity(r, true))),
+            ]),
+        ],
+      ]),
+    );
   }
 
   @override
@@ -940,9 +1116,37 @@ class _VerificationReviewState extends State<_VerificationReview> {
 
   @override
   Widget build(BuildContext context) {
+    final entityPending = _entityPending['pending'] ?? 0;
     return PagedView<Json>(
       paged: _list,
       header: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<String>(
+                groupValue: _kind,
+                onValueChanged: (v) {
+                  if (v != null) _switch('pending', kind: v);
+                },
+                children: {
+                  'users': Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(tr('Perfiles'), style: Tx.body(13.5, weight: FontWeight.w600)),
+                  ),
+                  'entities': Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      entityPending > 0 ? '${tr('Grupos y comunidades')} ($entityPending)' : tr('Grupos y comunidades'),
+                      style: Tx.body(13.5, weight: FontWeight.w600),
+                    ),
+                  ),
+                },
+              ),
+            ),
+          ),
+        ),
         SliverToBoxAdapter(
           child: SizedBox(
             height: 54,
@@ -970,6 +1174,7 @@ class _VerificationReviewState extends State<_VerificationReview> {
         title: _status == 'pending' ? tr('No hay solicitudes por revisar') : tr('Sin solicitudes'),
       ),
       itemBuilder: (context, r, _) {
+        if (_entities) return _entityItem(r);
         final id = asInt(r['id']);
         final user = User.fromJson({...r, 'id': r['user_id'], 'avatar_url': r['avatar_path']});
         final checks = r['checks_now'] is List ? asList(r['checks_now'], (j) => j) : const <Json>[];

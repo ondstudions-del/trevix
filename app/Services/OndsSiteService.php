@@ -8,7 +8,7 @@ use Trevix\Models\OndsSiteStats;
 use Trevix\Models\Post;
 use Trevix\Models\User;
 
-/** Portal oficial OND-S: novedades de @onds, SEO y estadísticas de visitas. */
+/** Portal oficial OOODAAA: novedades de @onds, SEO y estadísticas de visitas. */
 final class OndsSiteService
 {
     public static function config(): array

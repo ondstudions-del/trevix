@@ -13,12 +13,14 @@ import '../../core/nav.dart';
 import '../../core/paged.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/twemoji.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/emoji_picker.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/mention_field.dart';
 import '../../widgets/paged_view.dart';
+import '../../widgets/animated_emoji.dart';
 import '../post/post_screen.dart';
 
 /// Comentarios de un reel en una hoja sobre el video (sin salir de Reels), con emojis rápidos y el teclado de emojis.
@@ -73,6 +75,10 @@ class _ReelCommentsState extends State<_ReelComments> {
   }
 
   void _insert(String emoji) {
+    if (!TwemojiCatalog.isAllowed(emoji)) {
+      toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      return;
+    }
     final sel = _input.selection;
     final text = _input.text;
     final start = sel.isValid ? sel.start : text.length;
@@ -95,7 +101,13 @@ class _ReelCommentsState extends State<_ReelComments> {
   }
 
   Future<void> _send() async {
-    final text = _input.text.trim();
+    final raw = _input.text.trim();
+    final cleaned = TwemojiCatalog.sanitize(raw);
+    if (cleaned != raw && mounted) {
+      toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      _input.value = TextEditingValue(text: cleaned, selection: TextSelection.collapsed(offset: cleaned.length));
+    }
+    final text = cleaned.trim();
     final gif = _gif;
     final photo = _photo;
     if ((text.isEmpty && gif == null && photo == null) || _sending) return;
@@ -163,6 +175,51 @@ class _ReelCommentsState extends State<_ReelComments> {
     }
   }
 
+  void _replaceComment(Comment updated) {
+    setState(() {
+      final i = _comments.items.indexWhere((x) => x.id == updated.id);
+      if (i >= 0) {
+        _comments.items[i] = updated;
+      } else {
+        for (final root in _comments.items) {
+          final j = root.replies.indexWhere((x) => x.id == updated.id);
+          if (j >= 0) root.replies[j] = updated;
+        }
+      }
+    });
+    _comments.changed();
+  }
+
+  Future<void> _edit(Comment c) async {
+    final controller = TextEditingController(text: c.body);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Editar comentario')),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 5,
+          maxLength: context.read<AppState>().limit('comment_body', 1000),
+          decoration: InputDecoration(hintText: tr('Comentario')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancelar'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: Text(tr('Guardar'))),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (next == null || next == c.body.trim() || !mounted) return;
+    try {
+      final res = await api.patch('comments/${c.id}', {'body': next});
+      _replaceComment(Comment.fromJson(res.map));
+      if (mounted) toast(context, tr('Comentario actualizado.'));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   void _reply(Comment c) {
     setState(() {
       _replyTo = c;
@@ -205,7 +262,7 @@ class _ReelCommentsState extends State<_ReelComments> {
                   controller: scroll,
                   padding: const EdgeInsets.only(bottom: 12),
                   empty: EmptyState(icon: CupertinoIcons.chat_bubble_2, title: tr('Sé el primero en comentar'), message: tr('Toca un emoji para empezar.')),
-                  itemBuilder: (context, c, _) => CommentTile(comment: c, onReply: _reply, onDelete: _delete),
+                  itemBuilder: (context, c, _) => CommentTile(comment: c, onReply: _reply, onDelete: _delete, onEdit: _edit),
                 ),
               ),
             ),
@@ -229,9 +286,13 @@ class _ReelCommentsState extends State<_ReelComments> {
           height: 40,
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
             for (final e in quickEmojis)
-              GestureDetector(
-                onTap: () => _insert(e),
-                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(e, style: const TextStyle(fontSize: 26))),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: EmojiKeyCell(emoji: e, size: 26, onPick: _insert),
+                ),
               ),
           ]),
         ),
@@ -273,6 +334,13 @@ class _ReelCommentsState extends State<_ReelComments> {
               maxLength: context.read<AppState>().limit('comment_body', 1000),
               textCapitalization: TextCapitalization.sentences,
               style: Tx.body(15),
+              inputFormatters: [
+                TrevixEmojiInputFormatter(
+                  onStripped: () {
+                    if (mounted) toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+                  },
+                ),
+              ],
               onTap: () => setState(() => _emojis = false),
               decoration: fieldDecoration(reply != null ? tr('Escribe tu respuesta…') : tr('Añade un comentario…')).copyWith(
                 counterText: '',
@@ -285,12 +353,12 @@ class _ReelCommentsState extends State<_ReelComments> {
                   if (gifs)
                     GestureDetector(
                       onTap: () async {
-                        final g = await pickGif(context);
+                        final g = await pickGif(context, stickersOnly: true);
                         if (g != null && mounted) setState(() => _gif = g);
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Text('GIF', style: Tx.body(12, weight: FontWeight.w800, color: Tx.accent)),
+                        child: Icon(CupertinoIcons.smiley_fill, size: 22, color: Tx.accent),
                       ),
                     ),
                   IconButton(

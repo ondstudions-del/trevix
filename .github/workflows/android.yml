@@ -57,10 +57,11 @@ jobs:
           if [[ "$v_alpha" =~ ^[0-9]+\.[0-9]+\.0$ ]]; then
             v_alpha="${v_alpha%.0}"
           fi
-          grep -q "version = 'Alpha $v_alpha'" lib/core/config.dart || {
-            echo "::error::AppConfig.version no coincide (esperado Alpha $v_alpha)"
-            exit 1
-          }
+          app_v=$(sed -nE "s/.*version = '([^']+)'.*/\1/p" lib/core/config.dart | head -n 1)
+          case "$app_v" in
+            *"$v"|*"$v_alpha") ;;
+            *) echo "::error::AppConfig.version ($app_v) no coincide con pubspec ($v)"; exit 1 ;;
+          esac
           echo "app=$v" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
 

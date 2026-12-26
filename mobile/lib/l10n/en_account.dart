@@ -169,7 +169,7 @@ const enAccount = <String, String>{
   'Soporte IX': 'IX Support',
   'Monedero': 'Wallet',
   'Regalos': 'Gifts',
-  'OND-ADS': 'OND-ADS',
+  'ODA-DS': 'ODA-DS',
   'Avisos push': 'Push notifications',
   'Acceso Anticipado': 'Early access',
   'Configuración': 'Settings',

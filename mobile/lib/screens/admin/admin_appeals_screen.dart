@@ -109,7 +109,11 @@ class _AdminAppealsScreenState extends State<AdminAppealsScreen> {
           final type = asStr(a['type']);
           return _AdminCard(
             title: '@${a['username']}',
-            subtitle: type == 'suspension' ? tr('Suspensión de cuenta') : tr('Advertencia'),
+            subtitle: switch (type) {
+              'suspension' => tr('Suspensión de cuenta'),
+              'deletion' => tr('Eliminación de cuenta'),
+              _ => tr('Advertencia'),
+            },
             meta: timeAgo(asDate(a['created_at'])),
             body: asStr(a['message']),
             onProfile: () => openProfile(context, asStr(a['username'])),

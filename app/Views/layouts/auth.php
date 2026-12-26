@@ -56,6 +56,7 @@ use Trevix\Core\View;
                 <a href="<?= e(url('legal.php', ['doc' => 'reembolsos'])) ?>"><?= e(t('Reembolsos')) ?></a>
                 <span>© <?= date('Y') ?> TREVIX</span>
             </nav>
+            <?php View::partial('ooodaaa-mark'); ?>
             <?php View::partial('lang-switch', ['class' => 'auth__lang']); ?>
         </main>
     </div>

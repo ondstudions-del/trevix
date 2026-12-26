@@ -156,7 +156,7 @@ final class MediaUpload
     }
 
     /**
-     * Imagen de un anuncio libre de OND-ADS.
+     * Imagen de un anuncio libre de ODA-DS.
      *
      * @throws RuntimeException con un mensaje apto para el usuario.
      */
@@ -170,7 +170,7 @@ final class MediaUpload
     }
 
     /**
-     * Video corto de un anuncio libre (OND-ADS).
+     * Video corto de un anuncio libre (ODA-DS).
      *
      * @throws RuntimeException con un mensaje apto para el usuario.
      */
@@ -195,8 +195,8 @@ final class MediaUpload
         $video = self::storeVideo(
             $file,
             $folder,
-            (int) Config::get('app.chat.video_max_bytes', 64 * 1024 * 1024),
-            (int) Config::get('app.chat.video_max_seconds', 180)
+            (int) Config::get('app.chat.video_max_bytes', 128 * 1024 * 1024),
+            (int) Config::get('app.chat.video_max_seconds', 300)
         );
         return $poster !== null && !$protected ? self::attachPoster($video, $poster, $folder) : $video;
     }

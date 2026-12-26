@@ -27,6 +27,7 @@ use Trevix\Services\AdService;
 use Trevix\Services\EarlyAccessService;
 use Trevix\Services\Fcm;
 use Trevix\Services\Guard;
+use Trevix\Services\MaintenanceService;
 use Trevix\Services\Moderation;
 use Trevix\Services\PushNotifier;
 
@@ -123,7 +124,7 @@ final class AdminController extends ApiController
         Reply::ok(Present::admin($page['items']), $this->nextPage($page['hasMore']));
     }
 
-    /** POST /admin/ads/{id}/approve | reject — revisión OND-ADS. */
+    /** POST /admin/ads/{id}/approve | reject — revisión ODA-DS. */
     public function adAction(string $id, string $action): never
     {
         $staff = $this->begin();
@@ -273,6 +274,7 @@ final class AdminController extends ApiController
         $changes = AppSetting::save($values);
         if ($changes !== []) {
             AuditLog::record((int) $staff['id'], 'settings.update', 'settings', null, $changes);
+            MaintenanceService::afterSettingsChange((int) $staff['id'], $changes);
         }
         Reply::ok([
             'message' => $changes !== [] ? 'Configuración guardada.' : 'No había cambios que guardar.',

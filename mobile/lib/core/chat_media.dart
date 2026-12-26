@@ -54,6 +54,11 @@ class ChatMedia {
 
   static Future<File?> cached(int conversationId, int messageId) async {
     final d = await dir(conversationId);
+    // Rutas conocidas primero (evita listar el directorio entero en cada mensaje).
+    for (final ext in const ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov', 'm4a', 'bin']) {
+      final hit = File('${d.path}/$messageId.$ext');
+      if (await hit.exists()) return hit;
+    }
     await for (final f in d.list()) {
       if (f is File && f.uri.pathSegments.last.startsWith('$messageId.')) return f;
     }
@@ -76,6 +81,24 @@ class ChatMedia {
         if (hit != null) return hit;
         final file = m.file;
         if (file == null) throw ApiException(404, 'gone', tr('Este archivo ya no está disponible.'));
+        if (file.encrypted && m.payload?.fileChunked == true) {
+          final key = m.payload?.fileKey;
+          if (key == null) throw ApiException(403, 'locked', tr('No se pudo descifrar este archivo.'));
+          final d = await dir(m.conversationId);
+          final sealed = '${d.path}/${m.id}.part';
+          final out = File('${d.path}/${m.id}.${extFor(m.payload?.mime)}');
+          try {
+            await api.download(file.url, sealed);
+            await e2ee.openFileChunked(sealed, out.path, key);
+          } catch (_) {
+            if (await out.exists()) await out.delete();
+            rethrow;
+          } finally {
+            final tmp = File(sealed);
+            if (await tmp.exists()) await tmp.delete();
+          }
+          return out;
+        }
         var bytes = await api.bytes(file.url);
         var mime = file.mime;
         if (file.encrypted) {

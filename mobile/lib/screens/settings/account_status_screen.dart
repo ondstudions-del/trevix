@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -61,7 +62,7 @@ class _AccountStatusScreenState extends State<AccountStatusScreen> {
       appBar: GlassBar(title: tr('Estado de la cuenta')),
       body: data == null
           ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const Loading())
-          : RefreshIndicator(onRefresh: _load, color: Tx.accentSoft, child: _content(data)),
+          : TxRefresh(onRefresh: _load, color: Tx.accentSoft, child: _content(data)),
     );
   }
 

@@ -20,7 +20,7 @@ return [
 
     // Responsable de TREVIX en los Términos y la Política de privacidad (legal.php). updated: fecha de la versión vigente.
     'legal' => [
-        'owner'   => 'OND-S',
+        'owner'   => 'OOODAAA',
         'founder' => 'Carlos Eduardo Solorzano Torres',
         'country' => 'Colombia',
         'email'   => 'soporte.trevix@ond-s.com',
@@ -38,7 +38,7 @@ return [
         'byperon_label'  => 'ByPeron',
         'byperon_search' => 'ByPeron',
         'byperon_intro'  => [
-            'ByPeron 4.0 es la línea de evolución de producto OND-S: experiencias conectadas, IA útil y plataformas que priorizan a las personas.',
+            'ByPeron 4.0 es la línea de evolución de producto OOODAAA: experiencias conectadas, IA útil y plataformas que priorizan a las personas.',
             'Cada versión mayor documenta betas, cambios de arquitectura y lanzamientos que luego llegan a TREVIX y a futuros productos del ecosistema.',
             'Aquí encontrarás comunicados oficiales de @onds y el historial de versiones posteriores a la 4.0.',
         ],
@@ -50,7 +50,10 @@ return [
 
     'session' => [
         'name'             => 'trevix_session',
-        'idle_timeout'     => 60 * 60 * 2,
+        // 0 = no cerrar la sesión web por inactividad (sigue regenerándose el id por seguridad).
+        'idle_timeout'     => 0,
+        // Cookie persistente 30 días: la web no te saca al cerrar el navegador tras un rato.
+        'cookie_lifetime'  => 60 * 60 * 24 * 30,
         'regenerate_after' => 60 * 15,
     ],
 
@@ -112,6 +115,8 @@ return [
             'report'            => ['max' => 20, 'window' => 60 * 60],
             // Solicitudes de verificado enviadas por usuario.
             'verification_request' => ['max' => 3, 'window' => 24 * 60 * 60],
+            // Solicitudes de verificado de comunidad o grupo (por administrador principal).
+            'entity_verification' => ['max' => 5, 'window' => 24 * 60 * 60],
             // Canciones enviadas a revisión por artista.
             'song_submit'       => ['max' => 10, 'window' => 24 * 60 * 60],
             // Búsquedas en catálogos externos (Audius, Free To Use, GIPHY) y canciones tomadas de ellos (por usuario).
@@ -133,6 +138,11 @@ return [
             // Traducciones de publicaciones con IA por persona (las ya traducidas se sirven de la copia guardada).
             'translate'         => ['max' => 60, 'window' => 60 * 60],
             'translate_daily'   => ['max' => 2000, 'window' => 24 * 60 * 60],
+            // Traducción automática de chats: llamadas a la IA (cada una traduce un lote de mensajes).
+            'chat_translate'       => ['max' => 300, 'window' => 60 * 60],
+            'chat_translate_daily' => ['max' => 6000, 'window' => 24 * 60 * 60],
+            // Vistas previas de enlaces (publicaciones y chats); las repetidas salen de la caché igual.
+            'link_preview'         => ['max' => 400, 'window' => 60 * 60],
             // Publicaciones revisadas por la IA (temas y +18) en total por minuto y por día, y predicciones de gustos
             // del feed en total al día (cada persona como mucho una al día).
             'content_ai'        => ['max' => 15, 'window' => 60],
@@ -147,10 +157,14 @@ return [
             // Regalos: compras para guardar y envíos por persona; cambios de la campana del perfil.
             'gift_buy'          => ['max' => 30, 'window' => 60 * 60],
             'gift_send'         => ['max' => 60, 'window' => 60 * 60],
+            // Regalos de Navidad: envíos (cada uno puede llevar varios regalos), árboles creados y aperturas.
+            'xmas_send'         => ['max' => 40, 'window' => 60 * 60],
+            'xmas_tree'         => ['max' => 6, 'window' => 60 * 60],
+            'xmas_open'         => ['max' => 300, 'window' => 60 * 60],
             'pet_emote_send'    => ['max' => 40, 'window' => 5 * 60],
             'pet_attention_push'=> ['max' => 4, 'window' => 6 * 3600],
             'profile_alert'     => ['max' => 60, 'window' => 60 * 60],
-            // OND-ADS: campañas creadas por persona.
+            // ODA-DS: campañas creadas por persona.
             'ad_create'         => ['max' => 10, 'window' => 60 * 60],
             // Cambios de nombre o portada de un sonido original propio; listas de reproducción (crear, editar,
             // agregar o quitar videos); señales de tiempo visto y de compartir para «Para ti» (por persona).
@@ -237,9 +251,9 @@ return [
         ],
         // Notas de voz de los chats: WAV PCM (navegador), M4A/AAC (app) o MP3; formato y duración se leen del archivo.
         'voice' => [
-            'max_bytes'   => 6 * 1024 * 1024,
+            'max_bytes'   => 10 * 1024 * 1024,
             'min_seconds' => 1,
-            'max_seconds' => 120,
+            'max_seconds' => 300,
         ],
     ],
 
@@ -359,6 +373,8 @@ return [
         'admin_page'        => 25,
         // Unidades de un regalo por compra; personas avisadas por la campana del perfil en cada publicación.
         'gift_buy_max'      => 20,
+        // Regalos de Navidad por envío.
+        'xmas_batch_max'    => 20,
         'profile_alerts_fanout' => 2000,
         'song_title'        => 100,
         'song_featuring'    => 120,
@@ -414,7 +430,7 @@ return [
             'rooftop'       => 'Azotea',
         ],
         // Reacciones rápidas predeterminadas (la primera es la del doble toque); cada persona puede cambiarlas.
-        'reactions'         => ['🖤', '😂', '😮', '😢', '😡', '👍'],
+        'reactions'         => ['❤️', '😂', '😮', '😢', '😡', '👍'],
         'max_quick_reactions' => 6,
         // Estilo del chat (color de las burbujas propias): lo eligen los dos en un chat o el administrador del grupo.
         'themes'            => [
@@ -440,10 +456,10 @@ return [
         'group_description_max' => 500,
         // Mensajes cifrados de extremo a extremo: largo máximo del texto cifrado (base64) y del archivo cifrado.
         'e2ee_body_max'     => 24000,
-        'e2ee_file_max'     => 64 * 1024 * 1024,
-        // Videos del chat (normales o de visualización única): peso y duración máximos.
-        'video_max_bytes'   => 64 * 1024 * 1024,
-        'video_max_seconds' => 180,
+        'e2ee_file_max'     => 1024 * 1024 * 1024 + 4 * 1024 * 1024,
+        // Videos del chat (normales o de visualización única): hasta 1 GB y de cualquier duración (0 = sin límite).
+        'video_max_bytes'   => 1024 * 1024 * 1024,
+        'video_max_seconds' => 0,
         // «Eliminar almacenamiento del chat»: borrar tus archivos enviados de más de N días.
         'storage_clean_days' => [30, 90],
     ],
@@ -467,7 +483,7 @@ return [
         'pages'     => [
             'post.php', 'profile.php', 'artist.php', 'community.php', 'music.php', 'explore.php',
             'event.php', 'events.php', 'g.php', 'messages.php', 'stories.php', 'playlist.php',
-            'livekit-live.php', 'livekit-call.php', 'notifications.php', 'wallet.php', 'gifts.php', 'ads.php',
+            'livekit-live.php', 'livekit-call.php', 'notifications.php', 'wallet.php', 'gifts.php', 'ads.php', 'xmas.php',
         ],
     ],
     'store' => [

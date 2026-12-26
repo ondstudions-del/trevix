@@ -4,6 +4,8 @@ import '../core/paged.dart';
 import '../models/models.dart';
 import '../widgets/post_card.dart';
 import 'common.dart';
+import 'skeleton.dart';
+import 'tx_refresh.dart';
 
 /// Lista paginada con «tirar para actualizar» al estilo iOS y carga automática al llegar al final.
 class PagedView<T> extends StatefulWidget {
@@ -17,6 +19,8 @@ class PagedView<T> extends StatefulWidget {
     this.controller,
     this.padding = const EdgeInsets.only(bottom: 120),
     this.onRefresh,
+    this.skeleton = false,
+    this.forceSkeleton = false,
   });
 
   final Paged<T> paged;
@@ -27,6 +31,8 @@ class PagedView<T> extends StatefulWidget {
   final ScrollController? controller;
   final EdgeInsets padding;
   final Future<void> Function()? onRefresh;
+  final bool skeleton;
+  final bool forceSkeleton;
 
   @override
   State<PagedView<T>> createState() => _PagedViewState<T>();
@@ -66,7 +72,7 @@ class _PagedViewState<T> extends State<PagedView<T>> {
         cacheExtent: 600,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
-          CupertinoSliverRefreshControl(onRefresh: _refresh),
+          TxSliverRefresh(onRefresh: _refresh),
           ...widget.header,
           ListenableBuilder(
             listenable: widget.paged,
@@ -75,6 +81,8 @@ class _PagedViewState<T> extends State<PagedView<T>> {
               itemBuilder: widget.itemBuilder,
               empty: widget.empty,
               privateState: widget.privateState,
+              skeleton: widget.skeleton,
+              forceSkeleton: widget.forceSkeleton,
             ),
           ),
           SliverPadding(padding: widget.padding),
@@ -86,15 +94,30 @@ class _PagedViewState<T> extends State<PagedView<T>> {
 
 /// Elementos de un Paged dentro de un CustomScrollView ajeno (perfil, comunidad…).
 class PagedSliver<T> extends StatelessWidget {
-  const PagedSliver({super.key, required this.paged, required this.itemBuilder, this.empty, this.privateState});
+  const PagedSliver({
+    super.key,
+    required this.paged,
+    required this.itemBuilder,
+    this.empty,
+    this.privateState,
+    this.skeleton = false,
+    this.forceSkeleton = false,
+  });
 
   final Paged<T> paged;
   final Widget Function(BuildContext context, T item, int index) itemBuilder;
   final Widget? empty;
   final Widget? privateState;
 
+  /// Skeleton con shimmer mientras carga la primera página (si no, indicador normal).
+  final bool skeleton;
+
+  /// Muestra el skeleton aunque ya haya datos (arranque de la app).
+  final bool forceSkeleton;
+
   @override
   Widget build(BuildContext context) {
+    if (forceSkeleton) return const SliverToBoxAdapter(child: PostSkeletonList(count: 3));
     if (paged.isPrivate && paged.items.isEmpty && privateState != null) {
       return SliverToBoxAdapter(child: privateState);
     }
@@ -102,7 +125,9 @@ class PagedSliver<T> extends StatelessWidget {
       if (paged.error != null) {
         return SliverToBoxAdapter(child: ErrorState(error: paged.error!, onRetry: paged.retry));
       }
-      if (!paged.loaded || paged.loading) return const SliverToBoxAdapter(child: Loading(padding: 60));
+      if (!paged.loaded || paged.loading) {
+        return SliverToBoxAdapter(child: skeleton ? const PostSkeletonList(count: 3) : const Loading());
+      }
       return SliverToBoxAdapter(
         child: empty ?? EmptyState(icon: CupertinoIcons.tray, title: tr('Nada por aquí'), message: tr('Todavía no hay contenido.')),
       );
@@ -118,7 +143,11 @@ class PagedSliver<T> extends StatelessWidget {
               child: Center(child: SoftButton(label: tr('Reintentar'), icon: CupertinoIcons.refresh, onPressed: paged.retry)),
             );
           }
-          return paged.hasMore ? const Loading(padding: 24) : const _EndMark();
+          return paged.hasMore
+              ? (skeleton
+                  ? const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: PostSkeleton())
+                  : const Loading(padding: 20))
+              : const _EndMark();
         },
         childCount: count + 1,
         addAutomaticKeepAlives: false,

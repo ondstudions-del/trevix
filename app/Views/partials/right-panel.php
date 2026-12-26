@@ -79,7 +79,7 @@ $communities = $aside['communities'] ?? [];
                             <a class="user-row__link" href="<?= e(community_url($community)) ?>">
                                 <?= community_icon($community) ?>
                                 <span class="user-row__text">
-                                    <span class="user-row__name"><?= e($community['name']) ?></span>
+                                    <span class="user-row__name"><?= e($community['name']) ?> <?= !empty($community['is_verified']) ? icon('badge-check', 'verified', t('Comunidad verificada')) : '' ?></span>
                                     <span class="user-row__meta"><?= e(compact_number($community['members_count'])) ?> <?= plural((int) $community['members_count'], 'miembro', 'miembros') ?></span>
                                 </span>
                             </a>
@@ -98,6 +98,7 @@ $communities = $aside['communities'] ?? [];
                 <a href="<?= e(url('legal.php', ['doc' => 'reembolsos'])) ?>"><?= e(t('Reembolsos')) ?></a>
             </nav>
             <p>© <?= date('Y') ?> TREVIX</p>
+            <?php \Trevix\Core\View::partial('ooodaaa-mark'); ?>
             <?php \Trevix\Core\View::partial('lang-switch'); ?>
         </footer>
     </div>

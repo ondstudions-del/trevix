@@ -48,6 +48,8 @@ final class MusicService
         $limits = (array) Config::get('app.limits');
         $title = Guard::singleLine((string) ($input['title'] ?? ''), 1000) ?? '';
         $featuring = Guard::singleLine((string) ($input['featuring'] ?? ''), 1000);
+        $lyrics = trim((string) ($input['lyrics'] ?? ''));
+        $lyrics = $lyrics === '' ? null : mb_substr($lyrics, 0, 4000);
         $genre = trim((string) ($input['genre'] ?? ''));
 
         $errors = array_filter([
@@ -81,6 +83,7 @@ final class MusicService
             return Song::create($uid, [
                 'title'     => $title,
                 'featuring' => $featuring,
+                'lyrics'    => $lyrics,
                 'genre'     => $genre,
                 'explicit'  => !empty($input['explicit']),
                 'audio'     => $audio,
@@ -297,7 +300,7 @@ final class MusicService
      * pista ('track'), que se guarda al elegirla (import). Si un catálogo externo no responde, la lista sigue con
      * los demás y su nombre va en 'unavailable'. Sin sesión (vista previa) solo se ve la biblioteca de TREVIX.
      *
-     * @param array{term?:string, genre?:?string, sort?:string} $filters
+     * @param array{term?:string, genre?:?string, sort?:string, source?:string} $filters  source: all | trevix | audius | freetouse | original
      * @return array{items: list<array{source:string, song:?array, track:?array}>, hasMore: bool, unavailable: list<string>}
      */
     public static function browse(int $uid, array $filters, int $page): array
@@ -306,27 +309,42 @@ final class MusicService
         $genre = isset(Song::GENRES[(string) ($filters['genre'] ?? '')]) ? (string) $filters['genre'] : null;
         $sort = isset(Song::SORTS[(string) ($filters['sort'] ?? '')]) ? (string) $filters['sort'] : 'recent';
         $page = max(1, min(25, $page));
+        $only = (string) ($filters['source'] ?? 'all');
+        if ($only !== 'all' && !isset(Song::SOURCES[$only])) {
+            $only = 'all';
+        }
+        $single = $only !== 'all';
 
-        $local = Song::library($uid, ['term' => $term, 'genre' => $genre, 'sort' => $sort, 'source' => 'trevix'], $page, self::BROWSE_LOCAL);
-        $lists = [array_map(static fn (array $s): array => ['source' => 'trevix', 'song' => $s, 'track' => null], $local['songs'])];
-        $hasMore = $local['hasMore'];
+        $lists = [];
+        $hasMore = false;
+        if (!$single || $only === 'trevix') {
+            $local = Song::library($uid, ['term' => $term, 'genre' => $genre, 'sort' => $sort, 'source' => 'trevix'], $page, $single ? 20 : self::BROWSE_LOCAL);
+            $lists[] = array_map(static fn (array $s): array => ['source' => 'trevix', 'song' => $s, 'track' => null], $local['songs']);
+            $hasMore = $local['hasMore'];
+        }
         // Sonidos originales de los videos: se buscan por la persona que los publicó; sin búsqueda, los más usados.
-        if ($genre === null) {
-            $originals = Song::library($uid, ['term' => $term, 'sort' => $term === '' ? 'popular' : $sort, 'source' => 'original'], $page, self::BROWSE_EXTERNAL);
+        if ($genre === null && (!$single || $only === 'original')) {
+            $originals = Song::library($uid, ['term' => $term, 'sort' => $term === '' ? 'popular' : $sort, 'source' => 'original'], $page, $single ? 20 : self::BROWSE_EXTERNAL);
             $lists[] = array_map(static fn (array $s): array => ['source' => 'original', 'song' => $s, 'track' => null], $originals['songs']);
             $hasMore = $hasMore || $originals['hasMore'];
         }
         $unavailable = [];
 
         $external = [];
-        if ($uid > 0) {
+        $externalSources = $single
+            ? (isset(MusicCatalog::SOURCES[$only]) ? [$only] : [])
+            : array_keys(MusicCatalog::SOURCES);
+        if ($uid > 0 && $externalSources !== []) {
             try {
                 Guard::rateLimit('catalog_search', 'user:' . $uid, 'Hiciste demasiadas búsquedas. Espera {min} min.');
                 RateLimit::hit('catalog_search', 'user:' . $uid);
-                $external = MusicCatalog::searchMany(array_keys(MusicCatalog::SOURCES), $term, $page, self::BROWSE_EXTERNAL);
+                $external = MusicCatalog::searchMany($externalSources, $term, $page, $single ? 20 : self::BROWSE_EXTERNAL);
             } catch (ActionError) {
-                $unavailable = array_values(MusicCatalog::SOURCES);
+                $unavailable = array_values(array_intersect_key(MusicCatalog::SOURCES, array_flip($externalSources)));
             }
+        }
+        if ($lists === [] && $external === []) {
+            return ['items' => [], 'hasMore' => false, 'unavailable' => $unavailable];
         }
         foreach ($external as $source => $result) {
             if ($result instanceof RuntimeException) {
@@ -348,6 +366,9 @@ final class MusicService
         }
 
         $items = [];
+        if ($lists === []) {
+            return ['items' => [], 'hasMore' => $hasMore, 'unavailable' => $unavailable];
+        }
         for ($i = 0, $max = max(array_map('count', $lists)); $i < $max; $i++) {
             foreach ($lists as $list) {
                 if (isset($list[$i])) {

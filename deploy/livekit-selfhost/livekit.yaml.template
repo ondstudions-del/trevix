@@ -1,0 +1,24 @@
+# LiveKit Server (autogestionado) — generado por install.sh desde esta plantilla.
+port: 7880
+
+rtc:
+  # Puerto UDP único para ICE/media (7882/udp en el VPS).
+  udp_port: 7882
+  # Puerto TCP de respaldo cuando UDP está bloqueado (7881/tcp).
+  tcp_port: 7881
+  # El servidor anuncia la IP pública del VPS a los clientes.
+  use_external_ip: true
+
+keys:
+  __API_KEY__: __API_SECRET__
+
+redis:
+  address: redis:6379
+
+# TURN integrado desactivado en el arranque alpha: los clientes conectan por
+# UDP 7882 / TCP 7881. Para NATs simétricos estrictos, añadir coturn externo.
+turn:
+  enabled: false
+
+logging:
+  level: info

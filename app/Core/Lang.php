@@ -15,7 +15,7 @@ use Trevix\Models\User;
  */
 final class Lang
 {
-    public const SUPPORTED = ['es' => 'Español', 'en' => 'English'];
+    public const SUPPORTED = ['es' => 'Español', 'en' => 'English', 'pt' => 'Português'];
     public const DEFAULT = 'es';
     public const COOKIE = 'trevix_lang';
 

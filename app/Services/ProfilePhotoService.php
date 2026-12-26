@@ -215,10 +215,13 @@ final class ProfilePhotoService
         $kind = self::kind($kind);
         $body = trim($body);
         if ($body === '' && trim($gifId) === '' && $media === null) {
-            throw ActionError::field('body', 'Escribe un comentario, elige un GIF o adjunta una foto.');
+            throw ActionError::field('body', 'Escribe un comentario, elige un sticker o adjunta una foto.');
         }
         if (mb_strlen($body) > 1000) {
             throw ActionError::field('body', 'Escribe un comentario de máximo 1000 caracteres.');
+        }
+        if (trim($gifId) !== '' && $gifKind !== 'sticker') {
+            throw ActionError::field('gif', 'En los comentarios solo puedes usar stickers.');
         }
         $owner = User::findActiveById($ownerId);
         if ($owner === null) {

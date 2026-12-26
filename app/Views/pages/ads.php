@@ -4,7 +4,7 @@ use Trevix\Core\View;
 use Trevix\Models\Ad;
 
 /**
- * OND-ADS: crear un anuncio (publicación, comunidad o grupo propios, o anuncio libre) y «Mis anuncios».
+ * ODA-DS: crear un anuncio (publicación, comunidad o grupo propios, o anuncio libre) y «Mis anuncios».
  *
  * @var string      $tab
  * @var array       $tabs
@@ -29,9 +29,9 @@ $statusChip = static fn (string $status): string => match ($status) {
 <header class="page-header">
     <div class="page-header__row">
         <a class="icon-btn" href="<?= e(url('wallet.php')) ?>" aria-label="<?= e(t('Volver')) ?>"><?= icon('arrow-left') ?></a>
-        <h1 class="page-header__title page-header__title--visible">OND-ADS</h1>
+        <h1 class="page-header__title page-header__title--visible">ODA-DS</h1>
     </div>
-    <nav class="tabs" aria-label="OND-ADS">
+    <nav class="tabs" aria-label="ODA-DS">
         <?php foreach ($tabs as $key => $item): ?>
             <a class="<?= cx('tabs__item', ['is-active' => $tab === $key]) ?>" href="<?= e(url('ads.php', ['tab' => $key === 'create' ? null : $key])) ?>"
                 <?= $tab === $key ? 'aria-current="page"' : '' ?>><?= e(t($item['label'])) ?></a>
@@ -41,7 +41,7 @@ $statusChip = static fn (string $status): string => match ($status) {
 
 <div class="appeals-page wallet-page ads-page">
 <?php if ($summary === null): ?>
-    <?php View::partial('empty-state', ['icon' => 'megaphone', 'heading' => 'Inicia sesión para anunciarte', 'text' => 'Con OND-ADS promocionas tus publicaciones, comunidades y grupos en el feed.']); ?>
+    <?php View::partial('empty-state', ['icon' => 'megaphone', 'heading' => 'Inicia sesión para anunciarte', 'text' => 'Con ODA-DS promocionas tus publicaciones, comunidades y grupos en el feed.']); ?>
 <?php else: ?>
     <section class="card appeals-section wallet-balance gift-balance">
         <div>
@@ -65,7 +65,7 @@ $statusChip = static fn (string $status): string => match ($status) {
         </section>
 
         <?php if (!$summary['enabled']): ?>
-            <?php View::partial('empty-state', ['icon' => 'megaphone', 'heading' => 'OND-ADS está en pausa', 'text' => 'Por ahora no se aceptan anuncios nuevos. Vuelve a intentarlo más tarde.']); ?>
+            <?php View::partial('empty-state', ['icon' => 'megaphone', 'heading' => 'ODA-DS está en pausa', 'text' => 'Por ahora no se aceptan anuncios nuevos. Vuelve a intentarlo más tarde.']); ?>
         <?php else: ?>
             <form class="card appeals-section form ads-form" method="post" action="<?= e($action) ?>" enctype="multipart/form-data" novalidate
                 data-ads-form data-daily-cents="<?= (int) $summary['daily_price']['cents'] ?>">

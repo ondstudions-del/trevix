@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -68,7 +69,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
         _pet = petRaw is Map ? PetStreak.fromJson(asMap(petRaw)) : null;
         if (_pet != null && !_pet!.isActive) _pet = null;
       });
-      if (_c.isGroup && _admin) {
+      if (_c.isGroup && (_c.group?.canModerate ?? false)) {
         final members = await api.get('groups/${_c.id}/members');
         if (mounted) setState(() => _requests = asInt(members.meta['requests']));
       }
@@ -150,6 +151,78 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               ),
           ]),
         ]),
+      ),
+    );
+  }
+
+  static List<MapEntry<String, String>> _bubbleStyles() => [
+        MapEntry('classic', tr('Clásico')),
+        MapEntry('pill', tr('Píldora')),
+        MapEntry('sharp', tr('Minimalista')),
+        MapEntry('outline', tr('Contorno')),
+        MapEntry('glass', tr('Cristal')),
+      ];
+
+  void _chooseBubbleStyle() {
+    final styles = _bubbleStyles();
+    final palette = ChatPalette.of(_c.theme);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Tx.surface1,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => SafeArea(
+        child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(tr('Estilo de burbujas'), style: Tx.display(18)),
+          const SizedBox(height: 4),
+          Text(tr('Se aplicará a este chat y lo verán ambas cuentas.'), style: Tx.body(13, color: Tx.muted)),
+          const SizedBox(height: 16),
+          for (final s in styles)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: GestureDetector(
+                onTap: () {
+                  Navigator.pop(context);
+                  if (s.key == _c.bubbleStyle) return;
+                  _c.isGroup ? _patchGroup({'bubble_style': s.key}) : _patchConversation({'bubble_style': s.key});
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: s.key == _c.bubbleStyle ? Tx.alpha(palette.accent, .14) : Tx.surface2,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: s.key == _c.bubbleStyle ? palette.accent : Tx.border, width: s.key == _c.bubbleStyle ? 1.5 : 1),
+                  ),
+                  child: Row(children: [
+                    Container(
+                      width: 44,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: s.key == 'outline'
+                            ? Tx.alpha(palette.accent, .12)
+                            : (s.key == 'glass' ? Tx.alpha(palette.accent, .32) : palette.accent),
+                        borderRadius: BorderRadius.circular(switch (s.key) {
+                          'pill' => 14,
+                          'sharp' => 4,
+                          'outline' => 10,
+                          'glass' => 12,
+                          _ => 11,
+                        }),
+                        border: s.key == 'outline'
+                            ? Border.all(color: palette.accent, width: 1.5)
+                            : (s.key == 'glass' ? Border.all(color: Colors.white.withAlpha(110), width: 1) : null),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(s.value, style: Tx.body(15, weight: FontWeight.w600))),
+                    if (s.key == _c.bubbleStyle) Icon(CupertinoIcons.checkmark_circle_fill, color: palette.accent, size: 20),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      ),
       ),
     );
   }
@@ -365,7 +438,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     final themeName = _options.themes.where((t) => t.key == c.theme).map((t) => t.value).firstOrNull ?? 'TREVIX';
     return Scaffold(
       appBar: const GlassBar(title: ''),
-      body: RefreshIndicator(
+      body: TxRefresh(
         onRefresh: _reload,
         child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
           if (g?.coverUrl != null) NetImage(g!.coverUrl, height: 150, width: double.infinity),
@@ -439,6 +512,13 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                   value: _options.wallpapers.where((w) => w.key == c.wallpaper).map((w) => w.value).firstOrNull ?? '',
                   onTap: _chooseWallpaper,
                 ),
+                SettingsRow(
+                  icon: CupertinoIcons.chat_bubble_2_fill,
+                  color: Tx.purple500,
+                  label: tr('Estilo de burbujas'),
+                  value: _bubbleStyles().where((s) => s.key == c.bubbleStyle).map((s) => s.value).firstOrNull ?? tr('Clásico'),
+                  onTap: _chooseBubbleStyle,
+                ),
                 if (!c.isGroup) SettingsRow(icon: CupertinoIcons.textformat, color: Tx.pink, label: tr('Apodo'), value: c.nickname ?? '', onTap: _editNickname),
                 if (!c.isGroup && _pet != null)
                   SettingsRow(
@@ -487,7 +567,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                       _reload();
                     },
                   ),
-                  if (_admin)
+                  if (g?.canModerate ?? false)
                     SettingsRow(
                       icon: CupertinoIcons.person_crop_circle_badge_plus,
                       color: Tx.warning,

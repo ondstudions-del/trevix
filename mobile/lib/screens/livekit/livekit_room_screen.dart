@@ -123,8 +123,63 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     }
   }
 
+  /// Lives usan audio multimedia / bocinas; las llamadas usan modo comunicación.
+  Future<void> _configureSessionAudio() async {
+    try {
+      if (_isLive) {
+        final needsMic = _isHost
+            ? !_isObs
+            : (_voiceChat && _speakerStatus == 'active');
+        await AudioManager.instance.setAudioSessionOptions(
+          AudioSessionOptions.mediaPlayback().copyWith(
+            apple: ValueOrAbsent.value(
+              AppleAudioSessionConfiguration(
+                category: needsMic ? AppleAudioCategory.playAndRecord : AppleAudioCategory.playback,
+                categoryOptions: {
+                  AppleAudioCategoryOption.mixWithOthers,
+                  if (needsMic) ...{
+                    AppleAudioCategoryOption.allowBluetooth,
+                    AppleAudioCategoryOption.allowBluetoothA2DP,
+                    AppleAudioCategoryOption.allowAirPlay,
+                    AppleAudioCategoryOption.defaultToSpeaker,
+                  },
+                },
+                mode: needsMic ? AppleAudioMode.videoChat : AppleAudioMode.moviePlayback,
+              ),
+            ),
+            android: ValueOrAbsent.value(
+              const AndroidAudioSessionConfiguration(
+                audioMode: AndroidAudioMode.normal,
+                manageAudioFocus: true,
+                focusMode: AndroidAudioFocusMode.gain,
+                streamType: AndroidAudioStreamType.music,
+                usageType: AndroidAudioAttributesUsageType.media,
+                contentType: AndroidAudioAttributesContentType.music,
+                forceAudioRouting: false,
+              ),
+            ),
+          ),
+        );
+        // No forzar setSpeakerOutputPreferred(true, force: true) en lives: en Android
+        // activa el perfil de altavoz de llamada telefónica (baja calidad) en vez de multimedia.
+        _speakerOn = true;
+      } else {
+        await AudioManager.instance.setAudioSessionOptions(const AudioSessionOptions.communication());
+        await AudioManager.instance.setSpeakerOutputPreferred(_speakerOn, force: _speakerOn);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setCallSpeaker(bool on) async {
+    setState(() => _speakerOn = on);
+    try {
+      await AudioManager.instance.setSpeakerOutputPreferred(on, force: on);
+    } catch (_) {}
+  }
+
   Future<void> _connect() async {
     try {
+      await _configureSessionAudio();
       if (widget.join.url.isEmpty || widget.join.token.isEmpty) {
         if (_isLive && _agoraObs) {
           if (mounted) setState(() => _busy = false);
@@ -134,12 +189,15 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
         throw StateError(tr('No hay sala realtime para esta sesión.'));
       }
       final room = Room(
-        roomOptions: const RoomOptions(
+        roomOptions: RoomOptions(
+          // OBS: 3 capas simulcast; adaptiveStream elige la capa según el tamaño en pantalla.
           adaptiveStream: true,
           dynacast: true,
-          defaultCameraCaptureOptions: CameraCaptureOptions(),
-          defaultAudioPublishOptions: AudioPublishOptions(),
-          defaultVideoPublishOptions: VideoPublishOptions(simulcast: true),
+          defaultCameraCaptureOptions: const CameraCaptureOptions(),
+          defaultAudioPublishOptions: _isLive
+              ? const AudioPublishOptions(dtx: false)
+              : const AudioPublishOptions(),
+          defaultVideoPublishOptions: const VideoPublishOptions(simulcast: true),
         ),
       );
       _listener = room.createListener();
@@ -186,7 +244,17 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       _listener!.on<LocalTrackPublishedEvent>((_) {
         if (mounted && _isLive && !_voiceChat) setState(() {});
       });
-      _listener!.on<TrackSubscribedEvent>((_) {
+      _listener!.on<TrackSubscribedEvent>((e) {
+        if (_isObs && e.track is VideoTrack) {
+          // Preferir la capa alta del Ingress (720p HIGH_MOTION) cuando la red lo permite.
+          // ignore: discarded_futures
+          e.publication.setVideoQuality(VideoQuality.HIGH);
+        }
+        if (_isLive && e.track is AudioTrack) {
+          // Reaplicar perfil multimedia: WebRTC suele resetear Android a modo llamada al abrir audio.
+          // ignore: unawaited_futures
+          _configureSessionAudio();
+        }
         if (mounted && _isLive && !_voiceChat) setState(() {});
       });
       _listener!.on<DataReceivedEvent>((e) {
@@ -225,21 +293,17 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
             final from = '${map['from'] ?? ''}';
             final mediaUrl = asStrOrNull(map['media_url']);
             final line = asStrOrNull(map['line']) ?? _giftNotifyLine(from, name);
-            setState(() {
-              _giftBanner = line;
-              _giftQueue.insert(0, line);
-              if (_giftQueue.length > 5) _giftQueue.removeLast();
-            });
-            _showGiftBurst(mediaUrl, line);
-            _giftTimer?.cancel();
-            _giftTimer = Timer(const Duration(seconds: 3), () {
-              if (mounted) setState(() => _giftBanner = null);
-            });
+            _pulseGiftAlert(line, mediaUrl: mediaUrl);
           }
         } catch (_) {}
       });
       await room.connect(widget.join.url, widget.join.token);
       if (!mounted) return;
+      if (_isLive) {
+        // Reaplicar modo multimedia tras conectar el PeerConnection.
+        // ignore: unawaited_futures
+        _configureSessionAudio();
+      }
       setState(() {
         _room = room;
         _busy = false;
@@ -454,6 +518,25 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     } catch (_) {}
   }
 
+  void _pulseGiftAlert(String line, {String? mediaUrl}) {
+    setState(() {
+      _giftBanner = line;
+      _giftQueue.insert(0, line);
+      if (_giftQueue.length > 3) {
+        _giftQueue.removeRange(3, _giftQueue.length);
+      }
+    });
+    _showGiftBurst(mediaUrl, line);
+    _giftTimer?.cancel();
+    _giftTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      setState(() {
+        _giftBanner = null;
+        _giftQueue.clear();
+      });
+    });
+  }
+
   void _showGiftBurst(String? url, String label) {
     if (url == null || url.isEmpty) return;
     setState(() {
@@ -461,7 +544,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       _giftBurstLabel = label;
     });
     _giftBurstTimer?.cancel();
-    _giftBurstTimer = Timer(const Duration(milliseconds: 3000), () {
+    _giftBurstTimer = Timer(const Duration(seconds: 6), () {
       if (mounted) {
         setState(() {
           _giftBurstUrl = null;
@@ -494,12 +577,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
         ? asStr(sender['display_name'], me?.displayName ?? '')
         : (me?.displayName ?? '');
     final line = _giftNotifyLine(from, giftName);
-    setState(() {
-      _giftBanner = line;
-      _giftQueue.insert(0, line);
-      if (_giftQueue.length > 5) _giftQueue.removeLast();
-    });
-    _showGiftBurst(mediaUrl, line);
+    _pulseGiftAlert(line, mediaUrl: mediaUrl);
     await _publishData({
       'type': 'gift',
       'gift': giftName,
@@ -643,6 +721,10 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       await liveKitAcceptSpeaker(widget.join.session.id);
       final fresh = await liveKitJoinToken(widget.join.session.id);
       await _room?.disconnect();
+      if (mounted) {
+        setState(() => _speakerStatus = 'active');
+      }
+      await _configureSessionAudio();
       await _room?.connect(fresh.url, fresh.token);
       await _room?.localParticipant?.setMicrophoneEnabled(true);
       if (mounted) {
@@ -850,7 +932,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
                   micOn: _micOn,
                   speakerOn: _speakerOn,
                   onToggleMic: _toggleMic,
-                  onToggleSpeaker: () => setState(() => _speakerOn = !_speakerOn),
+                  onToggleSpeaker: () => _setCallSpeaker(!_speakerOn),
                   onEnd: _ending ? () {} : _hangUp,
                 ),
                 const SizedBox(height: 6),
@@ -943,15 +1025,15 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final g in _giftQueue.take(4))
+                  for (final g in _giftQueue.take(3))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                         decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Tx.accent.withAlpha(120)),
+                          color: Colors.black.withAlpha(160),
+                          borderRadius: BorderRadius.circular(Tx.radiusMd),
+                          border: Border.all(color: Tx.purple.withAlpha(100)),
                         ),
                         child: Text(g, style: Tx.body(12, weight: FontWeight.w600, color: Colors.white)),
                       ),
@@ -1123,7 +1205,12 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       return _obsVideoStage(
         ColoredBox(
           color: Colors.black,
-          child: VideoTrackRenderer(track, fit: VideoViewFit.contain),
+          child: VideoTrackRenderer(
+            track,
+            fit: VideoViewFit.contain,
+            // Pide la capa de más detalle para el lienzo 16:9 a pantalla completa.
+            adaptiveStreamPixelDensity: const AdaptiveStreamPixelDensity.fixed(2),
+          ),
         ),
       );
     }
@@ -1317,81 +1404,114 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
   }
 
   Widget _chatList() {
-    return SizedBox(
-      height: 200,
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(12, 0, 96, 4),
-        reverse: true,
-        itemCount: _messages.length + (_isHost ? 1 : 0),
-        itemBuilder: (_, i) {
-          if (_isHost && i == _messages.length) {
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8, top: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 22,
-                    height: 22,
-                    decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(6)),
-                    child: const Center(child: Text('T', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900))),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      tr('Estamos avisando a tus seguidores que estás en LIVE. Mantén las normas de la comunidad.'),
-                      style: Tx.body(12.5, color: Colors.white.withAlpha(220), height: 1.3),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-          final m = _messages[_messages.length - 1 - i];
-          final when = _formatCommentTime(m.createdAt);
-          return GestureDetector(
-            onLongPress: () => setState(() => _replyTo = m),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Avatar(user: m.user, size: 28),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                m.user.displayName,
-                                style: Tx.body(12.5, weight: FontWeight.w800, color: const Color(0xFFFBBF24)),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (m.user.isVerified) ...[
-                              const SizedBox(width: 4),
-                              const VerifiedBadge(size: 13),
-                            ],
-                            if (when.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              Text(when, style: Tx.body(10.5, color: Colors.white54)),
-                            ],
-                          ],
+    final tip = _isHost && _messages.isEmpty;
+    final recent = _messages.length <= 3 ? _messages : _messages.sublist(_messages.length - 3);
+    final items = <Object>[
+      if (tip) '_host_tip',
+      ...recent,
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 88, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: item == '_host_tip'
+                  ? _liveChatBubble(
+                      leading: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(7)),
+                        child: const Center(
+                          child: Text('T', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900)),
                         ),
-                        const SizedBox(height: 2),
-                        RichText(text: TextSpan(children: _liveChatSpans('', m.body))),
-                      ],
+                      ),
+                      name: 'TREVIX',
+                      body: tr('Estamos avisando a tus seguidores que estás en LIVE. Mantén las normas de la comunidad.'),
+                      verified: false,
+                    )
+                  : Builder(
+                      builder: (_) {
+                        final m = item as LiveKitChatMessage;
+                        return GestureDetector(
+                          onLongPress: () => setState(() => _replyTo = m),
+                          child: _liveChatBubble(
+                            leading: Avatar(user: m.user, size: 22),
+                            name: m.user.displayName,
+                            body: m.body,
+                            verified: m.user.isVerified,
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                ],
-              ),
             ),
-          );
-        },
+        ],
+      ),
+    );
+  }
+
+  Widget _liveChatBubble({
+    required Widget leading,
+    required String name,
+    required String body,
+    required bool verified,
+  }) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 280),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.black.withAlpha(150),
+            borderRadius: BorderRadius.circular(Tx.radiusMd),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                leading,
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              style: Tx.body(11.5, weight: FontWeight.w800, color: const Color(0xFFFBBF24)),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (verified) ...[
+                            const SizedBox(width: 3),
+                            const VerifiedBadge(size: 11),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      RichText(
+                        text: TextSpan(children: _liveChatSpans('', body)),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

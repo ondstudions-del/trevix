@@ -643,6 +643,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     wallpaper        VARCHAR(30)     NULL COMMENT 'Fondo del chat (lo ven todos los participantes)',
     visibility       ENUM('private', 'public') NULL COMMENT 'Grupos: public = se entra directo con el enlace',
     send_policy      ENUM('all', 'admins') NOT NULL DEFAULT 'all' COMMENT 'Grupos: all = todos escriben; admins = solo administradores',
+    history_visible  TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Grupos: los nuevos miembros ven los mensajes anteriores',
     invite_code      CHAR(16)        NULL COMMENT 'Enlace de invitación del grupo',
     created_by       BIGINT UNSIGNED NULL,
     last_message_id  BIGINT UNSIGNED NULL,
@@ -664,7 +665,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE TABLE IF NOT EXISTS conversation_participants (
     conversation_id       BIGINT UNSIGNED NOT NULL,
     user_id               BIGINT UNSIGNED NOT NULL,
-    role                  ENUM('owner', 'admin', 'member') NOT NULL DEFAULT 'member' COMMENT 'Rol en el grupo',
+    role                  ENUM('owner', 'admin', 'moderator', 'member') NOT NULL DEFAULT 'member' COMMENT 'Rol en el grupo',
     last_read_message_id  BIGINT UNSIGNED NULL,
     last_delivered_message_id BIGINT UNSIGNED NULL COMMENT 'Último mensaje entregado (Info del mensaje)',
     is_muted              TINYINT(1)      NOT NULL DEFAULT 0,

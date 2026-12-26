@@ -110,6 +110,8 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   double _brushWidth = .012;
   int? _view;
   bool _exporting = false;
+  double? _cropRatio;
+  bool _cropOpen = false;
 
   _Layer? _dragging;
   bool _overTrash = false;
@@ -145,7 +147,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     }
   }
 
-  bool get _edited => _layers.isNotEmpty || _strokes.isNotEmpty;
+  bool get _edited => _layers.isNotEmpty || _strokes.isNotEmpty || _cropRatio != null;
 
   // ---- Texto ----
 
@@ -376,6 +378,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     return Row(children: [
       _tool(CupertinoIcons.xmark, tr('Cerrar'), () => Navigator.of(context).pop()),
       const Spacer(),
+      _tool(CupertinoIcons.crop, tr('Recortar'), () => setState(() => _cropOpen = !_cropOpen), active: _cropOpen || _cropRatio != null),
       _tool(CupertinoIcons.textformat, tr('Texto'), () => _openText()),
       _tool(CupertinoIcons.scribble, tr('Dibujar'), () => setState(() => _mode = _Mode.draw)),
       _tool(CupertinoIcons.smiley, tr('Emoji'), _addEmoji),
@@ -407,7 +410,34 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
       ]);
     }
     final options = <int?>[null, ...widget.viewSeconds];
+    const ratios = <(String, double?)>[
+      ('Original', null),
+      ('1:1', 1.0),
+      ('4:5', 4 / 5),
+      ('16:9', 16 / 9),
+      ('9:16', 9 / 16),
+    ];
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (_cropOpen)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SizedBox(
+            height: 38,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final r in ratios)
+                  ViewChip(
+                    label: r.$1 == 'Original' ? tr('Original') : r.$1,
+                    icon: CupertinoIcons.crop,
+                    selected: _cropRatio == r.$2,
+                    onTap: () => setState(() => _cropRatio = r.$2),
+                  ),
+              ],
+            ),
+          ),
+        ),
       SizedBox(
         height: 40,
         child: ListView(
@@ -567,7 +597,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                 child: natural == null
                     ? const Center(child: CupertinoActivityIndicator(color: Colors.white))
                     : LayoutBuilder(builder: (context, box) {
-                        final aspect = natural.width / natural.height;
+                        final aspect = _cropRatio ?? (natural.width / natural.height);
                         var w = box.maxWidth;
                         var h = w / aspect;
                         if (h > box.maxHeight) {

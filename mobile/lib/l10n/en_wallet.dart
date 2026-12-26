@@ -223,7 +223,7 @@ const enWallet = <String, String>{
       'It\'s charged to your wallet now. The team reviews the ad and, if it\'s rejected, you get a full refund.',
   'Pagar y enviar': 'Pay and submit',
   'Tu anuncio quedó en revisión.': 'Your ad is under review.',
-  'OND-ADS no está disponible': 'OND-ADS isn\'t available',
+  'ODA-DS no está disponible': 'ODA-DS isn\'t available',
   'Vuelve a intentarlo más tarde.': 'Try again later.',
   'Llega a más personas en TREVIX': 'Reach more people on TREVIX',
   '{price} por día · se muestra a {min}–{max} personas por día en el feed. Si un día no llega al mínimo, te devolvemos la parte.':
@@ -261,6 +261,6 @@ const enWallet = <String, String>{
   'Ver comunidad': 'View community',
   'Ver grupo': 'View group',
   'Más información': 'Learn more',
-  'Promocionar con OND-ADS': 'Promote with OND-ADS',
+  'Promocionar con ODA-DS': 'Promote with ODA-DS',
   'Anuncia o promociona tu publicación, comunidad o grupo.': 'Advertise or promote your post, community or group.',
 };

@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/api.dart';
@@ -232,7 +233,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
-              CupertinoSliverRefreshControl(onRefresh: () async {
+              TxSliverRefresh(onRefresh: () async {
                 await Future.wait([_load(), posts.refresh()]);
               }),
               SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_cover(c), _header(c)])),
@@ -336,7 +337,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   Expanded(
                     child: Opacity(
                       opacity: t,
-                      child: Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17)),
+                      child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
+                        Flexible(child: Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17))),
+                        if (c.isVerified) ...[const SizedBox(width: 5), const VerifiedBadge(size: 16)],
+                      ]),
                     ),
                   ),
                   _RoundIcon(icon: CupertinoIcons.ellipsis, onTap: () => _menu(c)),
@@ -411,7 +415,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         Transform.translate(
           offset: const Offset(0, -16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(c.name, style: Tx.display(24)),
+            Row(children: [
+              Flexible(child: Text(c.name, style: Tx.display(24))),
+              if (c.isVerified) ...[const SizedBox(width: 6), const VerifiedBadge(size: 20)],
+            ]),
             const SizedBox(height: 6),
             Wrap(spacing: 8, runSpacing: 6, children: [
               _Tag(icon: CupertinoIcons.tag, text: tr(c.category)),

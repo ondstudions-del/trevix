@@ -1,6 +1,7 @@
 <?php
 
 use Trevix\Core\View;
+use Trevix\Models\LiveSession;
 
 /**
  * Lista paginada de publicaciones. También se devuelve sola (?partial=1) para "Cargar más".
@@ -10,11 +11,12 @@ use Trevix\Core\View;
  * @var array|null  $viewer
  * @var string|null $endText   Mensaje al llegar al final (null = sin mensaje).
  * @var bool        $suggested Primera página de «Sugerencias para ti» (el feed siguió tras terminarse la pestaña).
- * @var array|null  $ad        Anuncio de OND-ADS para esta página (AdService::deliver), va tras la 3.ª publicación.
+ * @var array|null  $ad        Anuncio de ODA-DS para esta página (AdService::deliver), va tras la 3.ª publicación.
  */
 $endText ??= null;
 $suggested ??= false;
 $ad ??= null;
+$posts = LiveSession::attachAnnounceToPosts($posts ?? []);
 $adAfter = min(3, count($posts));
 ?>
 <?php if ($suggested && $posts !== []): ?>

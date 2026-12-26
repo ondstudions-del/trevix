@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'emoji_text.dart';
+import 'twemoji_emoji.dart';
+
 /// Emoji grande con entrada elástica (mensajes solo emoji).
 class ChatBigEmoji extends StatefulWidget {
   const ChatBigEmoji({super.key, required this.text, this.style});
@@ -41,7 +44,13 @@ class _ChatBigEmojiState extends State<ChatBigEmoji> with SingleTickerProviderSt
       builder: (_, child) => Transform.rotate(angle: _spin.value, child: child),
       child: ScaleTransition(
         scale: _scale,
-        child: Text(widget.text, style: widget.style ?? const TextStyle(fontSize: 44, height: 1.1)),
+        child: Text.rich(
+          TextSpan(
+            style: widget.style ?? const TextStyle(fontSize: 44, height: 1.1),
+            children: emojiSpans(widget.text, style: widget.style ?? const TextStyle(fontSize: 44, height: 1.1)),
+          ),
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }
@@ -158,7 +167,7 @@ class _ReactionBurstLayerState extends State<_ReactionBurstLayer> with SingleTic
                 opacity: fade,
                 child: Transform.scale(
                   scale: 0.6 + t * 0.55,
-                  child: Text(widget.emoji, style: const TextStyle(fontSize: 52)),
+                  child: TwemojiEmoji(widget.emoji, size: 52),
                 ),
               ),
             ),
@@ -172,7 +181,7 @@ class _ReactionBurstLayerState extends State<_ReactionBurstLayer> with SingleTic
                     angle: s.spin * t,
                     child: Transform.scale(
                       scale: 0.35 + (1 - t) * 0.25,
-                      child: Text(widget.emoji, style: const TextStyle(fontSize: 28)),
+                      child: TwemojiEmoji(widget.emoji, size: 28),
                     ),
                   ),
                 ),

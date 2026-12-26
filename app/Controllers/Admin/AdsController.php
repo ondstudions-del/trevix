@@ -15,7 +15,7 @@ use Trevix\Services\AdService;
 use Trevix\Services\WalletService;
 
 /**
- * OND-ADS (solo administradores): revisar los anuncios pagados (aprobar o rechazar con devolución), retirar los
+ * ODA-DS (solo administradores): revisar los anuncios pagados (aprobar o rechazar con devolución), retirar los
  * activos, ver el historial y ajustar el precio por día, las personas por día y los días máximos.
  */
 final class AdsController extends AdminController
@@ -113,6 +113,6 @@ final class AdsController extends AdminController
             return;
         }
         AuditLog::record((int) $staff['id'], 'settings.update', 'settings', null, $changes);
-        Session::flash('success', 'Guardamos los ajustes de OND-ADS. Se aplican a las campañas nuevas.');
+        Session::flash('success', 'Guardamos los ajustes de ODA-DS. Se aplican a las campañas nuevas.');
     }
 }

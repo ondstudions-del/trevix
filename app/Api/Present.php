@@ -10,6 +10,7 @@ use Trevix\Models\Note;
 use Trevix\Models\Song;
 use Trevix\Models\User;
 use Trevix\Services\CollaboratorService;
+use Trevix\Services\E2eeEscrow;
 use Trevix\Services\MusicService;
 
 /**
@@ -49,7 +50,7 @@ final class Present
     }
 
     /**
-     * Tarjeta «Patrocinado» de OND-ADS (AdService::deliver). Al tocarla, la app llama a POST /ads/{id}/click y abre
+     * Tarjeta «Patrocinado» de ODA-DS (AdService::deliver). Al tocarla, la app llama a POST /ads/{id}/click y abre
      * la publicación, la comunidad, el grupo (invite_code) o el enlace externo del anuncio libre.
      */
     public static function ad(array $item): array
@@ -82,7 +83,7 @@ final class Present
         return $out;
     }
 
-    /** Campaña propia de OND-ADS (AdService::presentOwn) con fechas ISO y URL absolutas. */
+    /** Campaña propia de ODA-DS (AdService::presentOwn) con fechas ISO y URL absolutas. */
     public static function ownAd(array $a): array
     {
         unset($a['user']);
@@ -105,6 +106,11 @@ final class Present
             'avatar_url'   => self::file($u['avatar_path'] ?? null),
             'is_verified'  => !empty($u['is_verified']),
         ];
+        if (array_key_exists('is_adult', $u)) {
+            $out['is_adult'] = !empty($u['is_adult']);
+            $label = (string) ($u['adult_label'] ?? '');
+            $out['adult_label'] = in_array($label, ['adult', 'explicit'], true) ? $label : (!empty($u['is_adult']) ? 'adult' : null);
+        }
         if (array_key_exists('is_private', $u)) {
             $out['is_private'] = !empty($u['is_private']);
         }
@@ -141,6 +147,11 @@ final class Present
             'country'         => $u['country'] ?? null,
             'cover_url'       => self::file($u['cover_path'] ?? null),
             'is_private'      => !empty($u['is_private']),
+            'is_adult'        => !empty($u['is_adult']),
+            'adult_label'     => in_array(($u['adult_label'] ?? ''), ['adult', 'explicit'], true)
+                ? $u['adult_label']
+                : (!empty($u['is_adult']) ? 'adult' : null),
+            'adult_gate'      => !empty($u['is_adult']),
             'account_type'    => $creator ? 'creator' : 'personal',
             'creator_category' => $creator ? ($u['creator_category'] ?? null) : null,
             'creator_label'   => User::creatorLabel($u),
@@ -266,7 +277,9 @@ final class Present
             'event'      => isset($p['event']) ? self::event($p['event']) : null,
             'featured'   => !empty($p['featured']),
             'is_adult'   => !empty($p['is_adult']),
+            'adult_label'=> in_array(($p['adult_label'] ?? ''), ['adult', 'explicit'], true) ? $p['adult_label'] : (!empty($p['is_adult']) ? 'adult' : null),
             'locked'     => $locked,
+            // Gate +18 / explícito: post o perfil del autor; el cliente solo lo pide una vez por autor.
             'adult_gate' => !empty($p['is_adult']) && !$isAuthor,
             'poll'       => isset($p['poll']) ? self::poll($p['poll']) : null,
             'song'               => $locked ? null : (isset($p['song']) ? self::song($p['song'], true) : null),
@@ -286,6 +299,7 @@ final class Present
                 'subscribed'=> !empty($p['viewer_subscribed']) || $isAuthor,
             ],
             'web_url'    => absolute_url('post.php?id=' . (int) $p['id']),
+            'xmas'       => self::xmasFor((int) $p['id'], $p['xmas'] ?? null),
         ];
         if ($locked) {
             $offer = CollaboratorService::profileOffer($authorId, $viewerId);
@@ -358,6 +372,11 @@ final class Present
             }
         }
         $announce = $ids !== [] ? \Trevix\Models\LiveSession::activeAnnounceByPostIds($ids) : [];
+        try {
+            $xmas = $ids !== [] ? \Trevix\Models\Xmas::treesByPostIds($ids) : [];
+        } catch (\Throwable) {
+            $xmas = [];
+        }
         $out = [];
         foreach ($posts as $p) {
             $pid = (int) ($p['id'] ?? 0);
@@ -371,9 +390,29 @@ final class Present
                     'is_adult'  => $live['is_adult'],
                 ];
             }
+            if ($pid > 0) {
+                $p['xmas'] = $xmas[$pid] ?? false;
+            }
             $out[] = self::post($p);
         }
         return $out;
+    }
+
+    /** Árbol de Navidad ligado a la publicación (false = ya se buscó y no tiene). */
+    private static function xmasFor(int $postId, mixed $known): ?array
+    {
+        if ($known === false) {
+            return null;
+        }
+        if (is_array($known)) {
+            return \Trevix\Services\XmasService::postCard($known);
+        }
+        try {
+            $row = \Trevix\Models\Xmas::treesByPostIds([$postId])[$postId] ?? null;
+        } catch (\Throwable) {
+            return null;
+        }
+        return $row !== null ? \Trevix\Services\XmasService::postCard($row) : null;
     }
 
     /** Lista de reproducción de reels; has_post solo viene al elegir listas para una publicación. */
@@ -459,6 +498,7 @@ final class Present
             'post_id'       => (int) $c['post_id'],
             'parent_id'     => $c['parent_id'] !== null ? (int) $c['parent_id'] : null,
             'body'          => (string) $c['body'],
+            'is_edited'     => !empty($c['is_edited']),
             'gif'           => $c['gif'] ?? null,
             'gift'          => $gift,
             'media'         => isset($c['media']['path']) ? [
@@ -474,6 +514,7 @@ final class Present
             'viewer_reaction' => $c['viewer_reaction'] ?? null,
             'replies'       => array_map(static fn (array $r) => self::comment($r, $postOwnerId), $c['replies'] ?? []),
             'can_delete'    => (int) $c['user_id'] === $viewerId || ($postOwnerId !== null && $postOwnerId === $viewerId),
+            'can_edit'      => (int) $c['user_id'] === $viewerId,
         ];
     }
 
@@ -486,6 +527,15 @@ final class Present
             'text'         => $n['text'],
             'excerpt'      => $n['excerpt'],
             'thumb_url'    => self::file($n['thumb'] ?? null),
+            'entity'       => !empty($n['entity']) ? [
+                'kind'        => $n['entity']['kind'],
+                'id'          => $n['entity']['id'],
+                'name'        => $n['entity']['name'],
+                'avatar_url'  => self::file($n['entity']['avatar'] ?? null),
+                'slug'        => $n['entity']['slug'],
+                'invite_code' => $n['entity']['invite_code'],
+                'verified'    => $n['entity']['verified'],
+            ] : null,
             'post_id'      => $n['post_id'],
             'song_id'      => $n['song_id'] ?? null,
             'comment_id'   => $n['comment_id'] ?? null,
@@ -519,6 +569,7 @@ final class Present
             'nickname'        => $c['nickname'] ?? null,
             'wallpaper'       => $c['wallpaper'] ?? 'default',
             'theme'           => $c['theme'] ?? 'trevix',
+            'bubble_style'    => $c['bubble_style'] ?? 'classic',
             'e2ee'            => (bool) ($c['e2ee'] ?? false),
             'key_epoch'       => (int) ($c['key_epoch'] ?? 0),
             'disappear_seconds' => (int) ($c['disappear_seconds'] ?? 0),
@@ -536,8 +587,16 @@ final class Present
                 'cover_url'     => self::file($g['cover_path']),
                 'visibility'    => $g['visibility'],
                 'send_policy'   => (($g['send_policy'] ?? 'all') === 'admins') ? 'admins' : 'all',
+                'is_verified'   => !empty($g['is_verified']),
                 'role'          => $g['role'],
                 'is_admin'      => $manager,
+                'is_moderator'  => $g['role'] === 'moderator',
+                'owner_id'      => isset($g['owner_id']) ? (int) $g['owner_id'] : null,
+                'admin_ids'     => array_map('intval', $g['admin_ids'] ?? []),
+                'moderator_ids' => array_map('intval', $g['moderator_ids'] ?? []),
+                'history_visible' => !empty($g['history_visible']),
+                // En los privados solo los administradores sacan fotos, videos y audios del grupo.
+                'can_share_out' => $manager || $g['visibility'] !== 'private',
                 'members_count' => (int) $g['members_count'],
                 // Los administradores comparten siempre el enlace; en los públicos, cualquier participante.
                 'invite_url'    => $code !== null && ($manager || $g['visibility'] === 'public') ? absolute_url('g.php?c=' . $code) : null,
@@ -561,6 +620,7 @@ final class Present
         $system = ($m['kind'] ?? 'message') === 'system';
         $mine = $m['sender_id'] !== null && (int) $m['sender_id'] === (int) Auth::id();
         $encrypted = !$deleted && ($m['e2ee_epoch'] ?? null) !== null;
+        $opened = $encrypted ? E2eeEscrow::opened((int) Auth::id(), $m) : null;
         $protected = \Trevix\Services\MediaUpload::isProtected($m['media_path'] ?? null);
         $voice = !$protected && !empty($m['media_path']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'audio/');
         $video = !$protected && !empty($m['media_path']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'video/');
@@ -574,9 +634,13 @@ final class Present
             'sender_id'       => $m['sender_id'] !== null ? (int) $m['sender_id'] : null,
             'sender'          => $sender !== null ? self::user($sender) : null,
             'is_mine'         => $mine,
-            'body'            => $deleted || $system || $encrypted ? null : $m['body'],
-            // Cifrado de extremo a extremo: la app lo descifra con la clave de esa época del chat.
-            'e2ee'            => $encrypted ? ['epoch' => (int) $m['e2ee_epoch'], 'ciphertext' => (string) $m['body']] : null,
+            'body'            => $deleted || $system || $encrypted ? ($opened !== null ? (string) ($opened['b'] ?? '') : null) : $m['body'],
+            // Cifrado: la app usa «opened» si el servidor pudo abrirlo; si no, descifra el texto con la clave del chat.
+            'e2ee'            => $encrypted ? [
+                'epoch'      => (int) $m['e2ee_epoch'],
+                'ciphertext' => (string) $m['body'],
+                'opened'     => $opened,
+            ] : null,
             'image_url'       => $deleted || $voice || $video || $protected ? null : self::file($m['media_path'] ?? null),
             'video'           => !$deleted && $video ? [
                 'url'        => self::file($m['media_path']),
@@ -758,6 +822,7 @@ final class Present
             'library_eligible' => (bool) ($s['library_eligible'] ?? true),
             'title'        => $s['title'],
             'featuring'    => $s['featuring'],
+            'lyrics'       => (string) ($s['lyrics'] ?? ''),
             'genre'        => $s['genre'],
             'genre_label'  => t(Song::GENRES[$s['genre']] ?? 'Otro'),
             'is_explicit'  => (bool) $s['is_explicit'],
@@ -847,6 +912,7 @@ final class Present
             'visibility'    => $c['visibility'],
             'members_count' => (int) $c['members_count'],
             'posts_count'   => (int) $c['posts_count'],
+            'is_verified'   => !empty($c['is_verified']),
             'created_at'    => self::date($c['created_at']),
             'membership'    => $c['membership'],
             'web_url'       => absolute_url('community.php?c=' . rawurlencode((string) $c['slug'])),
@@ -884,6 +950,12 @@ final class Present
             }
             if (is_string($item) && str_starts_with($item, 'uploads/')) {
                 $out[$key] = self::file($item);
+                if (is_string($key) && str_ends_with($key, '_path')) {
+                    $urlKey = substr($key, 0, -5) . '_url';
+                    if (!array_key_exists($urlKey, $value)) {
+                        $out[$urlKey] = $out[$key];
+                    }
+                }
             } elseif (is_string($key) && is_string($item) && (str_ends_with($key, '_at') || str_ends_with($key, '_until'))) {
                 $out[$key] = self::date($item);
             } else {

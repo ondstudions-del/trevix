@@ -14,7 +14,7 @@ $canonical = $canonical ?? ($cfg['canonical'] . '/');
 $jsonOrg = [
     '@context'    => 'https://schema.org',
     '@type'       => 'Organization',
-    'name'        => 'OND-S',
+    'name'        => 'OOODAAA',
     'url'         => $cfg['canonical'] . '/',
     'logo'        => onds_asset('img/favicon.svg'),
     'description' => $description,
@@ -24,10 +24,10 @@ $jsonOrg = [
 $jsonWeb = [
     '@context'        => 'https://schema.org',
     '@type'           => 'WebSite',
-    'name'            => 'OND-S · TREVIX',
+    'name'            => 'OOODAAA · TREVIX',
     'url'             => $cfg['canonical'] . '/',
     'description'     => $description,
-    'publisher'       => ['@type' => 'Organization', 'name' => 'OND-S'],
+    'publisher'       => ['@type' => 'Organization', 'name' => 'OOODAAA'],
     'potentialAction' => [
         '@type'       => 'SearchAction',
         'target'      => $cfg['trevix_app'] . '/search.php?q={search_term_string}',
@@ -40,11 +40,11 @@ $jsonWeb = [
 <title><?= e($title) ?></title>
 <meta name="description" content="<?= e($description) ?>">
 <meta name="robots" content="index, follow, max-image-preview:large">
-<meta name="author" content="OND-S">
+<meta name="author" content="OOODAAA">
 <link rel="canonical" href="<?= e($canonical) ?>">
 <meta name="theme-color" content="#070b14">
 <meta name="color-scheme" content="dark light">
-<meta property="og:site_name" content="OND-S">
+<meta property="og:site_name" content="OOODAAA">
 <meta property="og:type" content="website">
 <meta property="og:title" content="<?= e($title) ?>">
 <meta property="og:description" content="<?= e($description) ?>">

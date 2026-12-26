@@ -2,7 +2,7 @@ import '../core/format.dart';
 import '../core/paged.dart';
 import '../models/models.dart';
 
-/// Registra anuncios de OND-ADS tras una publicación (meta.sponsored de la API).
+/// Registra anuncios de ODA-DS tras una publicación (meta.sponsored de la API).
 class OndAdBinding {
   final Map<int, Json> afterPostId = {};
 

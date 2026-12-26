@@ -64,7 +64,9 @@ $imageRules = (array) \Trevix\Core\Config::get('app.uploads.image');
 
         <ul class="conv-list" id="conv-items">
             <?php foreach ($conversations as $conversation): ?>
-                <?php $isActive = $active !== null && $active['id'] === $conversation['id']; ?>
+                <?php $isActive = $active !== null && $active['id'] === $conversation['id'];
+                $convIsGroup = ($conversation['type'] ?? 'direct') === 'group';
+                $convVerified = $convIsGroup ? !empty($conversation['group']['is_verified']) : !empty($conversation['user']['is_verified']); ?>
                 <li data-filter-text="<?= e(mb_strtolower($conversation['user']['display_name'] . ' ' . $conversation['user']['username'])) ?>">
                     <a class="<?= cx('conv', ['is-active' => $isActive, 'is-unread' => $conversation['unread'] > 0]) ?>"
                         href="<?= e(url('messages.php', ['c' => $conversation['id']])) ?>" <?= $isActive ? 'aria-current="page"' : '' ?>>
@@ -74,7 +76,7 @@ $imageRules = (array) \Trevix\Core\Config::get('app.uploads.image');
                         </span>
                         <span class="conv__text">
                             <span class="conv__top">
-                                <span class="conv__name"><?= e($conversation['user']['display_name']) ?></span>
+                                <span class="conv__name"><?= e($conversation['user']['display_name']) ?> <?= $convVerified ? icon('badge-check', 'verified', $convIsGroup ? t('Grupo verificado') : t('Cuenta verificada')) : '' ?></span>
                                 <span class="conv__time"><?= time_tag((string) $conversation['last_message_at']) ?></span>
                             </span>
                             <span class="conv__preview">
@@ -169,7 +171,7 @@ $imageRules = (array) \Trevix\Core\Config::get('app.uploads.image');
                         <span class="presence" data-chat-presence <?= $online ? '' : 'hidden' ?>></span>
                     </span>
                     <span>
-                        <span class="chat__name"><?= e($partner['display_name']) ?> <?= !empty($partner['is_verified']) ? icon('badge-check', 'verified', t('Cuenta verificada')) : '' ?></span>
+                        <span class="chat__name"><?= e($partner['display_name']) ?> <?= (!empty($partner['is_verified']) || ($isGroup && !empty($active['group']['is_verified']))) ? icon('badge-check', 'verified', $isGroup ? t('Grupo verificado') : t('Cuenta verificada')) : '' ?></span>
                         <?php $offline = $isGroup ? $groupStatus : ($available ? '@' . $partner['username'] : t('Cuenta no disponible')); ?>
                         <span class="chat__status" data-chat-status data-offline="<?= e($offline) ?>">
                             <?= $online ? e(t('En línea')) : e($offline) ?>
@@ -235,7 +237,7 @@ $imageRules = (array) \Trevix\Core\Config::get('app.uploads.image');
                             <span>@<?= e($partner['username']) ?></span>
                         <?php endif; ?>
                         <?php if (!empty($active['e2ee'])): ?>
-                            <span><?= icon('lock') ?> <?= e(t('Cifrado de extremo a extremo: los mensajes cifrados solo se leen en la app TREVIX.')) ?></span>
+                            <span><?= e(t('Los mensajes de este chat se muestran aquí. Para escribir, usa la app TREVIX.')) ?></span>
                         <?php elseif ($messages === []): ?>
                             <span><?= e(t('Los mensajes privados solo los ven los participantes de la conversación.')) ?></span>
                         <?php endif; ?>
@@ -334,7 +336,7 @@ $imageRules = (array) \Trevix\Core\Config::get('app.uploads.image');
                 </div>
                 <p class="field__hint"><?= e(t('Toca un emoji para ponerlo en el siguiente espacio libre, o escribe el que quieras.')) ?></p>
                 <div class="quick-reactions__palette js-only">
-                    <?php foreach (['🖤', '❤️', '😂', '😮', '😢', '😡', '👍', '🔥', '🙏', '👏', '🎉', '😍', '🥰', '😎', '🤔', '💯', '✨', '🤍'] as $emoji): ?>
+                    <?php foreach (['❤️', '🖤', '😂', '😮', '😢', '😡', '👍', '🔥', '🙏', '👏', '🎉', '😍', '🥰', '😎', '🤔', '💯', '✨', '🤍'] as $emoji): ?>
                         <button type="button" class="quick-reactions__emoji" data-quick-pick="<?= e($emoji) ?>"><?= e($emoji) ?></button>
                     <?php endforeach; ?>
                 </div>

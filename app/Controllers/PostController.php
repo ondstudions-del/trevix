@@ -215,7 +215,10 @@ final class PostController extends Controller
                 'format' => $result['format'],
                 'url'    => $postUrl,
                 'community_id' => $result['community_id'],
-                'html'   => $post !== null ? View::capture('partials/post-card', ['post' => $post, 'viewer' => $user]) : '',
+                'html'   => $post !== null ? View::capture('partials/post-card', [
+                    'post'   => (\Trevix\Models\LiveSession::attachAnnounceToPosts([$post])[0] ?? $post),
+                    'viewer' => $user,
+                ]) : '',
             ], 201);
         }
         Session::flash('success', $result['shared_id'] !== null ? 'Compartiste la publicación.' : 'Tu publicación se compartió.');
@@ -260,6 +263,8 @@ final class PostController extends Controller
     {
         $viewer = $this->viewer();
         $seo = Seo::post($post);
+        $withLive = \Trevix\Models\LiveSession::attachAnnounceToPosts([$post]);
+        $post = $withLive[0] ?? $post;
         $this->render('pages/post', [
             'title'       => $seo['title'],
             'description' => $seo['description'],

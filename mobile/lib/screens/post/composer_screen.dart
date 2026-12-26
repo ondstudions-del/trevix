@@ -23,6 +23,8 @@ import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/twemoji.dart';
+import '../../core/xmas.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/event_card.dart';
@@ -33,10 +35,14 @@ import '../../widgets/mention_field.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/styled_body_controller.dart';
+import '../../widgets/link_preview.dart';
+import '../../widgets/youtube_card.dart';
 import '../../widgets/story_layers.dart' show filtered;
 import '../music/music_picker.dart';
 import '../playlists/playlist_screens.dart';
 import '../reels/reel_draft.dart';
+import '../xmas/xmas_create_screen.dart';
+import '../xmas/xmas_tree_screen.dart';
 import 'event_form_screen.dart';
 import 'video_trim_screen.dart';
 
@@ -383,6 +389,17 @@ class _ComposerScreenState extends State<ComposerScreen> {
     return true;
   }
 
+  /// «Crear publicación de REGALOS DE NAVIDAD»: cambia el compositor por el del árbol (con el texto ya escrito).
+  void _openXmas() {
+    final season = XmasApi.cachedSeason;
+    if (season?.myTreeId != null) {
+      Navigator.of(context).pop();
+      openXmasTree(navigatorKey.currentContext ?? context);
+      return;
+    }
+    Navigator.of(context).pushReplacement(CupertinoPageRoute<void>(builder: (_) => XmasCreateScreen(initialMessage: _body.text.trim())));
+  }
+
   void _togglePoll() {
     if (_poll != null) {
       setState(_disposePoll);
@@ -702,6 +719,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
+    if (!_salesCommunity) {
+      final raw = _body.toMarkdown();
+      final cleaned = TwemojiCatalog.sanitize(raw);
+      if (cleaned != raw) {
+        _body.loadMarkdown(cleaned);
+        if (mounted) toast(context, tr('Solo puedes usar emojis del teclado TREVIX.'));
+      }
+    }
     final body = _salesCommunity ? _salesBodyText() : _body.toMarkdown().trim();
     final song = _song;
     if (_salesCommunity) {
@@ -1171,6 +1196,17 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(tr('El video no se puede cambiar al editar. Puedes editar el texto.'), style: Tx.body(12.5, color: Tx.subtle)),
               ),
+            if (YouTubeCard.extractId(_body.text) case final ytId?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: YouTubeCard(key: ValueKey(ytId), videoId: ytId, interactive: false),
+              )
+            else if (!_hasFiles && LinkPreviewCard.firstUrl(_body.text) != null)
+              if (LinkPreviewCard.firstUrl(_body.text) case final link?)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: LinkPreviewCard(url: link, delay: const Duration(milliseconds: 700)),
+              ),
             if (!_salesCommunity && !_editing && !_sharing) _adultSwitch(),
           ]),
         ),
@@ -1227,6 +1263,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
                       _Tool(icon: CupertinoIcons.calendar_badge_plus, onTap: _editEvent, active: _event != null, tooltip: tr('Evento')),
                       _Tool(icon: CupertinoIcons.chart_bar_alt_fill, onTap: _togglePoll, active: _poll != null, tooltip: tr('Encuesta')),
                     ],
+                    if (!_editing && !_isThread && (XmasApi.cachedSeason?.isActive ?? false))
+                      _Tool(icon: CupertinoIcons.gift, onTap: _openXmas, tooltip: tr('Crear publicación de REGALOS DE NAVIDAD')),
                   ]),
                 ),
               ),
@@ -1426,7 +1464,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
             Text(tr('Fondo de la publicación'), style: Tx.body(13.5, weight: FontWeight.w700)),
           ]),
           const SizedBox(height: 4),
-          Text(tr('Texto centrado sobre un degradado, como en Facebook.'), style: Tx.body(12, color: Tx.muted)),
+          Text(tr('Texto centrado sobre un degradado de color.'), style: Tx.body(12, color: Tx.muted)),
           const SizedBox(height: 10),
           SizedBox(
             height: 52,

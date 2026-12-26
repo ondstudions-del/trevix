@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -89,7 +90,7 @@ class _AdminPushScreenState extends State<AdminPushScreen> {
 
     return Scaffold(
       appBar: GlassBar(title: tr('Avisos push')),
-      body: RefreshIndicator(
+      body: TxRefresh(
         onRefresh: _load,
         color: Tx.accentSoft,
         child: ListView(

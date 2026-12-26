@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -292,6 +293,8 @@ class _PrivateChatsScreenState extends State<PrivateChatsScreen> {
   }
 
   Future<void> _open(Conversation c) async {
+    await ChatCache.prefetchDisk(c.id);
+    if (!mounted) return;
     await push(context, ChatScreen(conversationId: c.id, user: c.user, conversation: c));
     _refresh(silent: true);
   }
@@ -387,7 +390,7 @@ class _PrivateChatsScreenState extends State<PrivateChatsScreen> {
             ? ErrorState(error: _error!, onRetry: _refresh)
             : !_loaded
                 ? const Loading()
-                : RefreshIndicator(
+                : TxRefresh(
                     onRefresh: _refresh,
                     child: _items.isEmpty
                         ? ListView(children: [

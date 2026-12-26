@@ -44,6 +44,7 @@ $action = url('admin/communities.php');
                         <p class="content-row__author">
                             <?= community_icon($c) ?>
                             <strong><?= e($c['name']) ?></strong>
+                            <?php if (!empty($c['is_verified'])): ?><span class="chip chip--success"><?= e(t('Verificada')) ?></span><?php endif; ?>
                             <span class="chip chip--muted"><?= e(t(Community::VISIBILITIES[$c['visibility']] ?? '')) ?></span>
                             <?php if ($suspended): ?><span class="chip chip--danger"><?= e(t('Suspendida')) ?></span><?php endif; ?>
                             <?php if ((int) $c['open_reports'] > 0): ?>

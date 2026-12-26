@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -196,7 +197,7 @@ class _CollaboratorScreenState extends State<CollaboratorScreen> {
       appBar: GlassBar(title: tr('Colaborador')),
       body: data == null
           ? (_error != null ? ErrorState(error: _error!, onRetry: _load) : const Loading())
-          : RefreshIndicator(
+          : TxRefresh(
               onRefresh: _load,
               color: Tx.accentSoft,
               child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 60), children: _content(data)),

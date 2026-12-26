@@ -9,7 +9,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta name="robots" content="noindex"/>
-<title>Sitemap · OND-S</title>
+<title>Sitemap · OOODAAA</title>
 <style>
 * { box-sizing: border-box; }
 body {
@@ -53,11 +53,11 @@ td a:hover { text-decoration: underline; }
 <div class="wrap">
   <div class="brand">
     <div>
-      <h1>Sitemap OND-S</h1>
+      <h1>Sitemap OOODAAA</h1>
       <p>ond-s.com</p>
     </div>
   </div>
-  <p class="muted">Mapa de URLs indexables asociadas al portal OND-S. Las publicaciones enlazan a treviix.app.</p>
+  <p class="muted">Mapa de URLs indexables asociadas al portal OOODAAA. Las publicaciones enlazan a treviix.app.</p>
   <div class="card">
     <table>
       <thead>

@@ -7,7 +7,7 @@ final class User extends Model
 {
     private const PUBLIC_COLUMNS = 'id, username, email, display_name, bio, avatar_path, avatar_caption, avatar_alt, avatar_privacy, avatar_notify_muted, avatar_updated_at,
         cover_path, cover_caption, cover_alt, cover_privacy, cover_notify_muted, cover_updated_at, birth_date,
-        country, website, is_private, is_verified, account_type, creator_category, show_activity, read_receipts, message_privacy,
+        country, website, is_private, is_verified, is_adult, adult_label, account_type, creator_category, show_activity, read_receipts, message_privacy,
         connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, notify_suggestions, role, status, email_verified_at,
         restricted_until, restriction_reason, restriction_parts,
         last_seen_at, followers_count, following_count, posts_count, created_at';
@@ -79,6 +79,13 @@ final class User extends Model
         'community_accepted' => 'notify_follows',
         'suggest_user'       => 'notify_suggestions',
         'suggest_community'  => 'notify_suggestions',
+        'suggest_group'      => 'notify_suggestions',
+        'suggest_post'       => 'notify_suggestions',
+        'friend_post'        => 'notify_follows',
+        'group_added'        => 'notify_follows',
+        'group_request'      => 'notify_follows',
+        'group_accepted'     => 'notify_follows',
+        'group_admin'        => 'notify_follows',
         'live_started'       => 'notify_follows',
     ];
 
@@ -225,6 +232,16 @@ final class User extends Model
     public static function setPrivate(int $id, bool $private): void
     {
         self::execute('UPDATE users SET is_private = ? WHERE id = ?', [$private ? 1 : 0, $id]);
+    }
+
+    /** Moderación: marca o quita el perfil como +18 / contenido explícito. */
+    public static function setAdultFlag(int $id, bool $on, string $label = 'adult'): bool
+    {
+        $label = $label === 'explicit' ? 'explicit' : 'adult';
+        if (!$on) {
+            return self::execute('UPDATE users SET is_adult = 0, adult_label = NULL WHERE id = ?', [$id]) > 0;
+        }
+        return self::execute('UPDATE users SET is_adult = 1, adult_label = ? WHERE id = ?', [$label, $id]) > 0;
     }
 
     /**
@@ -385,7 +402,7 @@ final class User extends Model
     /** Reacciones rápidas del chat de la persona (users.chat_reactions); por defecto las de app.chat.reactions. */
     public static function chatReactions(int $id): array
     {
-        $default = array_values((array) \Trevix\Core\Config::get('app.chat.reactions', ['🖤']));
+        $default = array_values((array) \Trevix\Core\Config::get('app.chat.reactions', ['❤️']));
         try {
             $raw = self::fetchValue('SELECT chat_reactions FROM users WHERE id = ? LIMIT 1', [$id]);
         } catch (\Throwable) {
@@ -485,12 +502,13 @@ final class User extends Model
     // -------------------------------------------------------------------------
 
     public const ROLE_LABELS = ['user' => 'Usuario', 'moderator' => 'Moderador', 'admin' => 'Administrador'];
-    public const STATUS_LABELS = ['active' => 'Activa', 'suspended' => 'Suspendida', 'deactivated' => 'Desactivada'];
+    public const STATUS_LABELS = ['active' => 'Activa', 'suspended' => 'Suspendida', 'deactivated' => 'Desactivada', 'pending_deletion' => 'En eliminación'];
 
-    private const ADMIN_COLUMNS = 'u.id, u.username, u.email, u.display_name, u.avatar_path, u.bio, u.role, u.status,
+    private const ADMIN_COLUMNS = 'u.id, u.username, u.email, u.display_name, u.avatar_path, u.cover_path, u.bio, u.role, u.status,
         u.suspended_until, u.suspension_reason, u.restricted_until, u.restriction_reason, u.restriction_parts,
         u.is_verified, u.is_private, u.email_verified_at, u.posts_count,
-        u.followers_count, u.following_count, u.last_seen_at, u.created_at, u.phone, u.locale';
+        u.followers_count, u.following_count, u.last_seen_at, u.created_at, u.phone, u.locale,
+        u.deletion_requested_at, u.deletion_purge_at, u.deletion_source, u.deletion_reason, u.legal_hold_at, u.legal_hold_reason';
 
     /**
      * Cuentas no eliminadas, de la más reciente a la más antigua, filtradas por texto, rol y estado.
@@ -510,7 +528,9 @@ final class User extends Model
             $where[] = 'u.role = ?';
             $params[] = $role;
         }
-        if ($status !== null) {
+        if ($status === 'restricted') {
+            $where[] = 'u.restricted_until > NOW()';
+        } elseif ($status !== null) {
             $where[] = 'u.status = ?';
             $params[] = $status;
         }

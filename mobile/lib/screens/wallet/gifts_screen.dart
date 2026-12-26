@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -397,7 +398,7 @@ class _GiftsScreenState extends State<GiftsScreen> {
     return CustomScrollView(
       physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
       slivers: [
-        CupertinoSliverRefreshControl(onRefresh: _load),
+        TxSliverRefresh(onRefresh: _load),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(12, 14, 12, 120),
           sliver: SliverList(

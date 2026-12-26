@@ -15,12 +15,17 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/user_tile.dart';
 
-/// Reenviar un mensaje a varias personas (sin búsqueda: los chats recientes). Devuelve true si se reenvió.
+/// Reenviar uno o varios mensajes (videos, fotos, audios, texto…) a personas y grupos. Devuelve true si se reenvió.
 class ForwardScreen extends StatefulWidget {
-  const ForwardScreen({super.key, required this.message, this.max = 5});
+  ForwardScreen({super.key, Message? message, List<Message>? messages, this.max = 5, this.onlyGroup})
+      : messages = messages ?? [if (message != null) message],
+        assert(message != null || (messages != null && messages.isNotEmpty));
 
-  final Message message;
+  final List<Message> messages;
   final int max;
+
+  /// Grupo privado del que no se puede sacar nada: solo se reenvía dentro de él.
+  final Conversation? onlyGroup;
 
   @override
   State<ForwardScreen> createState() => _ForwardScreenState();
@@ -29,15 +34,28 @@ class ForwardScreen extends StatefulWidget {
 class _ForwardScreenState extends State<ForwardScreen> {
   final _search = TextEditingController();
   Timer? _debounce;
+  List<Conversation> _allGroups = const [];
+  List<Conversation> _groups = const [];
   List<User>? _users;
   Object? _error;
   int _request = 0;
-  final Map<String, User> _selected = {};
+  final Map<String, User> _selectedUsers = {};
+  final Map<int, Conversation> _selectedGroups = {};
   bool _sending = false;
+
+  int get _selectedCount => _selectedUsers.length + _selectedGroups.length;
 
   @override
   void initState() {
     super.initState();
+    final only = widget.onlyGroup;
+    if (only != null) {
+      _allGroups = [only];
+      _groups = [only];
+      _users = const [];
+      _selectedGroups[only.id] = only;
+      return;
+    }
     _load('');
   }
 
@@ -52,15 +70,22 @@ class _ForwardScreenState extends State<ForwardScreen> {
     final id = ++_request;
     try {
       final List<User> users;
+      List<Conversation> groups = _allGroups;
       if (q.isEmpty) {
         final res = await api.get('conversations');
-        users = res.list.map(Conversation.fromJson).where((c) => c.available && !c.blocked).map((c) => c.user).toList();
+        final convs = res.list.map(Conversation.fromJson).toList();
+        groups = convs.where((c) => c.isGroup && c.available).toList();
+        _allGroups = groups;
+        users = convs.where((c) => !c.isGroup && c.available && !c.blocked).map((c) => c.user).toList();
       } else {
+        final lower = q.toLowerCase();
+        groups = _allGroups.where((g) => g.title.toLowerCase().contains(lower)).toList();
         final res = await api.get('messages/recipients', {'q': q});
         users = res.list.map(User.fromJson).toList();
       }
       if (id == _request && mounted) {
         setState(() {
+          _groups = groups;
           _users = users;
           _error = null;
         });
@@ -70,22 +95,33 @@ class _ForwardScreenState extends State<ForwardScreen> {
     }
   }
 
-  void _toggle(User u) {
+  void _toggleUser(User u) {
     setState(() {
-      if (_selected.containsKey(u.username)) {
-        _selected.remove(u.username);
-      } else if (_selected.length >= widget.max) {
-        toast(context, tr('Puedes reenviarlo a {max} personas como máximo.', {'max': widget.max}), error: true);
+      if (_selectedUsers.containsKey(u.username)) {
+        _selectedUsers.remove(u.username);
+      } else if (_selectedCount >= widget.max) {
+        toast(context, tr('Puedes reenviarlo a {max} chats como máximo.', {'max': widget.max}), error: true);
       } else {
-        _selected[u.username] = u;
+        _selectedUsers[u.username] = u;
+      }
+    });
+  }
+
+  void _toggleGroup(Conversation g) {
+    setState(() {
+      if (_selectedGroups.containsKey(g.id)) {
+        _selectedGroups.remove(g.id);
+      } else if (_selectedCount >= widget.max) {
+        toast(context, tr('Puedes reenviarlo a {max} chats como máximo.', {'max': widget.max}), error: true);
+      } else {
+        _selectedGroups[g.id] = g;
       }
     });
   }
 
   /// Los mensajes cifrados no los puede leer el servidor: se descifran aquí y se vuelven a enviar (cifrados para cada
   /// chat que lo permita).
-  Future<void> _sendEncrypted() async {
-    final m = widget.message;
+  Future<Map<String, String>> _sendEncrypted(Message m) async {
     final p = m.payload!;
     final myId = context.read<AppState>().me?.user.id ?? 0;
     String? path;
@@ -109,65 +145,82 @@ class _ForwardScreenState extends State<ForwardScreen> {
       forwarded: true,
     );
     final failed = <String, String>{};
-    for (final username in _selected.keys) {
+    for (final username in _selectedUsers.keys) {
       try {
         await ChatSender.send(to: username, myId: myId, out: out);
       } on ApiException catch (e) {
-        failed[username] = e.message;
+        failed['@$username'] = e.message;
       }
     }
-    if (!mounted) return;
-    final sent = _selected.length - failed.length;
-    if (sent > 0) toast(context, sent == 1 ? tr('Mensaje reenviado.') : tr('Mensaje reenviado a {n} chats.', {'n': sent}));
-    if (failed.isNotEmpty) {
-      final first = failed.entries.first;
-      toast(context, tr('No se envió a @{user}: {error}', {'user': first.key, 'error': first.value}), error: true);
+    for (final entry in _selectedGroups.entries) {
+      try {
+        await ChatSender.send(conversationId: entry.key, myId: myId, out: out);
+      } on ApiException catch (e) {
+        failed[entry.value.title] = e.message;
+      }
     }
-    if (sent > 0) Navigator.pop(context, true);
+    return failed;
   }
 
+  /// Se envían en orden, uno detrás de otro, para que lleguen como se eligieron.
   Future<void> _send() async {
-    if (_selected.isEmpty || _sending) return;
+    if (_selectedCount == 0 || _sending) return;
     setState(() => _sending = true);
-    if (widget.message.encrypted) {
-      try {
-        await _sendEncrypted();
-      } catch (e) {
-        if (mounted) toastError(context, e);
-      }
-      if (mounted) setState(() => _sending = false);
-      return;
-    }
+    final failed = <String, String>{};
+    var sentMessages = 0;
     try {
-      final res = await api.post('messages/${widget.message.id}/forward', {'to': _selected.keys.toList()});
-      if (!mounted) return;
-      final failed = asMap(res.map['failed']);
-      toast(context, '${res.map['message'] ?? tr('Mensaje reenviado.')}');
-      if (failed.isNotEmpty) {
-        final first = failed.entries.first;
-        toast(context, tr('No se envió a @{user}: {error}', {'user': first.key, 'error': first.value}), error: true);
+      for (final m in widget.messages) {
+        final Map<String, String> errors;
+        if (m.encrypted) {
+          errors = await _sendEncrypted(m);
+        } else {
+          final res = await api.post('messages/${m.id}/forward', {
+            if (_selectedUsers.isNotEmpty) 'to': _selectedUsers.keys.toList(),
+            if (_selectedGroups.isNotEmpty) 'groups': _selectedGroups.keys.toList(),
+          });
+          errors = asMap(res.map['failed']).map((k, v) => MapEntry(k, '$v'));
+        }
+        failed.addAll(errors);
+        if (errors.length < _selectedCount) sentMessages++;
+        if (!mounted) return;
       }
-      Navigator.pop(context, true);
-      return;
     } catch (e) {
       if (mounted) toastError(context, e);
     }
-    if (mounted) setState(() => _sending = false);
+    if (!mounted) return;
+    if (sentMessages > 0) {
+      toast(
+        context,
+        widget.messages.length == 1
+            ? (_selectedCount == 1 ? tr('Mensaje reenviado.') : tr('Mensaje reenviado a {n} chats.', {'n': _selectedCount}))
+            : tr('{n} mensajes reenviados.', {'n': sentMessages}),
+      );
+    }
+    if (failed.isNotEmpty) {
+      final first = failed.entries.first;
+      toast(context, tr('No se envió a {dest}: {error}', {'dest': first.key, 'error': first.value}), error: true);
+    }
+    if (sentMessages > 0) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() => _sending = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final users = _users;
+    final hasAny = _groups.isNotEmpty || (users != null && users.isNotEmpty);
     return Scaffold(
       appBar: GlassBar(
         title: tr('Reenviar a'),
         actions: [
           TextButton(
-            onPressed: _selected.isEmpty || _sending ? null : _send,
+            onPressed: _selectedCount == 0 || _sending ? null : _send,
             child: _sending
                 ? const CupertinoActivityIndicator()
-                : Text(_selected.isEmpty ? tr('Enviar') : tr('Enviar ({n})', {'n': _selected.length}),
-                    style: Tx.body(16, weight: FontWeight.w700, color: _selected.isEmpty ? Tx.subtle : Tx.accent)),
+                : Text(_selectedCount == 0 ? tr('Enviar') : tr('Enviar ({n})', {'n': _selectedCount}),
+                    style: Tx.body(16, weight: FontWeight.w700, color: _selectedCount == 0 ? Tx.subtle : Tx.accent)),
           ),
         ],
       ),
@@ -179,7 +232,14 @@ class _ForwardScreenState extends State<ForwardScreen> {
           child: Row(children: [
             Icon(CupertinoIcons.arrowshape_turn_up_right, size: 18, color: Tx.muted),
             const SizedBox(width: 10),
-            Expanded(child: Text(widget.message.summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.muted))),
+            Expanded(
+              child: Text(
+                widget.messages.length == 1 ? widget.messages.first.summary : tr('{n} mensajes', {'n': widget.messages.length}),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Tx.body(14, color: Tx.muted),
+              ),
+            ),
           ]),
         ),
         Padding(
@@ -191,22 +251,33 @@ class _ForwardScreenState extends State<ForwardScreen> {
               _debounce = Timer(const Duration(milliseconds: 300), () => _load(v.trim()));
             },
             style: Tx.body(15),
-            decoration: fieldDecoration(tr('Buscar personas'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
+            decoration: fieldDecoration(tr('Buscar personas o grupos'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
           ),
         ),
-        if (_selected.isNotEmpty)
+        if (_selectedCount > 0)
           SizedBox(
             height: 40,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
-                for (final u in _selected.values)
+                for (final g in _selectedGroups.values)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: InputChip(
+                      avatar: Icon(CupertinoIcons.person_2_fill, size: 15, color: Tx.accent),
+                      label: Text(g.title, style: Tx.body(13)),
+                      onDeleted: () => _toggleGroup(g),
+                      backgroundColor: Tx.surface3,
+                      side: BorderSide(color: Tx.border),
+                    ),
+                  ),
+                for (final u in _selectedUsers.values)
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: InputChip(
                       label: Text('@${u.username}', style: Tx.body(13)),
-                      onDeleted: () => _toggle(u),
+                      onDeleted: () => _toggleUser(u),
                       backgroundColor: Tx.surface3,
                       side: BorderSide(color: Tx.border),
                     ),
@@ -219,20 +290,49 @@ class _ForwardScreenState extends State<ForwardScreen> {
               ? ErrorState(error: _error!, onRetry: () => _load(_search.text.trim()))
               : users == null
                   ? const Loading()
-                  : users.isEmpty
-                      ? EmptyState(icon: CupertinoIcons.person_crop_circle_badge_xmark, title: tr('Sin resultados'), message: tr('Busca por nombre o usuario.'))
-                      : ListView.builder(
-                          itemCount: users.length,
-                          itemBuilder: (_, i) {
-                            final u = users[i];
-                            final on = _selected.containsKey(u.username);
-                            return UserTile(
-                              user: u,
-                              onTap: () => _toggle(u),
-                              trailing: Icon(on ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
-                                  color: on ? Tx.accent : Tx.subtle, size: 24),
-                            );
-                          },
+                  : !hasAny
+                      ? EmptyState(icon: CupertinoIcons.person_crop_circle_badge_xmark, title: tr('Sin resultados'), message: tr('Busca por nombre, usuario o grupo.'))
+                      : ListView(
+                          children: [
+                            if (_groups.isNotEmpty) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                                child: Text(tr('Grupos'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.subtle)),
+                              ),
+                              for (final g in _groups)
+                                ListTile(
+                                  onTap: () => _toggleGroup(g),
+                                  leading: Avatar(user: g.user, size: 42),
+                                  title: Text(g.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w600)),
+                                  subtitle: Text(
+                                    (g.group?.membersCount ?? 0) > 0 ? tr('{n} miembros', {'n': g.group!.membersCount}) : tr('Grupo'),
+                                    style: Tx.body(12.5, color: Tx.subtle),
+                                  ),
+                                  trailing: Icon(
+                                    _selectedGroups.containsKey(g.id) ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+                                    color: _selectedGroups.containsKey(g.id) ? Tx.accent : Tx.subtle,
+                                    size: 24,
+                                  ),
+                                ),
+                            ],
+                            if (users.isNotEmpty) ...[
+                              if (_groups.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                                  child: Text(tr('Personas'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.subtle)),
+                                ),
+                              for (final u in users)
+                                UserTile(
+                                  user: u,
+                                  onTap: () => _toggleUser(u),
+                                  trailing: Icon(
+                                    _selectedUsers.containsKey(u.username) ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+                                    color: _selectedUsers.containsKey(u.username) ? Tx.accent : Tx.subtle,
+                                    size: 24,
+                                  ),
+                                ),
+                            ],
+                          ],
                         ),
         ),
       ]),

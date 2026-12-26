@@ -69,6 +69,8 @@ final class E2eeService
             'public_key' => $key['public_key'] ?? null,
             'has_backup' => $key !== null && $key['backup_blob'] !== null,
             'salt'       => $key['backup_salt'] ?? null,
+            'escrow'     => $key !== null && E2eeEscrow::has($uid),
+            'escrow_on'  => E2eeEscrow::enabled(),
         ];
     }
 

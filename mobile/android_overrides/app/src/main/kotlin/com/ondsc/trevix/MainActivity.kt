@@ -32,6 +32,21 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         @Volatile private var fcmChannel: MethodChannel? = null
+        @Volatile private var pendingOpenLink: String? = null
+
+        /** Entrega un enlace trevix://open/... a Flutter (al tocar una notificación de chat u otra). */
+        fun forwardOpenLink(uri: String) {
+            if (uri.isEmpty()) return
+            pendingOpenLink = uri
+            val ch = fcmChannel ?: return
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                try {
+                    ch.invokeMethod("open_link", uri)
+                    pendingOpenLink = null
+                } catch (_: Exception) {
+                }
+            }
+        }
 
         /** Avisa a Flutter de una llamada LiveKit (app en primer plano o al abrir la notificación). */
         fun forwardLiveKitCall(sessionId: String, extra: android.os.Bundle? = null) {
@@ -76,6 +91,15 @@ class MainActivity : FlutterFragmentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (savedInstanceState == null) ShareIn.handle(this, intent)
         handleCallIntent(intent)
+        handleLinkIntent(intent)
+    }
+
+    private fun handleLinkIntent(i: Intent?) {
+        val uri = i?.data ?: return
+        val s = uri.toString()
+        if (s.startsWith("trevix://")) {
+            forwardOpenLink(s)
+        }
     }
 
     /**
@@ -104,6 +128,11 @@ class MainActivity : FlutterFragmentActivity() {
             val f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             if (on) window.addFlags(f) else window.clearFlags(f)
         }
+        applyKeepScreenOn(on || Push.appVisible)
+    }
+
+    /** Pantalla siempre encendida mientras TREVIX está en primer plano (o suena una llamada). */
+    private fun applyKeepScreenOn(on: Boolean) {
         if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -120,6 +149,7 @@ class MainActivity : FlutterFragmentActivity() {
         setIntent(intent)
         ShareIn.handle(this, intent)
         handleCallIntent(intent)
+        handleLinkIntent(intent)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -261,6 +291,11 @@ class MainActivity : FlutterFragmentActivity() {
         fcmChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "trevix/fcm").also { ch ->
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "consume_pending_link" -> {
+                        val link = pendingOpenLink
+                        pendingOpenLink = null
+                        result.success(link)
+                    }
                     "register" -> {
                         val token = call.argument<String>("token").orEmpty()
                         val api = call.argument<String>("api").orEmpty()
@@ -419,6 +454,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         Push.appVisible = true
+        applyKeepScreenOn(true)
         Push.consumePendingLiveKitCall(this)?.let { (sid, meta) ->
             forwardLiveKitCall(sid, meta)
         }

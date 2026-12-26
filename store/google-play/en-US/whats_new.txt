@@ -1,0 +1,4 @@
+• THE BATTLE DRAGONS: refreshed minigame title and look.
+• Pet: after the egg hatches, your baby dragon now appears.
+• Posts: bold, italic, and lists apply instantly in the text field.
+• Stability and performance improvements.

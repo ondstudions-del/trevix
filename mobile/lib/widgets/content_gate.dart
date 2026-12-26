@@ -9,13 +9,14 @@ import '../core/i18n.dart';
 import '../core/theme.dart';
 import 'common.dart';
 
-/// Banner encima del medio: exclusivas (Suscríbete) o contenido +18 (Mirar).
+/// Banner encima del medio: exclusivas (Suscríbete) o contenido +18 / explícito (Mirar).
 class ContentGate extends StatelessWidget {
   const ContentGate({
     super.key,
     required this.child,
     this.exclusive = false,
     this.adult = false,
+    this.explicit = false,
     this.onSubscribe,
     this.onRevealAdult,
     this.minHeight = 220,
@@ -24,6 +25,8 @@ class ContentGate extends StatelessWidget {
   final Widget child;
   final bool exclusive;
   final bool adult;
+  /// Si true, el copy habla de «contenido explícito» en lugar de «+18».
+  final bool explicit;
   final VoidCallback? onSubscribe;
   final VoidCallback? onRevealAdult;
   final double minHeight;
@@ -70,13 +73,19 @@ class ContentGate extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(
-                exclusive ? tr('Contenido exclusivo') : tr('Contenido para adulto'),
+                exclusive
+                    ? tr('Contenido exclusivo')
+                    : (explicit ? tr('Contenido explícito') : tr('Contenido para adulto')),
                 textAlign: TextAlign.center,
                 style: Tx.display(22, color: Colors.white, weight: FontWeight.w800),
               ),
               const SizedBox(height: 8),
               Text(
-                exclusive ? tr('Suscríbete para desbloquear este contenido') : tr('¿Quieres seguir viendo?'),
+                exclusive
+                    ? tr('Suscríbete para desbloquear este contenido')
+                    : (explicit
+                        ? tr('Este contenido puede ser explícito. Solo se te pedirá una vez.')
+                        : tr('Contenido +18. Solo se te pedirá una vez. ¿Quieres seguir viendo?')),
                 textAlign: TextAlign.center,
                 style: Tx.body(14.5, color: Colors.white.withAlpha(230), height: 1.35),
               ),

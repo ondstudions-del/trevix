@@ -8,19 +8,24 @@ use Trevix\Models\Notification;
 use Trevix\Models\People;
 
 /**
- * Envía de vez en cuando avisos de personas y comunidades que podrían interesar, con pausas entre envíos
- * para no parecer spam. Pensado para un cron diario (p. ej. una vez al día).
+ * Envía avisos frecuentes de descubrimiento para mantener a la persona conectada:
+ * publicaciones que le pueden interesar, sugerencias de amistad, grupos públicos y comunidades.
+ * El cron corre 5 veces al día en horario diurno (máx. 1 aviso cada 5 h por usuario, rotando tipos).
  */
 final class SuggestionPushService extends Model
 {
-    private const BATCH = 180;
-    private const GLOBAL_HOURS = 36;
-    private const FRIEND_HOURS = 72;
-    private const COMMUNITY_HOURS = 96;
-    private const REF_REPEAT_DAYS = 30;
-    private const MIN_ACCOUNT_HOURS = 48;
+    private const BATCH = 400;
+    private const GLOBAL_HOURS = 5;
+    private const POST_HOURS = 8;
+    private const FRIEND_HOURS = 16;
+    private const GROUP_HOURS = 20;
+    private const COMMUNITY_HOURS = 20;
+    private const REF_REPEAT_DAYS = 14;
+    private const MIN_ACCOUNT_HOURS = 2;
 
-    /** @return array{sent: int, skipped: int, friend: int, community: int} */
+    private const KINDS = ['post', 'friend', 'group', 'community'];
+
+    /** @return array{sent: int, skipped: int, post: int, friend: int, group: int, community: int} */
     public static function run(int $batch = self::BATCH): array
     {
         $batch = max(1, min(500, $batch));
@@ -42,7 +47,7 @@ final class SuggestionPushService extends Model
              LIMIT ' . $batch
         ), 'id'));
 
-        $stats = ['sent' => 0, 'skipped' => 0, 'friend' => 0, 'community' => 0];
+        $stats = ['sent' => 0, 'skipped' => 0, 'post' => 0, 'friend' => 0, 'group' => 0, 'community' => 0];
         foreach ($userIds as $uid) {
             $kind = self::dispatch($uid);
             if ($kind === null) {
@@ -58,18 +63,56 @@ final class SuggestionPushService extends Model
     private static function dispatch(int $userId): ?string
     {
         $last = self::lastSent($userId);
-        $preferCommunity = $last === null || ($last['kind'] ?? '') === 'friend';
-        $order = $preferCommunity ? ['community', 'friend'] : ['friend', 'community'];
+        $lastKind = (string) ($last['kind'] ?? '');
+        $idx = array_search($lastKind, self::KINDS, true);
+        $start = $idx === false ? 0 : (($idx + 1) % count(self::KINDS));
+        $order = array_merge(array_slice(self::KINDS, $start), array_slice(self::KINDS, 0, $start));
+
         foreach ($order as $kind) {
             if (!self::kindCooldownOk($userId, $kind)) {
                 continue;
             }
-            $sent = $kind === 'friend' ? self::sendFriend($userId) : self::sendCommunity($userId);
+            $sent = match ($kind) {
+                'post'      => self::sendPost($userId),
+                'friend'    => self::sendFriend($userId),
+                'group'     => self::sendGroup($userId),
+                'community' => self::sendCommunity($userId),
+            };
             if ($sent) {
                 return $kind;
             }
         }
         return null;
+    }
+
+    /** Publicación popular o afín a los intereses del usuario que aún no ha visto/dado me gusta. */
+    private static function sendPost(int $userId): bool
+    {
+        $rows = self::fetchAll(
+            "SELECT p.id, p.user_id
+             FROM posts p
+             JOIN users u ON u.id = p.user_id AND u.status = 'active' AND u.is_private = 0
+             WHERE p.visibility = 'public'
+               AND p.user_id <> ?
+               AND p.created_at > DATE_SUB(NOW(), INTERVAL 7 DAY)
+               AND NOT EXISTS (SELECT 1 FROM likes pl WHERE pl.post_id = p.id AND pl.user_id = ?)
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id) OR (b.blocker_id = p.user_id AND b.blocked_id = ?))
+             ORDER BY (p.likes_count * 2 + p.comments_count * 3) DESC, p.created_at DESC
+             LIMIT 12",
+            [$userId, $userId, $userId, $userId]
+        );
+        foreach ($rows as $row) {
+            $postId = (int) $row['id'];
+            $authorId = (int) $row['user_id'];
+            if ($postId < 1 || $authorId < 1 || self::refRecentlySent($userId, 'post', $postId)) {
+                continue;
+            }
+            if (Notification::notifySuggestPost($userId, $authorId, $postId)) {
+                self::logSent($userId, 'post', $postId);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function sendFriend(int $userId): bool
@@ -82,6 +125,41 @@ final class SuggestionPushService extends Model
             }
             if (Notification::notifySuggestUser($userId, $targetId)) {
                 self::logSent($userId, 'friend', $targetId);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Grupo público activo al que el usuario todavía no pertenece. */
+    private static function sendGroup(int $userId): bool
+    {
+        $rows = self::fetchAll(
+            "SELECT c.id, c.created_by AS owner_id, COUNT(cp.user_id) AS members
+             FROM conversations c
+             JOIN conversation_participants cp ON cp.conversation_id = c.id AND cp.left_at IS NULL
+             WHERE c.type = 'group'
+               AND c.visibility = 'public'
+               AND c.invite_code IS NOT NULL
+               AND c.created_by IS NOT NULL
+               AND NOT EXISTS (
+                 SELECT 1 FROM conversation_participants me
+                 WHERE me.conversation_id = c.id AND me.user_id = ? AND me.left_at IS NULL
+               )
+             GROUP BY c.id, c.created_by
+             HAVING members >= 2
+             ORDER BY members DESC, c.last_message_at DESC
+             LIMIT 10",
+            [$userId]
+        );
+        foreach ($rows as $row) {
+            $groupId = (int) $row['id'];
+            $ownerId = (int) $row['owner_id'];
+            if ($groupId < 1 || $ownerId < 1 || self::refRecentlySent($userId, 'group', $groupId)) {
+                continue;
+            }
+            if (Notification::notifySuggestGroup($userId, $groupId, $ownerId)) {
+                self::logSent($userId, 'group', $groupId);
                 return true;
             }
         }
@@ -113,7 +191,12 @@ final class SuggestionPushService extends Model
 
     private static function kindCooldownOk(int $userId, string $kind): bool
     {
-        $hours = $kind === 'friend' ? self::FRIEND_HOURS : self::COMMUNITY_HOURS;
+        $hours = match ($kind) {
+            'post'      => self::POST_HOURS,
+            'friend'    => self::FRIEND_HOURS,
+            'group'     => self::GROUP_HOURS,
+            default     => self::COMMUNITY_HOURS,
+        };
         return !(bool) self::fetchValue(
             'SELECT 1 FROM suggestion_push_sent WHERE user_id = ? AND kind = ? AND sent_at > DATE_SUB(NOW(), INTERVAL ? HOUR) LIMIT 1',
             [$userId, $kind, $hours]

@@ -10,6 +10,7 @@ use Trevix\Core\ActionError;
 use Trevix\Core\Request;
 use Trevix\Models\Conversation;
 use Trevix\Models\Group;
+use Trevix\Services\EntityVerificationService;
 use Trevix\Services\GroupService;
 
 /**
@@ -57,13 +58,16 @@ final class GroupController extends ApiController
         $uid = $this->uid();
         $group = GroupService::load($uid, (int) $id);
         $changes = [];
-        foreach (['title', 'description', 'theme', 'visibility', 'send_policy'] as $key) {
+        foreach (['title', 'description', 'theme', 'bubble_style', 'visibility', 'send_policy'] as $key) {
             if (Input::has($key)) {
                 $changes[$key] = Input::str($key, $key !== 'description');
             }
         }
         if (Input::has('disappear_seconds')) {
             $changes['disappear_seconds'] = Input::int('disappear_seconds');
+        }
+        if (Input::has('history_visible')) {
+            $changes['history_visible'] = Input::raw('history_visible');
         }
         if ($changes === []) {
             throw new ActionError('No hay cambios que guardar.');
@@ -93,7 +97,7 @@ final class GroupController extends ApiController
             'joined_at' => Present::date($m['joined_at']),
         ], $result['users']), $this->nextPage($result['hasMore']) + [
             'count'    => Group::memberCount((int) $id),
-            'requests' => Group::isManager(Group::role((int) $id, $uid)) ? Group::requestCount((int) $id) : 0,
+            'requests' => Group::canModerate(Group::role((int) $id, $uid)) ? Group::requestCount((int) $id) : 0,
         ]);
     }
 
@@ -139,6 +143,15 @@ final class GroupController extends ApiController
         $this->respond($admin ? 'Ahora es administrador.' : 'Ya no es administrador.', (int) $id);
     }
 
+    /** POST|DELETE /groups/{id}/moderators/{id2} — nombrar o quitar moderador (dueño y administradores). */
+    public function moderator(string $id, string $userId): never
+    {
+        $uid = $this->uid();
+        $on = Request::method() !== 'DELETE';
+        GroupService::setModerator($uid, GroupService::load($uid, (int) $id), (int) $userId, $on);
+        $this->respond($on ? 'Ahora es moderador.' : 'Ya no es moderador.', (int) $id);
+    }
+
     /** POST /groups/{id}/invite — restablecer el enlace de invitación (administradores). */
     public function resetInvite(string $id): never
     {
@@ -152,8 +165,8 @@ final class GroupController extends ApiController
     {
         $uid = $this->uid();
         $group = GroupService::load($uid, (int) $id);
-        if (!Group::isManager($group['viewer_role'])) {
-            throw new ActionError('Solo los administradores del grupo ven las solicitudes.', 403);
+        if (!Group::canModerate($group['viewer_role'])) {
+            throw new ActionError('Solo los administradores y moderadores del grupo ven las solicitudes.', 403);
         }
         Reply::ok(array_map(static fn (array $r): array => Present::user($r) + [
             'requested_at' => Present::date($r['created_at']),
@@ -166,6 +179,33 @@ final class GroupController extends ApiController
         $uid = $this->uid();
         $message = GroupService::resolveRequest($uid, GroupService::load($uid, (int) $id), (int) $userId, $action === 'approve');
         $this->respond($message, (int) $id);
+    }
+
+    /** GET /groups/{id}/verification — estado de solicitud de verificado (dueño). */
+    public function verificationStatus(string $id): never
+    {
+        $group = GroupService::load($this->uid(), (int) $id);
+        if (($group['viewer_role'] ?? '') !== 'owner') {
+            throw new ActionError('Solo el administrador principal puede ver esta solicitud.', 403);
+        }
+        Reply::ok(EntityVerificationService::statusForGroup($group));
+    }
+
+    /** POST /groups/{id}/verification {note?} · DELETE cancela. */
+    public function verification(string $id): never
+    {
+        $uid = $this->uid();
+        $group = GroupService::load($uid, (int) $id);
+        if (Request::method() === 'DELETE') {
+            $status = EntityVerificationService::cancelGroup($uid, $group);
+            Reply::ok(['message' => 'Cancelaste la solicitud de verificación.', 'verification' => $status]);
+        }
+        $status = EntityVerificationService::requestGroup(
+            $uid,
+            $group,
+            Input::has('note') ? Input::str('note', false) : null
+        );
+        Reply::ok(['message' => 'Enviamos tu solicitud de verificación.', 'verification' => $status]);
     }
 
     /** GET /invites/{key} — vista previa del enlace de invitación. */

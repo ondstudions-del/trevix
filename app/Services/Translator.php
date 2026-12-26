@@ -18,7 +18,7 @@ use Trevix\Models\RateLimit;
  */
 final class Translator
 {
-    private const NAMES = ['es' => 'Spanish', 'en' => 'English'];
+    private const NAMES = ['es' => 'Spanish', 'en' => 'English', 'pt' => 'Portuguese'];
 
     /**
      * @return array{post_id: int, lang: string, source_lang: ?string, body: string, same_language: bool, cached: bool}

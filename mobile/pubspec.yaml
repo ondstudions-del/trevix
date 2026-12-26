@@ -2,7 +2,7 @@ name: trevix
 description: TREVIX para iOS y Android — Conecta. Comparte. Descubre.
 publish_to: 'none'
 # OND 4.5.0 = 4.5.0 (AppConfig.version en lib/core/config.dart). El número tras «+» es el de compilación.
-version: 4.5.2+183
+version: 6.0.7+226
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -75,17 +75,28 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Emojis TREVIX (Twemoji, COLRv0 de Mozilla) como respaldo de Inter / Space Grotesk en todo el texto de la app.
+  fonts:
+    - family: Twemoji
+      fonts:
+        - asset: assets/fonts/Twemoji.Mozilla.ttf
   assets:
     - assets/icon/icon.png
     - assets/icon/icon_original.png
     - assets/icon/icon_wave.png
     - assets/icon/icon_heart.png
     - assets/icon/icon_messages.png
+    - assets/icon/ooodaaa_white.png
+    - assets/icon/ooodaaa_color.png
     - assets/icon/icon_mark.png
     - assets/audio/
     - assets/sounds/
     - assets/chat_wallpapers/
     - assets/pet_game/
+    - assets/xmas/
+    - assets/emoji/catalog.json
+    - assets/emoji/keywords.json
+    - assets/emoji/png/
 
 # iOS; Android usa flutter_launcher_icons_android.yaml (icono adaptable).
 flutter_launcher_icons:

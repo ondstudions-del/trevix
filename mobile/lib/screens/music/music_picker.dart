@@ -12,6 +12,7 @@ import '../../core/paged.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/music_search_bar.dart';
 import '../../widgets/song_chip.dart';
 
 class PickedSong {
@@ -46,8 +47,6 @@ class _MusicPicker extends StatefulWidget {
 
 class _MusicPickerState extends State<_MusicPicker> {
   late final Paged<CatalogEntry> _songs = Paged<CatalogEntry>('music/browse', CatalogEntry.fromJson, query: {'sort': 'popular'});
-  final _search = TextEditingController();
-  Timer? _debounce;
   Song? _selected;
   double _start = 0;
   String? _importing;
@@ -65,18 +64,13 @@ class _MusicPickerState extends State<_MusicPicker> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _search.dispose();
     _songs.dispose();
     super.dispose();
   }
 
-  void _onSearch(String q) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 350), () {
-      _songs.query = {'sort': q.trim().isEmpty ? 'popular' : 'recent', if (q.trim().isNotEmpty) 'q': q.trim()};
-      _songs.refresh();
-    });
+  void _onQuery(MusicQuery q) {
+    _songs.query = q.toQuery();
+    _songs.refresh();
   }
 
   /// Guarda la pista del catálogo como canción de TREVIX y la usa.
@@ -147,16 +141,8 @@ class _MusicPickerState extends State<_MusicPicker> {
           ),
         ]),
       ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: TextField(
-          controller: _search,
-          onChanged: _onSearch,
-          style: Tx.body(15),
-          decoration: fieldDecoration(tr('Buscar canciones o artistas'), prefix: Icon(CupertinoIcons.search, color: Tx.subtle, size: 20)),
-        ),
-      ),
-      const SizedBox(height: 8),
+      MusicSearchBar(onChanged: _onQuery, hint: tr('Buscar en TREVIX, Audius y Free To Use')),
+      const SizedBox(height: 4),
       Expanded(
         child: ListenableBuilder(
           listenable: _songs,
@@ -167,7 +153,7 @@ class _MusicPickerState extends State<_MusicPicker> {
               return EmptyState(
                 icon: CupertinoIcons.music_note_list,
                 title: tr('Sin canciones'),
-                message: tr('No encontramos canciones con esa búsqueda.'),
+                message: tr('Prueba con otra búsqueda, fuente o género.'),
               );
             }
             return NotificationListener<ScrollNotification>(

@@ -50,6 +50,14 @@ final class AppealService
         }
         RateLimit::clear('login', $accountKey);
 
+        if ($user['status'] === 'pending_deletion') {
+            $id = (int) $user['id'];
+            self::guardRepeat($id, 'deletion', null, 'form');
+            self::hitLimit($id, 'form');
+            $row = \Trevix\Models\AccountDeletion::find($id);
+            return Appeal::create($id, 'deletion', null, $row['deletion_reason'] ?? null, $message);
+        }
+
         $until = $user['suspended_until'] ? strtotime((string) $user['suspended_until']) : false;
         if ($user['status'] !== 'suspended' || ($until !== false && $until <= time())) {
             throw new ActionError('Tu cuenta no está suspendida: ya puedes iniciar sesión.', 409, ['form' => 'Tu cuenta no está suspendida: ya puedes iniciar sesión.']);
@@ -96,12 +104,17 @@ final class AppealService
         if (!$accept && mb_strlen(trim((string) $note)) < 5) {
             throw new DomainException('Escribe el motivo del rechazo (al menos 5 caracteres). La persona lo verá.');
         }
+        if ($accept && $appeal['type'] === 'deletion' && !empty($target['legal_hold_at'])) {
+            throw new DomainException('Esta cuenta tiene una retención legal: quítala antes de restaurarla.');
+        }
         if (!Appeal::resolve($appealId, $accept ? 'accepted' : 'rejected', (int) $actor['id'], $note)) {
             throw new DomainException('Esta apelación ya se resolvió.');
         }
 
         if ($accept) {
-            if ($appeal['type'] === 'suspension') {
+            if ($appeal['type'] === 'deletion') {
+                \Trevix\Models\AccountDeletion::cancel((int) $target['id']);
+            } elseif ($appeal['type'] === 'suspension') {
                 User::unsuspend((int) $target['id']);
             } elseif ($appeal['warning_id'] !== null) {
                 Warning::revoke((int) $appeal['warning_id'], (int) $actor['id']);
@@ -116,9 +129,11 @@ final class AppealService
         if (!$accept) {
             return t('Apelación rechazada. Le avisamos a @{username} con el motivo.', ['username' => $target['username']]);
         }
-        return $appeal['type'] === 'suspension'
-            ? t('Apelación aceptada: levantamos la suspensión de @{username}.', ['username' => $target['username']])
-            : t('Apelación aceptada: retiramos la advertencia de @{username}.', ['username' => $target['username']]);
+        return match ($appeal['type']) {
+            'deletion'   => t('Apelación aceptada: cancelamos la eliminación de la cuenta de @{username}.', ['username' => $target['username']]),
+            'suspension' => t('Apelación aceptada: levantamos la suspensión de @{username}.', ['username' => $target['username']]),
+            default      => t('Apelación aceptada: retiramos la advertencia de @{username}.', ['username' => $target['username']]),
+        };
     }
 
     private static function cleanMessage(string $message): string
