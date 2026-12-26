@@ -23,7 +23,7 @@ $emptyMessages = [
 ?>
 <header class="page-header page-header--sticky">
     <h1 class="page-header__title"><?= e(t('Inicio')) ?></h1>
-    <nav class="tabs" aria-label="<?= e(t('Tipo de feed')) ?>">
+    <nav class="tabs feed-tabs" aria-label="<?= e(t('Tipo de feed')) ?>">
         <?php foreach ($feeds as $key => $label): ?>
             <a class="<?= cx('tabs__item', ['is-active' => $feed === $key]) ?>" href="<?= e(url('feed.php', ['feed' => $key === 'foryou' ? null : $key])) ?>"
                 <?= $feed === $key ? 'aria-current="page"' : '' ?>><?= e(t($label)) ?></a>
@@ -34,8 +34,6 @@ $emptyMessages = [
 <?php if ($stories || $viewer || $livesByHost !== []): ?>
     <?php View::partial('stories-bar', ['stories' => $stories, 'viewer' => $viewer, 'livesByHost' => $livesByHost]); ?>
 <?php endif; ?>
-
-<?php View::partial('composer-inline', ['viewer' => $viewer]); ?>
 
 <?php if (!$isPreview && $viewer !== null): ?>
     <div class="feed-pull" data-feed-pull aria-hidden="true"><?= icon('refresh-cw') ?></div>

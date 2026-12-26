@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.11 (compilación de Android 230)
+- El feed ya no muestra la fila «¿Qué novedades hay?». Se publica desde Crear.
+- Para ti, Siguiendo y Tendencias tienen un brillo que recorre cada pestaña.
+- Los comentarios y las respuestas quedan más ordenados, y los tres puntos de más opciones quedan alineados a la derecha.
+
 ## UNIVERSE 6.0.10 (compilación de Android 229)
 - Liquid glass se aplica en toda la app: barras, hojas, menús, campos, chips y grupos. Se sigue activando o apagando en Ajustes › Apariencia. En iOS viene activo; en Android, apagado.
 - Un emoji en el nombre se ve con el emoji de TREVIX, en el perfil, el feed, los chats y al editar el apodo.

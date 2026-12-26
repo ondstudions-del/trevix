@@ -1098,6 +1098,36 @@ a.chip:hover {
     box-shadow: 0 -2px 12px rgba(139, 92, 246, 0.7);
 }
 
+.feed-tabs .tabs__item {
+    overflow: hidden;
+}
+
+.feed-tabs .tabs__item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.42) 50%, transparent 62%);
+    transform: translateX(-130%);
+    animation: trevix-tab-shimmer 2.6s ease-in-out infinite;
+}
+
+.feed-tabs .tabs__item.is-active::before {
+    background: linear-gradient(105deg, transparent 36%, rgba(167, 139, 250, 0.55) 50%, transparent 64%);
+}
+
+@keyframes trevix-tab-shimmer {
+    0%, 35% { transform: translateX(-130%); }
+    70%, 100% { transform: translateX(130%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .feed-tabs .tabs__item::before {
+        animation: none;
+        content: none;
+    }
+}
+
 /* ---------- Menú desplegable ---------- */
 .dropdown {
     position: relative;

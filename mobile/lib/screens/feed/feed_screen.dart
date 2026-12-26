@@ -10,7 +10,6 @@ import '../../core/catalog.dart';
 import '../../core/events.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
-import '../../core/routes.dart';
 import '../../core/paged.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -400,26 +399,6 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                 ),
               ),
               SliverToBoxAdapter(child: StoriesBar(controller: _stories)),
-              SliverToBoxAdapter(
-                child: InkWell(
-                  onTap: () => openComposer(context),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
-                    child: Row(children: [
-                      Avatar(user: me.user, size: 36),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(me.user.username, style: Tx.body(14.5, weight: FontWeight.w700)),
-                          Text(tr('¿Qué novedades hay?'), style: Tx.body(14.5, color: Tx.subtle)),
-                        ]),
-                      ),
-                      Icon(CupertinoIcons.photo, size: 20, color: Tx.muted),
-                    ]),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(child: Divider(height: 1, thickness: 0.5, color: Tx.border)),
               FeedRecommendedRail(
                 enabled: _tab == 'foryou' && !Appearance.instance.hideCommunityFeed,
                 skeleton: launchSkeleton.value,
@@ -452,9 +431,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                         for (final (i, e) in feedTabs.entries.indexed)
                           Padding(
                             padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
-                            child: PillChip(
+                            child: _FeedTabChip(
                               label: tr(e.value),
                               selected: _tab == e.key,
+                              delay: i * 0.18,
                               onTap: () => setState(() {
                                 _tab = e.key;
                                 _newer = 0;
@@ -621,6 +601,85 @@ class _Notice extends StatelessWidget {
         ),
         if (onClose != null) IconButton(onPressed: onClose, icon: Icon(CupertinoIcons.xmark, size: 16, color: Tx.muted)) else const SizedBox(width: 8),
       ]),
+    );
+  }
+}
+
+/// Pestaña del feed con un brillo que recorre Para ti, Siguiendo y Tendencias.
+class _FeedTabChip extends StatefulWidget {
+  const _FeedTabChip({required this.label, required this.selected, required this.onTap, required this.delay});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final double delay;
+
+  @override
+  State<_FeedTabChip> createState() => _FeedTabChipState();
+}
+
+class _FeedTabChipState extends State<_FeedTabChip> with SingleTickerProviderStateMixin {
+  late final AnimationController _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+
+  @override
+  void initState() {
+    super.initState();
+    _shine.repeat();
+  }
+
+  @override
+  void dispose() {
+    _shine.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = Appearance.motionReduced(context);
+    final chip = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+      decoration: BoxDecoration(
+        gradient: widget.selected ? Tx.brand : null,
+        color: widget.selected ? null : (Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .5 : .7) : Tx.surface3),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: widget.selected ? Colors.transparent : Tx.border),
+      ),
+      child: Text(widget.label, style: Tx.body(13.5, weight: FontWeight.w600, color: widget.selected ? Colors.white : Tx.muted)),
+    );
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(children: [
+          chip,
+          if (!reduce)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _shine,
+                  builder: (_, __) {
+                    final t = (_shine.value + widget.delay) % 1.0;
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment(-1.6 + t * 3.2, 0),
+                          end: Alignment(-0.6 + t * 3.2, 0),
+                          colors: [
+                            Colors.transparent,
+                            Tx.alpha(Colors.white, widget.selected ? .38 : .22),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ]),
+      ),
     );
   }
 }

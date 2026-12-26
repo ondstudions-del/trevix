@@ -559,86 +559,104 @@ class _CommentTileState extends State<CommentTile> {
   @override
   Widget build(BuildContext context) {
     final body = (_showTranslation && _translatedBody == comment.body && _translation != null) ? _translation!.body : comment.body;
+    final avatar = widget.isReply ? 28.0 : 36.0;
     return Padding(
-      padding: EdgeInsets.fromLTRB(widget.isReply ? 0 : 16, widget.isReply ? 10 : 12, 12, widget.isReply ? 2 : 8),
+      padding: EdgeInsets.fromLTRB(widget.isReply ? 0 : 16, widget.isReply ? 12 : 14, widget.isReply ? 0 : 8, widget.isReply ? 2 : 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           onLongPress: () => _menu(context),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Avatar(user: comment.user, size: widget.isReply ? 28 : 36, onTap: () => openProfile(context, comment.user.username)),
+            Avatar(user: comment.user, size: avatar, onTap: () => openProfile(context, comment.user.username)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Flexible(child: GestureDetector(onTap: () => openProfile(context, comment.user.username), child: NameLine(user: comment.user, size: 13.5))),
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: () => openProfile(context, comment.user.username),
+                      child: NameLine(user: comment.user, size: widget.isReply ? 13 : 14),
+                    ),
+                  ),
                   const SizedBox(width: 6),
                   Text(timeAgo(comment.createdAt), style: Tx.body(12, color: Tx.subtle)),
                   if (comment.isEdited) ...[
                     Text(' · ', style: Tx.body(12, color: Tx.subtle)),
                     Text(tr('EDITADO'), style: Tx.body(11, color: Tx.subtle, weight: FontWeight.w600)),
                   ],
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: () => _menu(context),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 8),
-                      child: Icon(CupertinoIcons.ellipsis, size: 16, color: Tx.subtle),
-                    ),
-                  ),
                 ]),
                 if (body.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  RichBody(body, style: Tx.body(14.5, height: 1.35)),
+                  const SizedBox(height: 4),
+                  RichBody(body, style: Tx.body(15, height: 1.38)),
                 ],
                 if (comment.body.trim().isNotEmpty && _translation?.sameLanguage != true) ...[
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
                   GestureDetector(
                     onTap: _translate,
                     child: Text(
                       _translating
                           ? tr('Traduciendo…')
                           : (_showTranslation && _translation != null ? tr('Ver original') : tr('Ver traducción')),
-                      style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent),
+                      style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.accent),
                     ),
                   ),
                 ],
                 if (comment.gift != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   GiftMediaCard(gift: comment.gift!, price: comment.gift!.price),
                 ],
                 if (comment.gif != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   GifView(gif: comment.gif!, maxWidth: 180, maxHeight: 180),
                 ],
                 if (comment.media != null) ...[
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(14),
                     child: NetImage(comment.media!.url, width: 200, fit: BoxFit.cover),
                   ),
                 ],
                 Padding(
-                  padding: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.only(top: 8),
                   child: Row(children: [
                     _CommentReactions(comment: comment, reactionPath: widget.reactionPath),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 14),
                     GestureDetector(
                       onTap: () => widget.onReply(comment),
-                      child: Text(tr('Responder'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.muted)),
+                      behavior: HitTestBehavior.opaque,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(tr('Responder'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.muted)),
+                      ),
                     ),
                   ]),
                 ),
               ]),
             ),
+            Semantics(
+              button: true,
+              label: tr('Más opciones'),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _menu(context),
+                child: SizedBox(
+                  width: 36,
+                  height: 28,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Icon(CupertinoIcons.ellipsis, size: 18, color: Tx.subtle),
+                  ),
+                ),
+              ),
+            ),
           ]),
         ),
         if (!widget.isReply && comment.replies.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 18, top: 2),
+            padding: const EdgeInsets.only(left: 17, top: 4),
             child: DecoratedBox(
-              decoration: BoxDecoration(border: Border(left: BorderSide(color: Tx.border, width: 1.5))),
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: Tx.alpha(Tx.borderStrong, .9), width: 1.5))),
               child: Padding(
-                padding: const EdgeInsets.only(left: 14),
+                padding: const EdgeInsets.only(left: 16),
                 child: Column(children: [
                   for (final r in comment.replies)
                     CommentTile(
