@@ -175,7 +175,11 @@
         const key = input.getAttribute('data-pref');
         const stored = prefs.get(key);
         if (input.type === 'checkbox') {
-            input.checked = Boolean(stored);
+            if (key === 'liquidGlass' && stored === undefined) {
+                input.checked = /iPhone|iPad|iPod/.test(navigator.userAgent);
+            } else {
+                input.checked = Boolean(stored);
+            }
         } else if (input.type === 'radio') {
             input.checked = (stored || 'normal') === input.value;
         }

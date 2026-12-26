@@ -10,6 +10,7 @@ import '../../core/catalog.dart';
 import '../../core/events.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/routes.dart';
 import '../../core/paged.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -399,6 +400,26 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                 ),
               ),
               SliverToBoxAdapter(child: StoriesBar(controller: _stories)),
+              SliverToBoxAdapter(
+                child: InkWell(
+                  onTap: () => openComposer(context),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+                    child: Row(children: [
+                      Avatar(user: me.user, size: 36),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(me.user.username, style: Tx.body(14.5, weight: FontWeight.w700)),
+                          Text(tr('¿Qué novedades hay?'), style: Tx.body(14.5, color: Tx.subtle)),
+                        ]),
+                      ),
+                      Icon(CupertinoIcons.photo, size: 20, color: Tx.muted),
+                    ]),
+                  ),
+                ),
+              ),
+              Divider(height: 1, thickness: 0.5, color: Tx.border),
               FeedRecommendedRail(
                 enabled: _tab == 'foryou' && !Appearance.instance.hideCommunityFeed,
                 skeleton: launchSkeleton.value,

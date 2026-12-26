@@ -250,7 +250,7 @@ $playHint = t('Inicia sesión para reproducir');
     <?php endif; ?>
 
     <?php if ($gif !== null): ?>
-        <div class="post__gif"><?php View::partial('gif', ['gif' => $gif]); ?></div>
+        <div class="post__gif<?= ($gif['kind'] ?? '') === 'sticker' ? ' post__gif--sticker' : '' ?>"><?php View::partial('gif', ['gif' => $gif]); ?></div>
     <?php endif; ?>
 
     <?php if ($event !== null): ?>

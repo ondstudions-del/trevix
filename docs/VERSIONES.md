@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.8 (compilación de Android 227)
+- El feed sigue el ritmo de Threads: la foto y el video van más chicos, con esquinas redondeadas y alineados con el texto. Arriba aparece «¿Qué novedades hay?» para publicar.
+- Se pueden publicar stickers. El sticker se ve suelto, sin marco de foto.
+- Crear publicación queda más ordenado: el texto arriba y las herramientas agrupadas abajo, con GIF y sticker por separado.
+- Liquid glass en barras, hojas y menús. Se activa o apaga en Ajustes › Apariencia. En iOS viene activo y se puede apagar; en Android viene apagado.
+
 ## UNIVERSE 6.0.7 (compilación de Android 226)
 - **Chats, grupos y la web muestran los mensajes al entrar**: el servidor abre cada mensaje cifrado con la copia de la clave de cualquier participante de esa época, no solo con la clave vigente de quien mira. La app usa ese contenido aunque el teléfono aún no tenga la clave local. En la web se leen el texto, las fotos, los videos, las notas de voz y los GIF; para escribir en un chat cifrado se sigue usando la app.
 - El historial de copias de clave (`e2ee_escrow_keys`, migración 087) conserva las claves anteriores al cambiar de clave, para seguir leyendo los mensajes de épocas viejas.

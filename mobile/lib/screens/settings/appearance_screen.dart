@@ -45,6 +45,19 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
               ],
             ),
             SettingsGroup(
+              title: tr('Estilo'),
+              footer: tr('Liquid glass deja ver el contenido detrás de las barras, con un brillo suave. En Android viene apagado.'),
+              children: [
+                SettingsRow(
+                  icon: CupertinoIcons.circle_grid_hex,
+                  color: Tx.cyan,
+                  label: tr('Liquid glass'),
+                  subtitle: tr('Barras y menús translúcidos, al estilo de iOS.'),
+                  trailing: TxSwitch(value: a.liquidGlass, onChanged: a.setLiquidGlass),
+                ),
+              ],
+            ),
+            SettingsGroup(
               title: tr('Colores'),
               footer: tr('El color de botones, enlaces y detalles de TREVIX. El predeterminado es TREVIX.'),
               children: [

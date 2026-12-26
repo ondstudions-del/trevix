@@ -426,4 +426,7 @@ return [
     'Correo de Google' => 'Google email',
     'Usa el mismo correo con el que entras en Google Play.' => 'Use the same email you use to sign in to Google Play.',
     'Pedir acceso anticipado' => 'Request early access',
+    '¿Qué novedades hay?' => 'What\'s new?',
+    'Liquid glass' => 'Liquid glass',
+    'Barras y menús translúcidos, al estilo de iOS. En Android y en el escritorio viene apagado.' => 'Translucent bars and menus, in the iOS style. On Android and desktop it starts off.',
 ];

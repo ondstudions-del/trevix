@@ -16,6 +16,7 @@ import 'pt_p15.dart';
 import 'pt_p16.dart';
 import 'pt_p17.dart';
 import 'pt_p18.dart';
+import 'pt_p19.dart';
 
 /// Português: texto en español del código → traducción. Misma clave que el inglés.
 final Map<String, String> pt = {
@@ -37,4 +38,5 @@ final Map<String, String> pt = {
   ...ptP16,
   ...ptP17,
   ...ptP18,
+  ...ptP19,
 };

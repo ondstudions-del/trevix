@@ -535,6 +535,7 @@ $toggle = static function (string $name, string $title, string $text, bool $chec
             <div class="card form-card" data-appearance>
                 <p class="form-card__lead"><?= icon('monitor') ?> <?= e(t('Estas preferencias se aplican de inmediato y se guardan en este dispositivo.')) ?></p>
                 <?= $toggle('reduce_motion', t('Reducir animaciones'), t('Minimiza transiciones y movimientos en toda la interfaz.'), false, 'data-pref="reduceMotion"') ?>
+                <?= $toggle('liquid_glass', t('Liquid glass'), t('Barras y menús translúcidos, al estilo de iOS. En Android y en el escritorio viene apagado.'), false, 'data-pref="liquidGlass"') ?>
                 <div class="setting-row setting-row--stack">
                     <div>
                         <p class="setting-row__title"><?= e(t('Tamaño del texto')) ?></p>

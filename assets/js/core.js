@@ -56,6 +56,11 @@
         apply(data = this.all()) {
             const root = document.documentElement;
             root.classList.toggle('reduce-motion', Boolean(data.reduceMotion));
+            var liquid = data.liquidGlass;
+            if (liquid === undefined) {
+                liquid = /iPhone|iPad|iPod/.test(navigator.userAgent);
+            }
+            root.classList.toggle('liquid-glass', Boolean(liquid));
             if (data.fontSize === 'large' || data.fontSize === 'xlarge') {
                 root.setAttribute('data-font-size', data.fontSize);
             } else {

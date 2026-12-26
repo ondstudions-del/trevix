@@ -269,7 +269,7 @@ html.is-header-hidden .page-header--sticky {
 }
 
 .post__body {
-    margin: var(--sp-3) 0 0;
+    margin: var(--sp-3) 0 0 3.25rem;
     font-size: var(--fs-md);
     line-height: 1.6;
     overflow-wrap: anywhere;
@@ -322,14 +322,25 @@ html.is-header-hidden .page-header--sticky {
 .post__media {
     display: grid;
     gap: 2px;
-    margin: var(--sp-3) calc(var(--sp-4) * -1) 0;
-    border-radius: 0;
+    margin: 0.65rem 0 0 3.25rem;
+    max-width: calc(100% - 3.25rem);
+    border-radius: 18px;
     overflow: hidden;
     border: 0;
-    background: var(--surface-2);
+    background: transparent;
 }
 
-.post__media--n1 .post__media-item { aspect-ratio: 4 / 5; }
+.post__media--n1 .post__media-item {
+    aspect-ratio: auto;
+    max-height: 400px;
+}
+
+.post__media--n1 .post__media-item img,
+.post__media--n1 .post__media-item video {
+    width: 100%;
+    max-height: 400px;
+    object-fit: cover;
+}
 
 .post__media--reel {
     display: flex;
@@ -394,7 +405,7 @@ html.is-header-hidden .page-header--sticky {
     display: flex;
     align-items: center;
     gap: 0.15rem;
-    margin: var(--sp-2) calc(var(--sp-2) * -1) 0;
+    margin: var(--sp-2) 0 0 3.25rem;
 }
 
 .action {
@@ -4093,12 +4104,15 @@ html:has(.story-viewer--create) {
     }
 
     .post__media {
-        margin-inline: calc(var(--sp-3) * -1);
+        margin-left: 3.25rem;
+        margin-right: 0;
+        max-width: calc(100% - 3.25rem);
     }
 
     .post__media--reel {
-        margin-inline: 0;
-        padding-inline: var(--sp-3);
+        margin-left: 3.25rem;
+        margin-right: 0;
+        padding-inline: 0;
     }
 
     .post__actions {
@@ -4631,7 +4645,22 @@ a.post__location:hover {
 }
 
 .post__gif {
-    margin-top: var(--sp-3);
+    margin: var(--sp-3) 0 0 3.25rem;
+}
+
+.post__gif .gif--sticker {
+    width: 148px;
+    height: auto;
+}
+
+html.liquid-glass .page-header--sticky,
+html.liquid-glass .sidebar,
+html.liquid-glass .mobile-header,
+html.liquid-glass .mobile-nav {
+    background: color-mix(in srgb, var(--bg) 52%, transparent);
+    backdrop-filter: blur(28px) saturate(1.4);
+    -webkit-backdrop-filter: blur(28px) saturate(1.4);
+    border-color: color-mix(in srgb, #fff 28%, transparent);
 }
 
 /* ---------- Eventos ---------- */

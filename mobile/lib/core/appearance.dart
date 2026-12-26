@@ -1,5 +1,6 @@
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,9 @@ class Appearance extends ChangeNotifier {
   /// Traduce al idioma de la app los mensajes de los chats y grupos escritos en otro idioma.
   bool chatTranslation = true;
 
+  /// Liquid glass en barras, hojas y menús. En iOS viene activo; en Android, apagado.
+  bool liquidGlass = defaultTargetPlatform == TargetPlatform.iOS;
+
   Brightness _platform = Brightness.dark;
 
   Brightness get brightness => switch (choice) {
@@ -56,6 +60,7 @@ class Appearance extends ChangeNotifier {
     highContrast = p.getBool('trevix_high_contrast') ?? false;
     hideCommunityFeed = p.getBool('trevix_hide_community_feed') ?? false;
     chatTranslation = p.getBool('trevix_chat_translation') ?? true;
+    liquidGlass = p.getBool('trevix_liquid_glass') ?? defaultTargetPlatform == TargetPlatform.iOS;
     _platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     _apply();
     // Solo reaplicar si el lanzador no coincide (evitar thrash disable/enable en cada arranque).
@@ -129,6 +134,12 @@ class Appearance extends ChangeNotifier {
     chatTranslation = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool('trevix_chat_translation', v);
+  }
+
+  Future<void> setLiquidGlass(bool v) async {
+    liquidGlass = v;
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setBool('trevix_liquid_glass', v);
   }
 
   void _apply() => Tx.use(TxPalette.resolve(brightness, highContrast: highContrast), brand: brand.colors);

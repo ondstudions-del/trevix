@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/appearance.dart';
 import '../../core/audio.dart';
 import '../../core/background.dart';
 import '../../core/deeplinks.dart';
@@ -401,7 +402,12 @@ class _GlassNav extends StatelessWidget {
         ]),
       ),
     ]);
-    final glass = ImageFilter.blur(sigmaX: 18, sigmaY: 18);
+    final liquid = Appearance.instance.liquidGlass;
+    final glass = ImageFilter.blur(sigmaX: liquid ? 30 : 0.01, sigmaY: liquid ? 30 : 0.01);
+    final navFill = liquid
+        ? [Tx.alpha(Tx.surface3, Tx.isDark ? .42 : .55), Tx.alpha(Tx.surface1, Tx.isDark ? .5 : .62)]
+        : [Tx.surface2, Tx.surface1];
+    final navBorder = liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.border;
 
     // Botones de Android: barra pegada al borde que también queda detrás de los botones del sistema, para que no
     // floten sobre el contenido.
@@ -422,7 +428,7 @@ class _GlassNav extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Tx.alpha(Tx.surface3, .9), Tx.alpha(Tx.surface1, .97)],
+                  colors: navFill,
                 ),
               ),
               child: Stack(children: [
@@ -434,7 +440,7 @@ class _GlassNav extends StatelessWidget {
                   top: 0,
                   bottom: -1,
                   child: IgnorePointer(
-                    child: DecoratedBox(decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: Tx.border))),
+                    child: DecoratedBox(decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: navBorder))),
                   ),
                 ),
               ]),
@@ -469,9 +475,9 @@ class _GlassNav extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Tx.alpha(Tx.surface3, .82), Tx.alpha(Tx.surface1, .9)],
+                    colors: navFill,
                   ),
-                  border: Border.all(color: Tx.border),
+                  border: Border.all(color: navBorder),
                 ),
                 child: tabs,
               ),

@@ -11,12 +11,10 @@ use Trevix\Models\User;
  */
 $format = $format ?? 'post';
 $community = $community ?? null;
-$firstName = explode(' ', (string) ($viewer['display_name'] ?? ''))[0];
 $prompt = match (true) {
     $community !== null => t('Publica algo en {name}…', ['name' => $community['name']]),
     $format === 'thread' => t('Inicia una conversación…'),
-    $firstName !== '' => t('¿Qué quieres compartir, {name}?', ['name' => $firstName]),
-    default => t('¿Qué quieres compartir?'),
+    default => t('¿Qué novedades hay?'),
 };
 $target = $community !== null
     ? ' data-composer-community="' . (int) $community['id'] . '" data-composer-community-name="' . e($community['name']) . '"'

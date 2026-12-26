@@ -151,7 +151,7 @@ List<SettingsSearchHit> settingsSearchIndex() => [
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Cifrado'), keywords: 'e2ee seguridad chat'),
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Chats privados'), keywords: 'pin privado'),
       SettingsSearchHit(category: SettingsCategory.notifications, label: tr('Notificaciones'), keywords: 'avisos push likes comentarios'),
-      SettingsSearchHit(category: SettingsCategory.appearance, label: tr('Apariencia'), keywords: 'tema oscuro claro color acento contraste texto fuente'),
+      SettingsSearchHit(category: SettingsCategory.appearance, label: tr('Apariencia'), keywords: 'tema oscuro claro color acento contraste texto fuente liquid glass'),
       SettingsSearchHit(category: SettingsCategory.appearance, label: tr('Ocultar «De tus comunidades»'), keywords: 'ocultar comunidades feed inicio carrusel mostrar'),
       SettingsSearchHit(category: SettingsCategory.appearance, label: tr('Accesibilidad'), keywords: 'contraste reducir movimiento tamaño letra texto grande'),
       SettingsSearchHit(category: SettingsCategory.appearance, label: tr('Idioma'), keywords: 'español ingles language portugues portuguese'),

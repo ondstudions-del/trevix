@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../core/api.dart';
+import '../core/appearance.dart';
 import '../core/i18n.dart';
 import '../core/perf.dart';
 import '../core/theme.dart';
@@ -603,12 +604,12 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = showBack && Navigator.of(context).canPop();
-    return RepaintBoundary(
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            decoration: BoxDecoration(color: Tx.alpha(Tx.bg, .82), border: Border(bottom: BorderSide(color: Tx.border))),
+    final liquid = Appearance.instance.liquidGlass;
+    final bar = Container(
+            decoration: BoxDecoration(
+              color: liquid ? Tx.alpha(Tx.bg, Tx.isDark ? .38 : .52) : Tx.bg,
+              border: Border(bottom: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .22 : .55) : Tx.border)),
+            ),
             child: SafeArea(
               bottom: false,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -636,8 +637,15 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
                 if (bottom != null) bottom!,
               ]),
             ),
-          ),
-        ),
+    );
+    return RepaintBoundary(
+      child: ClipRect(
+        child: liquid
+            ? BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: bar,
+              )
+            : bar,
       ),
     );
   }

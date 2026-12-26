@@ -97,7 +97,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       _ => tr('Mensaje TREVIX'),
     };
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(12),
@@ -498,7 +498,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                 ? tr('Quedan {n} h', {'n': '${left.inHours}'})
                 : (left.inDays == 1 ? tr('Queda {n} día', {'n': '1'}) : tr('Quedan {n} días', {'n': '${left.inDays}'}));
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+      padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final option in poll.options)
           Padding(
@@ -561,7 +561,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (p.featured)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: Row(children: [
             const Icon(CupertinoIcons.star_fill, size: 13, color: Color(0xFFFBBF24)),
             const SizedBox(width: 5),
@@ -572,7 +572,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       if (p.listing != null) _listingBanner(p.listing!),
       if (_needsAdultGate && p.media.isEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: ContentGate(
             adult: true,
             explicit: p.adultLabel == 'explicit',
@@ -586,7 +586,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       else ...[
       if (life != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
@@ -605,7 +605,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         ),
       if (body.isNotEmpty && background != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: Container(
             width: double.infinity,
             constraints: const BoxConstraints(minHeight: 200),
@@ -653,16 +653,20 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         _textBody(body, original, offerTranslate),
       if (p.gif != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: GifView(gif: p.gif!, maxWidth: 300, maxHeight: 300),
+          padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
+          child: GifView(
+            gif: p.gif!,
+            maxWidth: p.gif!.isSticker ? 168 : 280,
+            maxHeight: p.gif!.isSticker ? 168 : 280,
+          ),
         ),
       if (YouTubeCard.extractId(body) case final ytId?)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: YouTubeCard(videoId: ytId),
         ),
       if (p.event != null)
-        Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: EventCard(event: p.event!)),
+        Padding(padding: const EdgeInsets.fromLTRB(60, 12, 16, 0), child: EventCard(event: p.event!)),
       if (_autoSong != null && p.media.isNotEmpty) PostMusicChip(song: _autoSong!, soundKey: _soundKey),
       if (_autoSong != null && p.media.isEmpty)
         PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _lyrics),
@@ -670,7 +674,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _autoSong!.lyrics),
       if (p.media.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
           child: Stack(alignment: Alignment.center, children: [
             ContentGate(
               exclusive: p.locked,
@@ -683,7 +687,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               },
               child: MediaGallery(
                 media: p.media,
-                radius: p.media.length > 1 ? 12 : 0,
+                radius: 18,
+                maxHeight: 400,
                 onDoubleTap: (p.locked || _needsAdultGate) ? null : () => _like(fromDoubleTap: true),
                 onVideoTap: (p.locked || _needsAdultGate) ? null : () => openReels(context, start: p),
               ),
@@ -694,12 +699,12 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       if (p.poll != null) _poll(p.poll!),
       if (p.media.isEmpty && YouTubeCard.extractId(body) == null && p.shared == null)
         if (LinkPreviewCard.firstUrl(body) case final link?)
-          Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: LinkPreviewCard(url: link)),
+          Padding(padding: const EdgeInsets.fromLTRB(60, 12, 16, 0), child: LinkPreviewCard(url: link)),
       if (p.shared != null)
-        Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 0), child: _SharedEmbed(post: p.shared!))
+        Padding(padding: const EdgeInsets.fromLTRB(60, 12, 16, 0), child: _SharedEmbed(post: p.shared!))
       else if (p.sharedUnavailable)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.all(16),
@@ -713,7 +718,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         ),
       if (p.live != null)
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -779,7 +784,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final own = p.isAuthor;
     final give = !own && x.status == 'active';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
       child: XmasPostBanner(
         giftsCount: x.giftsCount,
         cta: own ? tr('Ver mi árbol') : (give ? tr('Dejar un regalo') : tr('Ver el árbol')),
@@ -818,7 +823,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     ]);
     if (note) return PostNoteBubble(child: content);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(60, 6, 16, 0),
       child: content,
     );
   }
@@ -827,19 +832,37 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final community = p.community;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 4, 0),
-      child: Row(children: [
-        Avatar(user: p.user, size: 42, onTap: () => openProfile(context, p.user.username)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Avatar(user: p.user, size: 36, onTap: () => openProfile(context, p.user.username)),
         const SizedBox(width: 10),
         Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => openProfile(context, p.user.username),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              NameLine(user: p.user, size: 15),
-              const SizedBox(height: 2),
+              Row(children: [
+                Flexible(child: NameLine(user: p.user, size: 15)),
+                if (community != null) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: () => openCommunity(context, community.slug),
+                      child: Text(
+                        community.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Tx.body(13.5, weight: FontWeight.w700, color: Tx.accent),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
+                Text(timeAgo(p.createdAt), style: Tx.body(13, color: Tx.subtle)),
+                if (p.isEdited) Text(' · ${tr('editado')}', style: Tx.body(12, color: Tx.subtle)),
+              ]),
               if (p.place != null)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 2),
+                  padding: const EdgeInsets.only(top: 2),
                   child: GestureDetector(
                     onTap: p.place!.lat == null
                         ? null
@@ -852,18 +875,10 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                     ]),
                   ),
                 ),
-              Row(children: [
-                Flexible(
-                  child: Text(
-                    '@${p.user.username} · ${timeAgo(p.createdAt)}${p.isEdited ? ' · ${tr('editado')}' : ''}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Tx.body(12.5, color: Tx.subtle),
-                  ),
-                ),
-                if (p.visibility != 'public' && community == null) ...[
-                  const SizedBox(width: 5),
-                  Icon(
+              if (p.visibility != 'public' && community == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
                     switch (p.visibility) {
                       'private' => CupertinoIcons.lock_fill,
                       'subscribers' => CupertinoIcons.star_circle_fill,
@@ -872,8 +887,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                     size: 12,
                     color: p.visibility == 'subscribers' ? Tx.warning : Tx.subtle,
                   ),
-                ],
-              ]),
+                ),
             ]),
           ),
         ),
@@ -892,14 +906,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ),
         if (p.isThread) _Tag(label: tr('Hilo'), icon: CupertinoIcons.text_quote),
         if (p.visibility == 'subscribers' && community == null) _Tag(label: tr('Exclusiva'), icon: CupertinoIcons.star_circle_fill),
-        if (community != null)
-          GestureDetector(
-            onTap: () => openCommunity(context, community.slug),
-            child: Padding(
-              padding: const EdgeInsets.only(left: 6),
-              child: _Tag(label: community.name, icon: CupertinoIcons.person_3_fill),
-            ),
-          ),
         IconButton(
           onPressed: _menu,
           icon: TxIcon(TxGlyph.more, color: Tx.muted, size: 22),
@@ -911,7 +917,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   Widget _actions() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+      padding: const EdgeInsets.fromLTRB(52, 4, 8, 8),
       child: Row(children: [
         _Action(
           glyph: TxGlyph.heart,

@@ -186,12 +186,15 @@ class ReelThumb extends StatelessWidget {
 /// Galería de una publicación: una imagen, un video o un carrusel con indicadores.
 /// Con [onVideoTap], el video se muestra como miniatura de Reel y al tocarlo se abre Reels.
 class MediaGallery extends StatefulWidget {
-  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.radius = 18});
+  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.radius = 18, this.maxHeight});
 
   final List<Media> media;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onVideoTap;
   final double radius;
+
+  /// Tope de alto en el feed: la foto o el video queda más chico y con la curvatura de Threads.
+  final double? maxHeight;
 
   @override
   State<MediaGallery> createState() => _MediaGalleryState();
@@ -275,18 +278,34 @@ class _MediaGalleryState extends State<MediaGallery> {
             child: _image(m, aspect),
           );
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.radius),
-      child: Container(
-        decoration: BoxDecoration(color: media.length == 1 ? Tx.surface3 : Colors.transparent),
-        child: media.length == 1
-            ? AspectRatio(
-                aspectRatio: first.isVideo ? (onVideoTap != null ? first.aspect.clamp(.8, 1.9).toDouble() : first.aspect) : aspect,
-                child: item(first, 0),
-              )
-            : AspectRatio(
-                aspectRatio: aspect,
-                child: Stack(children: [
+    final frameAspect = first.isVideo ? (onVideoTap != null ? first.aspect.clamp(.8, 1.9).toDouble() : first.aspect) : aspect;
+    Widget framed(Widget child, double ratio) {
+      return LayoutBuilder(builder: (context, box) {
+        var width = box.maxWidth;
+        var height = width / ratio;
+        final cap = widget.maxHeight;
+        if (cap != null && height > cap) {
+          height = cap;
+          width = height * ratio;
+          if (width > box.maxWidth) width = box.maxWidth;
+        }
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(widget.radius),
+              child: ColoredBox(color: media.length == 1 ? Tx.surface3 : Colors.transparent, child: child),
+            ),
+          ),
+        );
+      });
+    }
+
+    if (media.length == 1) return framed(item(first, 0), frameAspect);
+    return framed(
+      Stack(children: [
                   PageView.builder(
                     controller: _pages,
                     padEnds: false,
@@ -330,9 +349,8 @@ class _MediaGalleryState extends State<MediaGallery> {
                       }),
                     ),
                   ),
-                ]),
-              ),
-      ),
+      ]),
+      aspect,
     );
   }
 

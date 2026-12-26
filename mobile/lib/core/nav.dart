@@ -210,15 +210,9 @@ class SheetFrame extends StatelessWidget {
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: Container(
-            decoration: BoxDecoration(
-              color: Tx.alpha(Tx.surface2, .94),
-              border: Border(top: BorderSide(color: Tx.borderStrong)),
-            ),
-            padding: padding,
-            child: SafeArea(
+        child: _sheetSurface(
+          padding: padding,
+          child: SafeArea(
               top: false,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Center(
@@ -232,11 +226,29 @@ class SheetFrame extends StatelessWidget {
                 Flexible(child: child),
               ]),
             ),
-          ),
         ),
       ),
     );
   }
+}
+
+Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
+  final liquid = Appearance.instance.liquidGlass;
+  final surface = Container(
+    decoration: BoxDecoration(
+      color: liquid ? Tx.alpha(Tx.surface2, Tx.isDark ? .46 : .62) : Tx.surface2,
+      border: Border(
+        top: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.borderStrong),
+      ),
+    ),
+    padding: padding,
+    child: child,
+  );
+  if (!liquid) return surface;
+  return BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+    child: surface,
+  );
 }
 
 /// Pide un texto en una hoja inferior. Devuelve null si se cancela.

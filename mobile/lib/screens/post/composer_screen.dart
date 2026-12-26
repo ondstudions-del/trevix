@@ -13,6 +13,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../app.dart' show navigatorKey;
 import '../../core/api.dart';
+import '../../core/appearance.dart';
 import '../../core/audio.dart';
 import '../../core/catalog.dart';
 import '../../core/device.dart';
@@ -176,7 +177,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   /// Motivo por el que no se pueden adjuntar fotos o videos ahora mismo (o null si se puede).
   String? get _filesBlocked {
     if (_poll != null) return tr('Una encuesta se publica solo con su pregunta. Quita la encuesta primero.');
-    if (_gif != null) return tr('Un GIF se publica sin fotos ni videos. Quita el GIF primero.');
+    if (_gif != null) return tr('Un GIF o sticker se publica sin fotos ni videos. Quita el GIF o sticker primero.');
     if (_event != null) return tr('Un evento solo lleva su portada. Quita el evento primero.');
     if (_background != null) return tr('Una publicación con fondo de color no lleva fotos ni videos.');
     return null;
@@ -424,10 +425,26 @@ class _ComposerScreenState extends State<ComposerScreen> {
     return reason != null;
   }
 
+  Future<void> _chooseSticker() async {
+    if (_blockByPoll()) return;
+    if (_hasFiles) {
+      toast(context, tr('Un GIF o sticker se publica sin fotos ni videos. Quítalos primero.'), error: true);
+      return;
+    }
+    final gif = await pickGif(context, kind: 'sticker', stickersOnly: true);
+    if (gif != null && mounted) {
+      setState(() {
+        _gif = gif;
+        _event = null;
+        _background = null;
+      });
+    }
+  }
+
   Future<void> _chooseGif() async {
     if (_blockByPoll()) return;
     if (_hasFiles) {
-      toast(context, tr('Un GIF se publica sin fotos ni videos. Quítalos primero.'), error: true);
+      toast(context, tr('Un GIF o sticker se publica sin fotos ni videos. Quítalos primero.'), error: true);
       return;
     }
     final gif = await pickGif(context, kind: 'gif');
@@ -765,7 +782,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
       }
     }
     if (!_sharing && !_salesCommunity && body.isEmpty && !_hasFiles && song == null && _gif == null && _event == null && _lifeEvent == null) {
-      setState(() => _error = tr('Escribe algo, añade una foto, un video, un GIF o elige una canción.'));
+      setState(() => _error = tr('Escribe algo, añade una foto, un video, un GIF, un sticker o elige una canción.'));
       return;
     }
     if (_format == 'thread' && body.isEmpty) {
@@ -1058,7 +1075,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 30), children: [
             if (!_editing && !_sharing && !_noThreads && !_salesCommunity)
               Padding(
-                padding: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Row(children: [
                   PillChip(
                     label: tr('Publicación'),
@@ -1136,7 +1153,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  GifView(gif: _gif!, maxWidth: 260, maxHeight: 260),
+                  GifView(gif: _gif!, maxWidth: _gif!.isSticker ? 168 : 240, maxHeight: _gif!.isSticker ? 168 : 240),
                   Positioned(top: 6, right: 6, child: _RemoveButton(onTap: () => setState(() => _gif = null))),
                 ]),
               ),
@@ -1233,20 +1250,30 @@ class _ComposerScreenState extends State<ComposerScreen> {
           )
         else if (canMedia || canSong)
           Container(
-            decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
-            padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.of(context).padding.bottom * (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : 1)),
+            decoration: BoxDecoration(
+              color: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface1, .72) : Tx.surface1,
+              border: Border(top: BorderSide(color: Tx.border)),
+            ),
+            padding: EdgeInsets.fromLTRB(10, 6, 10, 8 + MediaQuery.of(context).padding.bottom * (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : 1)),
             child: Row(children: [
               Expanded(
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Text(tr('Añadir'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
+                    ),
                     if (canAddPhotos) ...[
                       _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
                       _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
                     ],
                     if (canMedia && !_editing && !_isThread) ...[
                       _Tool(icon: CupertinoIcons.film, onTap: _addVideo, active: _video != null, tooltip: tr('Video')),
-                      if (context.read<AppState>().feature('gifs')) _Tool(label: 'GIF', onTap: _chooseGif, active: _gif != null, tooltip: 'GIF'),
+                      if (context.read<AppState>().feature('gifs')) ...[
+                        _Tool(label: 'GIF', onTap: _chooseGif, active: _gif != null && !_gif!.isSticker, tooltip: 'GIF'),
+                        _Tool(icon: CupertinoIcons.smiley, onTap: _chooseSticker, active: _gif?.isSticker ?? false, tooltip: tr('Sticker')),
+                      ],
                     ],
                     if (_canPlaylist && _video != null)
                       _Tool(
@@ -1300,7 +1327,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
             ? tr('Añade un comentario (opcional)')
             : _format == 'thread'
                 ? tr('Desarrolla tu idea… usa #hashtags y @menciones')
-                : (_poll != null ? tr('Escribe la pregunta de tu encuesta…') : tr('¿Qué está pasando?')),
+                : (_poll != null ? tr('Escribe la pregunta de tu encuesta…') : tr('¿Qué novedades hay?')),
         hintStyle: bg != null ? Tx.display(20, color: Colors.white70) : Tx.body(17, color: Tx.subtle),
         counterStyle: Tx.body(11.5, color: bg != null ? Colors.white70 : Tx.subtle),
       ),

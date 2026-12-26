@@ -19,7 +19,7 @@ class PostMusicChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: Row(children: [
         ListenableBuilder(
           listenable: Listenable.merge([songPlayer, feedSound]),
@@ -66,7 +66,7 @@ class PostMusicDeck extends StatelessWidget {
         .take(6)
         .toList();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
@@ -194,7 +194,7 @@ class PostNoteBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: CustomPaint(
         painter: _DashPainter(color: Tx.borderStrong),
         child: Padding(
