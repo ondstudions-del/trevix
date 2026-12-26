@@ -419,7 +419,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-              Divider(height: 1, thickness: 0.5, color: Tx.border),
+              SliverToBoxAdapter(child: Divider(height: 1, thickness: 0.5, color: Tx.border)),
               FeedRecommendedRail(
                 enabled: _tab == 'foryou' && !Appearance.instance.hideCommunityFeed,
                 skeleton: launchSkeleton.value,

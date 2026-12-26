@@ -289,15 +289,13 @@ class _MediaGalleryState extends State<MediaGallery> {
           width = height * ratio;
           if (width > box.maxWidth) width = box.maxWidth;
         }
-        return Align(
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(widget.radius),
-              child: ColoredBox(color: media.length == 1 ? Tx.surface3 : Colors.transparent, child: child),
-            ),
+        // Sin Align: en una columna el alto llega infinito y Align revienta el feed.
+        return SizedBox(
+          width: width.isFinite ? width : box.maxWidth,
+          height: height.isFinite ? height : 240,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(widget.radius),
+            child: ColoredBox(color: media.length == 1 ? Tx.surface3 : Colors.transparent, child: child),
           ),
         );
       });

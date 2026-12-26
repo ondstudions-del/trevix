@@ -9,6 +9,9 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.9 (compilación de Android 228)
+- El inicio vuelve a mostrar el feed. La línea bajo «¿Qué novedades hay?» iba suelta en la lista y dejaba la pantalla en gris.
+
 ## UNIVERSE 6.0.8 (compilación de Android 227)
 - El feed sigue el ritmo de Threads: la foto y el video van más chicos, con esquinas redondeadas y alineados con el texto. Arriba aparece «¿Qué novedades hay?» para publicar.
 - Se pueden publicar stickers. El sticker se ve suelto, sin marco de foto.

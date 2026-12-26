@@ -5,7 +5,7 @@ class AppConfig {
 
   /// Versión visible de la app (p. ej. ByCar 5.0); debe coincidir con «version» de pubspec.yaml.
   /// Historial en docs/VERSIONES.md.
-  static const version = 'UNIVERSE 6.0.8';
+  static const version = 'UNIVERSE 6.0.9';
 
   static String web(String path) => '$site$path';
 
