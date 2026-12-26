@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../core/appearance.dart';
 import '../core/theme.dart';
+import 'liquid_glass.dart';
 
 /// Grupo de ajustes con título en mayúsculas y filas separadas, al estilo de Ajustes del iPhone.
 class SettingsGroup extends StatelessWidget {
@@ -21,15 +23,22 @@ class SettingsGroup extends StatelessWidget {
         )
       else
         const SizedBox(height: 20),
-      Container(
-        decoration: BoxDecoration(color: Tx.surface1, borderRadius: BorderRadius.circular(Tx.radiusLg), border: Border.all(color: Tx.border)),
-        clipBehavior: Clip.antiAlias,
-        child: Column(children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, thickness: 1, indent: 58, color: Tx.border),
-            children[i],
-          ],
-        ]),
+      LiquidGlass(
+        borderRadius: BorderRadius.circular(Tx.radiusLg),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Appearance.instance.liquidGlass ? Colors.transparent : Tx.surface1,
+            borderRadius: BorderRadius.circular(Tx.radiusLg),
+            border: Appearance.instance.liquidGlass ? null : Border.all(color: Tx.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, indent: 58, color: Tx.border),
+              children[i],
+            ],
+          ]),
+        ),
       ),
       if (footer != null)
         Padding(

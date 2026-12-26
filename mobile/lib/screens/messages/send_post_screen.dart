@@ -12,6 +12,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Abre «Enviar por mensaje» para una publicación o un reel (si es un compartido, se envía la original).
 Future<void> openSendPost(BuildContext context, Post post) =>
@@ -221,7 +222,7 @@ class _SendPostScreenState extends State<SendPostScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (card != null) ...[
-                  Text(card.isReel ? tr('Reel de {name}', {'name': card.user?.displayName ?? ''}) : (card.user?.displayName ?? ''),
+                  EmojiText(card.isReel ? tr('Reel de {name}', {'name': card.user?.displayName ?? ''}) : (card.user?.displayName ?? ''),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
                   if (card.body.isNotEmpty)
                     Text(card.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),

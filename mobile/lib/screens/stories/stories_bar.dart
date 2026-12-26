@@ -12,6 +12,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/note_bubble.dart';
 import '../notes/note_sheets.dart';
 import 'story_create_screen.dart';
@@ -314,9 +315,10 @@ class _Bubble extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 2),
-          Text(label,
+          EmojiText(label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: Tx.body(12, weight: FontWeight.w500, color: dim ? Tx.subtle : Tx.text)),
         ]),
       ),

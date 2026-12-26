@@ -150,7 +150,7 @@ class ChatBubble extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 2),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           Flexible(
-            child: Text(m.sender!.displayName,
+            child: EmojiText(m.sender!.displayName,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700, color: _nameColor(m.sender!.id))),
           ),
           if (m.sender!.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 13)],
@@ -1339,7 +1339,7 @@ class _SharedPostCardState extends State<_SharedPostCard> {
               child: Row(children: [
                 Avatar(user: user, size: 22),
                 const SizedBox(width: 7),
-                Expanded(child: Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w600, color: fg))),
+                Expanded(child: EmojiText(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w600, color: fg))),
                 if (card.isReel) ...[
                   Icon(CupertinoIcons.film, size: 13, color: soft),
                   const SizedBox(width: 3),

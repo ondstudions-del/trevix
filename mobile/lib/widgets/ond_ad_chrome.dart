@@ -9,6 +9,7 @@ import '../core/routes.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'emoji_text.dart';
 
 /// Texto del botón de acción según el tipo de campaña (nunca la URL cruda).
 String ondAdActionLabel(Json ad) {
@@ -177,7 +178,7 @@ Future<void> openOndAdStorySheet(BuildContext context, Json ad) {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(sponsor.displayName, style: Tx.body(15, weight: FontWeight.w700)),
+                EmojiText(sponsor.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700)),
                 const SizedBox(height: 4),
                 ondAdSponsorBadge(fontSize: 10),
               ]),

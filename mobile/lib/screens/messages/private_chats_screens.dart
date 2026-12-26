@@ -19,6 +19,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/settings_tiles.dart';
 import 'chat_screen.dart';
 import 'inbox_screen.dart';
@@ -340,8 +341,7 @@ class _PrivateChatsScreenState extends State<PrivateChatsScreen> {
     Widget item(IconData icon, String label, String action, {bool danger = false}) => Expanded(
           child: InboxBarAction(icon: icon, label: label, danger: danger, onTap: enabled ? () => _bulk(action) : null),
         );
-    return Container(
-      decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+    return GlassStrip(
       child: SafeArea(
         top: false,
         child: Padding(

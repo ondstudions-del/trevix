@@ -10,6 +10,7 @@ import '../../core/paged.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/tx_refresh.dart';
 import 'admin_appeals_screen.dart';
@@ -290,7 +291,7 @@ class _DeletionReviewScreenState extends State<DeletionReviewScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(user.displayName, style: Tx.display(19)),
+                    EmojiText(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(19)),
                     Text('@${user.username}', style: Tx.body(13.5, color: Tx.accent)),
                     const SizedBox(height: 4),
                     Text(asStr(raw['email']), style: Tx.body(12.5, color: Tx.muted)),

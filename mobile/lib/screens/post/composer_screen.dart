@@ -13,7 +13,6 @@ import 'package:video_player/video_player.dart';
 
 import '../../app.dart' show navigatorKey;
 import '../../core/api.dart';
-import '../../core/appearance.dart';
 import '../../core/audio.dart';
 import '../../core/catalog.dart';
 import '../../core/device.dart';
@@ -28,6 +27,7 @@ import '../../core/twemoji.dart';
 import '../../core/xmas.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/event_card.dart';
 import '../../widgets/format_bar.dart';
 import '../../widgets/gif_picker.dart';
@@ -1228,8 +1228,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
           ]),
         ),
         if (canMedia && _salesCommunity)
-          Container(
-            decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+          GlassStrip(
+            child: Padding(
             padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.of(context).padding.bottom * (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : 1)),
             child: Row(children: [
               Expanded(
@@ -1247,13 +1247,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
                   child: Text('$_mediaSlotsUsed/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
                 ),
             ]),
+          ),
           )
         else if (canMedia || canSong)
-          Container(
-            decoration: BoxDecoration(
-              color: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface1, .72) : Tx.surface1,
-              border: Border(top: BorderSide(color: Tx.border)),
-            ),
+          GlassStrip(
+            child: Padding(
             padding: EdgeInsets.fromLTRB(10, 6, 10, 8 + MediaQuery.of(context).padding.bottom * (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : 1)),
             child: Row(children: [
               Expanded(
@@ -1301,6 +1299,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
                   child: Text('$_mediaSlotsUsed/$_maxFiles', style: Tx.body(13, color: Tx.subtle)),
                 ),
             ]),
+          ),
           ),
       ]),
     ),

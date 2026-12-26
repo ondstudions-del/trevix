@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/nav.dart';
 import '../../core/theme.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Fondo de las pantallas de acceso: halos de la marca sobre el fondo del tema (claro u oscuro).
 class AuthBackground extends StatelessWidget {
@@ -79,31 +80,48 @@ class _AuthFieldState extends State<AuthField> {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: widget.controller,
-        obscureText: widget.password && _hidden,
-        keyboardType: widget.keyboard,
-        textInputAction: widget.action,
-        autocorrect: false,
-        enableSuggestions: !widget.password,
-        textCapitalization: widget.capitalization,
-        autofillHints: widget.autofill,
-        maxLength: widget.maxLength,
-        inputFormatters: widget.formatters,
-        onSubmitted: (_) => widget.onSubmit?.call(),
-        style: Tx.body(16),
-        decoration: fieldDecoration(
-          widget.hint,
-          error: widget.error,
-          prefix: Icon(widget.icon, color: Tx.subtle, size: 20),
-          suffix: widget.password
-              ? IconButton(
+      child: widget.password
+          ? TextField(
+              controller: widget.controller,
+              obscureText: _hidden,
+              keyboardType: widget.keyboard,
+              textInputAction: widget.action,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: widget.capitalization,
+              autofillHints: widget.autofill,
+              maxLength: widget.maxLength,
+              inputFormatters: widget.formatters,
+              onSubmitted: (_) => widget.onSubmit?.call(),
+              style: Tx.body(16),
+              decoration: fieldDecoration(
+                widget.hint,
+                error: widget.error,
+                prefix: Icon(widget.icon, color: Tx.subtle, size: 20),
+                suffix: IconButton(
                   onPressed: () => setState(() => _hidden = !_hidden),
                   icon: Icon(_hidden ? CupertinoIcons.eye : CupertinoIcons.eye_slash, color: Tx.subtle, size: 20),
-                )
-              : null,
-        ).copyWith(counterText: ''),
-      ),
+                ),
+              ).copyWith(counterText: ''),
+            )
+          : EmojiNameField(
+              controller: widget.controller,
+              textCapitalization: widget.capitalization,
+              keyboardType: widget.keyboard,
+              textInputAction: widget.action,
+              autofillHints: widget.autofill,
+              inputFormatters: widget.formatters,
+              onSubmitted: (_) => widget.onSubmit?.call(),
+              autocorrect: false,
+              maxLength: widget.maxLength,
+              style: Tx.body(16),
+              overlayPadding: const EdgeInsets.fromLTRB(48, 15, 16, 15),
+              decoration: fieldDecoration(
+                widget.hint,
+                error: widget.error,
+                prefix: Icon(widget.icon, color: Tx.subtle, size: 20),
+              ).copyWith(counterText: ''),
+            ),
     );
   }
 }

@@ -46,13 +46,13 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
             ),
             SettingsGroup(
               title: tr('Estilo'),
-              footer: tr('Liquid glass deja ver el contenido detrás de las barras, con un brillo suave. En Android viene apagado.'),
+              footer: tr('Liquid glass deja ver el contenido detrás de las barras, los menús y los grupos, con un brillo suave. En Android viene apagado.'),
               children: [
                 SettingsRow(
                   icon: CupertinoIcons.circle_grid_hex,
                   color: Tx.cyan,
                   label: tr('Liquid glass'),
-                  subtitle: tr('Barras y menús translúcidos, al estilo de iOS.'),
+                  subtitle: tr('Toda la app translúcida, al estilo de iOS.'),
                   trailing: TxSwitch(value: a.liquidGlass, onChanged: a.setLiquidGlass),
                 ),
               ],

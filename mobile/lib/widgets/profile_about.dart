@@ -7,6 +7,7 @@ import '../core/i18n.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import 'emoji_text.dart';
 import 'song_chip.dart';
 
 /// Canción del perfil: al tocarla suena su fragmento de 30 s (y se pausa al tocarla otra vez).
@@ -100,7 +101,7 @@ Future<void> showProfileAbout(BuildContext context, User user, ProfileDetails d)
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * .8),
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 4, 20, 16), children: [
-          Text(tr('Información de {name}', {'name': user.displayName}), style: Tx.display(18), textAlign: TextAlign.center),
+          EmojiText(tr('Información de {name}', {'name': user.displayName}), style: Tx.display(18), textAlign: TextAlign.center),
           const SizedBox(height: 16),
           if (d.city != null) _AboutRow(icon: CupertinoIcons.house, label: tr('Vive en'), value: d.city!),
           if (d.hometown != null) _AboutRow(icon: CupertinoIcons.location, label: tr('Es de'), value: d.hometown!),

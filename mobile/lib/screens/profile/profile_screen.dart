@@ -18,6 +18,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/collaborator_card.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/country_picker.dart';
 import '../../widgets/follow_button.dart';
 import '../../widgets/logo.dart';
@@ -574,7 +575,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 96),
                       child: Opacity(
                         opacity: t,
-                        child: Text(
+                        child: EmojiText(
                           p.user.displayName,
                           textAlign: TextAlign.center,
                           maxLines: 1,
@@ -833,7 +834,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           offset: const Offset(0, -18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Flexible(child: Text(u.displayName, style: Tx.display(24))),
+              Flexible(child: EmojiText(u.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(24))),
               if (u.isVerified) ...[const SizedBox(width: 6), const VerifiedBadge(size: 21)],
             ]),
             const SizedBox(height: 2),

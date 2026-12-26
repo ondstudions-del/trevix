@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/theme.dart';
 import '../core/twemoji.dart';
 import 'twemoji_emoji.dart';
 
@@ -84,6 +86,118 @@ List<InlineSpan> emojiSpans(String text, {TextStyle? style}) {
   }
   if (last < text.length) spans.add(TextSpan(text: text.substring(last), style: style));
   return spans;
+}
+
+/// Texto de una línea o varias cuyos emojis se dibujan con los PNG de TREVIX.
+class EmojiText extends StatelessWidget {
+  const EmojiText(
+    this.text, {
+    super.key,
+    required this.style,
+    this.maxLines,
+    this.overflow,
+    this.textAlign,
+  });
+
+  final String text;
+  final TextStyle style;
+  final int? maxLines;
+  final TextOverflow? overflow;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: TwemojiCatalog.ready,
+      builder: (context, _) => Text.rich(
+        TextSpan(style: style, children: emojiSpans(text, style: style)),
+        maxLines: maxLines,
+        overflow: overflow ?? TextOverflow.clip,
+        textAlign: textAlign,
+      ),
+    );
+  }
+}
+
+/// Campo de nombre: el texto se escribe normal y los emojis se pintan con los PNG de TREVIX.
+class EmojiNameField extends StatelessWidget {
+  const EmojiNameField({
+    super.key,
+    required this.controller,
+    required this.decoration,
+    this.style,
+    this.maxLength,
+    this.textCapitalization = TextCapitalization.none,
+    this.overlayPadding,
+    this.keyboardType,
+    this.textInputAction,
+    this.autofillHints,
+    this.inputFormatters,
+    this.onSubmitted,
+    this.autocorrect = true,
+  });
+
+  final TextEditingController controller;
+  final InputDecoration decoration;
+  final TextStyle? style;
+  final int? maxLength;
+  final TextCapitalization textCapitalization;
+  final EdgeInsetsGeometry? overlayPadding;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onSubmitted;
+  final bool autocorrect;
+
+  @override
+  Widget build(BuildContext context) {
+    final textStyle = style ?? Tx.body(16);
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, TwemojiCatalog.ready]),
+      builder: (context, _) {
+        final hasEmoji = emojiRun.hasMatch(controller.text);
+        final pad = overlayPadding ??
+            decoration.contentPadding ??
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 15);
+        return Stack(
+          children: [
+            TextField(
+              controller: controller,
+              maxLength: maxLength,
+              textCapitalization: textCapitalization,
+              keyboardType: keyboardType,
+              textInputAction: textInputAction,
+              autofillHints: autofillHints,
+              inputFormatters: inputFormatters,
+              onSubmitted: onSubmitted,
+              autocorrect: autocorrect,
+              style: hasEmoji ? textStyle.copyWith(color: Colors.transparent) : textStyle,
+              cursorColor: Tx.purple500,
+              decoration: decoration,
+            ),
+            if (hasEmoji)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: pad,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: EmojiText(
+                        controller.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.clip,
+                        style: textStyle,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }
 
 /// Texto con sombra (sobre video o fotos) cuyos emojis se ven limpios.

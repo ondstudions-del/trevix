@@ -98,7 +98,7 @@ class _TrevixAppState extends State<TrevixApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Tx.theme(reduceMotion: _appearance.reduceMotion);
+    final theme = Tx.theme(reduceMotion: _appearance.reduceMotion, liquidGlass: _appearance.liquidGlass);
     return MaterialApp(
       navigatorKey: navigatorKey,
       navigatorObservers: [_rootGuard],

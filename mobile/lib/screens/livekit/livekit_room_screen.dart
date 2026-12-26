@@ -18,6 +18,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/share_sheet.dart';
 import '../wallet/gifts_screen.dart';
@@ -650,7 +651,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
                             final u = row.user;
                             return ListTile(
                               leading: Avatar(user: u, size: 44),
-                              title: Text(u.displayName, style: Tx.body(15, weight: FontWeight.w700, color: Colors.white)),
+                              title: EmojiText(u.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700, color: Colors.white)),
                               subtitle: Text('@${u.username}', style: Tx.body(12, color: Colors.white54)),
                               trailing: SoftButton(
                                 label: tr('Invitar'),

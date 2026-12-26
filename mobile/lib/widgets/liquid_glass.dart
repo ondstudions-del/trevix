@@ -55,3 +55,32 @@ class LiquidGlass extends StatelessWidget {
     );
   }
 }
+
+/// Franja de barra (compositor, comentarios, selección). Con liquid glass deja ver lo de detrás.
+class GlassStrip extends StatelessWidget {
+  const GlassStrip({super.key, required this.child, this.topBorder = true});
+
+  final Widget child;
+  final bool topBorder;
+
+  @override
+  Widget build(BuildContext context) {
+    final liquid = Appearance.instance.liquidGlass;
+    final strip = DecoratedBox(
+      decoration: BoxDecoration(
+        color: liquid ? Tx.alpha(Tx.surface1, Tx.isDark ? .46 : .62) : Tx.surface1,
+        border: topBorder
+            ? Border(top: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .22 : .55) : Tx.border))
+            : null,
+      ),
+      child: child,
+    );
+    if (!liquid) return strip;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        child: strip,
+      ),
+    );
+  }
+}

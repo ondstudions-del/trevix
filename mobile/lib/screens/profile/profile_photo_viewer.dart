@@ -20,6 +20,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/mention_field.dart';
 import '../../widgets/report_sheet.dart';
@@ -424,7 +425,7 @@ class _ProfilePhotoViewerState extends State<ProfilePhotoViewer> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         Flexible(
-                          child: Text(
+                          child: EmojiText(
                             u.displayName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

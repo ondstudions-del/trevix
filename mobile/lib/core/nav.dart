@@ -318,7 +318,7 @@ InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Wid
       hintStyle: Tx.body(15, color: Tx.subtle),
       labelStyle: Tx.body(15, color: Tx.muted),
       filled: true,
-      fillColor: Tx.surface3,
+      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .55 : .72) : Tx.surface3,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Tx.border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Tx.border)),

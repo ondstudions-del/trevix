@@ -16,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/user_tile.dart';
 import 'chat_screen.dart';
 import 'chat_style.dart';
@@ -133,7 +134,7 @@ class _PeoplePickerState extends State<_PeoplePicker> {
                           ),
                         ]),
                         const SizedBox(height: 4),
-                        Text(u.displayName.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(11.5, color: Tx.muted)),
+                        EmojiText(u.displayName.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(11.5, color: Tx.muted)),
                       ]),
                     ),
                   ),

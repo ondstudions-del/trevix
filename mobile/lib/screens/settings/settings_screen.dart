@@ -13,7 +13,9 @@ import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/account_switcher.dart';
+import '../../core/appearance.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/settings_tiles.dart';
 import '../admin/team_hub_screen.dart';
@@ -491,11 +493,13 @@ class _ExpandableSection extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
         child: Text(title.toUpperCase(), style: Tx.body(12, weight: FontWeight.w700, color: Tx.subtle).copyWith(letterSpacing: .8)),
       ),
-      Container(
+      LiquidGlass(
+        borderRadius: BorderRadius.circular(Tx.radiusLg),
+        child: Container(
         decoration: BoxDecoration(
-          color: Tx.surface1,
+          color: Appearance.instance.liquidGlass ? Colors.transparent : Tx.surface1,
           borderRadius: BorderRadius.circular(Tx.radiusLg),
-          border: Border.all(color: Tx.border),
+          border: Appearance.instance.liquidGlass ? null : Border.all(color: Tx.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(children: [
@@ -509,6 +513,7 @@ class _ExpandableSection extends StatelessWidget {
             ),
           ],
         ]),
+        ),
       ),
     ]);
   }
@@ -613,7 +618,7 @@ class _QuickPill extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Material(
-        color: Tx.surface1,
+        color: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface1, Tx.isDark ? .42 : .62) : Tx.surface1,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: onTap,

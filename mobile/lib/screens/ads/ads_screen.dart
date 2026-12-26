@@ -13,6 +13,7 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/ond_ad_chrome.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/settings_tiles.dart';
@@ -923,7 +924,7 @@ class SponsoredReelPage extends StatelessWidget {
                   Row(children: [
                     Avatar(user: sponsor, size: 40),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(sponsor.displayName, style: Tx.body(15, weight: FontWeight.w700, color: Colors.white))),
+                    Expanded(child: EmojiText(sponsor.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700, color: Colors.white))),
                     ondAdSponsorBadge(fontSize: 10, onDark: true),
                   ]),
                   const Spacer(),

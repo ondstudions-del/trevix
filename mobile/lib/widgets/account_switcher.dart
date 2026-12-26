@@ -10,6 +10,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'emoji_text.dart';
 
 /// Cambiar de cuenta y agregar cuentas (como en Facebook): las cuentas con sesión abierta en este teléfono.
 Future<void> showAccountSwitcher(BuildContext context) {
@@ -195,7 +196,7 @@ class _AccountRow extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Flexible(child: Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w600))),
+                Flexible(child: EmojiText(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: FontWeight.w600))),
                 if (user.isVerified) ...[const SizedBox(width: 5), const VerifiedBadge(size: 15)],
               ]),
               Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),

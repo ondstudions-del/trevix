@@ -4,8 +4,11 @@ const Map<String, String> enV608 = {
   'Sticker': 'Sticker',
   'Liquid glass': 'Liquid glass',
   'Barras y menús translúcidos, al estilo de iOS.': 'Translucent bars and menus, in the iOS style.',
+  'Toda la app translúcida, al estilo de iOS.': 'The whole app translucent, in the iOS style.',
   'Liquid glass deja ver el contenido detrás de las barras, con un brillo suave. En Android viene apagado.':
       'Liquid glass shows the content behind the bars, with a soft shine. On Android it starts off.',
+  'Liquid glass deja ver el contenido detrás de las barras, los menús y los grupos, con un brillo suave. En Android viene apagado.':
+      'Liquid glass shows the content behind the bars, menus, and groups, with a soft shine. On Android it starts off.',
   'Estilo': 'Style',
   'Añadir': 'Add',
   'Un GIF o sticker se publica sin fotos ni videos. Quita el GIF o sticker primero.':

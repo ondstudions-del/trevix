@@ -8,6 +8,7 @@ import '../core/routes.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
+import 'emoji_text.dart';
 import 'skeleton.dart';
 
 /// Carril horizontal: publicaciones de comunidades recomendadas (diseño compacto, no PostCard completa).
@@ -169,7 +170,7 @@ class _CommunityRecoCard extends StatelessWidget {
                         Avatar(user: post.user, size: 22),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(post.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, weight: FontWeight.w700)),
+                          child: EmojiText(post.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, weight: FontWeight.w700)),
                         ),
                       ]),
                       const SizedBox(height: 6),

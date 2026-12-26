@@ -11,6 +11,7 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../core/xmas.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/logo.dart';
 
 // ───────────── paleta navideña (solo en REGALOS DE NAVIDAD) ─────────────
@@ -580,7 +581,7 @@ class _GiftPanel extends StatelessWidget {
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(tr('De'), style: TxDark.body(11, color: TxDark.subtle)),
-                Text(sender.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(15, weight: FontWeight.w700)),
+                EmojiText(sender.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(15, weight: FontWeight.w700)),
               ]),
             ),
           ]),

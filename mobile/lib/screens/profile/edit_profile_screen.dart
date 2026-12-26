@@ -13,6 +13,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/country_picker.dart';
 import '../../widgets/settings_tiles.dart';
 import '../music/music_picker.dart';
@@ -279,7 +280,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             if (_errors['form'] != null)
               Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(_errors['form']!, style: Tx.body(14, color: Tx.danger))),
             _label(tr('Nombre')),
-            TextField(controller: _name, maxLength: 60, style: Tx.body(16), decoration: fieldDecoration(tr('Tu nombre'), error: _errors['display_name'])),
+            EmojiNameField(
+              controller: _name,
+              maxLength: 60,
+              style: Tx.body(16),
+              decoration: fieldDecoration(tr('Tu nombre'), error: _errors['display_name']),
+            ),
             _label(tr('Nombre de usuario')),
             TextField(
               controller: _username,

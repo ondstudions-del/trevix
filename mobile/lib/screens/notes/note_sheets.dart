@@ -13,6 +13,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/note_bubble.dart';
 import '../../widgets/song_chip.dart';
@@ -492,7 +493,7 @@ class _NoteSheetState extends State<_NoteSheet> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600)),
+                      EmojiText(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600)),
                       Text(friend ? tr('Amistad · @{username}', {'username': user.username}) : '@${user.username}',
                           maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.subtle)),
                     ]),
@@ -521,7 +522,7 @@ class _NoteSheetState extends State<_NoteSheet> {
               Avatar(user: u, size: 84, onTap: n.own ? null : () => openProfile(context, u.username)),
               const SizedBox(height: 10),
               Row(mainAxisSize: MainAxisSize.min, children: [
-                Flexible(child: Text(n.own ? tr('Tu nota') : u.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17))),
+                Flexible(child: EmojiText(n.own ? tr('Tu nota') : u.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17))),
                 if (u.isVerified && !n.own) ...[const SizedBox(width: 5), const VerifiedBadge(size: 16)],
               ]),
               const SizedBox(height: 3),

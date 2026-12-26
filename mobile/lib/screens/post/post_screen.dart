@@ -17,6 +17,7 @@ import '../../core/theme.dart';
 import '../../core/twemoji.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/gift_banner.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/mention_field.dart';
@@ -304,8 +305,8 @@ class _PostScreenState extends State<PostScreen> {
     final gif = _gif;
     final photo = _photo;
     final gifs = context.read<AppState>().feature('gifs');
-    return Container(
-      decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+    return GlassStrip(
+      child: Padding(
       padding: EdgeInsets.fromLTRB(12, 8, 12, 8 + (MediaQuery.of(context).viewInsets.bottom > 0 ? 0 : MediaQuery.of(context).padding.bottom)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (reply != null)
@@ -405,6 +406,7 @@ class _PostScreenState extends State<PostScreen> {
           ),
         ]),
       ]),
+    ),
     );
   }
 }

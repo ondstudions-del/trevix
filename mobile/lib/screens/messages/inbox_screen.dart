@@ -22,6 +22,8 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/message_receipt.dart';
 import '../../widgets/skeleton.dart';
@@ -324,8 +326,7 @@ class _InboxScreenState extends State<InboxScreen> {
     Widget item(IconData icon, String label, String action, {bool danger = false}) => Expanded(
           child: InboxBarAction(icon: icon, label: label, danger: danger, onTap: enabled ? () => _bulk(action) : null),
         );
-    return Container(
-      decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+    return GlassStrip(
       child: SafeArea(
         top: false,
         child: Padding(
@@ -584,7 +585,7 @@ class _InboxScreenState extends State<InboxScreen> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                                    Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700)),
+                                    EmojiText(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, weight: FontWeight.w700)),
                                     const SizedBox(height: 4),
                                     PetStreakChip(
                                       days: c.petStreakDays,
@@ -716,7 +717,7 @@ class _ActiveItem extends StatelessWidget {
         child: Column(children: [
           avatar,
           const SizedBox(height: 7),
-          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.muted)),
+          EmojiText(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.muted)),
           if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.subtle)),
         ]),
       ),
@@ -826,7 +827,7 @@ class ConversationTile extends StatelessWidget {
                   Row(children: [
                     Flexible(
                       child:
-                          Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
+                          EmojiText(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(16, weight: unread ? FontWeight.w800 : FontWeight.w600)),
                     ),
                     if ((!c.isGroup && c.user.isVerified) || (c.isGroup && (c.group?.isVerified ?? false))) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                     if (isIx) ...[const SizedBox(width: 5), const IxBadge(compact: true)],

@@ -18,6 +18,7 @@ import '../../core/theme.dart';
 import '../../core/video_render.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../../widgets/media_gallery.dart' show LiveBadge;
 import '../../widgets/note_bubble.dart';
 import '../../widgets/report_sheet.dart';
@@ -677,7 +678,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Flexible(child: Text(g.own ? tr('Tu historia') : g.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(14.5, weight: FontWeight.w600, color: Colors.white))),
+                    Flexible(child: EmojiText(g.own ? tr('Tu historia') : g.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(14.5, weight: FontWeight.w600, color: Colors.white))),
                     if (g.user.isVerified && !g.own) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                     const SizedBox(width: 8),
                     Text(timeAgo(current.createdAt), style: TxDark.body(13, color: Colors.white.withAlpha(180))),

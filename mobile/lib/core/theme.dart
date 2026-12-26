@@ -210,8 +210,8 @@ class Tx {
 
   static Color alpha(Color c, double opacity) => c.withAlpha((opacity * 255).round().clamp(0, 255));
 
-  /// Emojis TREVIX en cualquier texto: Twemoji va antes que los emojis del sistema.
-  static const emojiFallback = ['Twemoji'];
+  /// Emojis TREVIX primero; si la fuente Twemoji no pinta el glifo, entra el emoji del sistema.
+  static const emojiFallback = ['Twemoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'NotoColorEmoji'];
 
   static final Map<FontWeight, TextStyle> _displayBase = {};
   static final Map<FontWeight, TextStyle> _bodyBase = {};
@@ -310,7 +310,7 @@ class Tx {
     }
   }
 
-  static ThemeData theme({bool reduceMotion = false}) {
+  static ThemeData theme({bool reduceMotion = false, bool liquidGlass = false}) {
     final dark = _p.isDark;
     final base = ThemeData(brightness: _p.brightness, useMaterial3: true);
     final textTheme = GoogleFonts.interTextTheme(base.textTheme)
@@ -362,6 +362,31 @@ class Tx {
         selectionHandleColor: dark ? _b.mid : _b.core,
       ),
       pageTransitionsTheme: reduceMotion ? still : transitions,
+      cardTheme: CardThemeData(
+        color: liquidGlass ? alpha(surface2, dark ? .55 : .72) : surface2,
+        surfaceTintColor: Colors.transparent,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: liquidGlass ? alpha(surface2, dark ? .62 : .78) : surface2,
+        surfaceTintColor: Colors.transparent,
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: liquidGlass ? alpha(surface2, dark ? .58 : .74) : surface2,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: liquidGlass ? alpha(surface2, dark ? .7 : .82) : surface2,
+        surfaceTintColor: Colors.transparent,
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: liquidGlass ? alpha(surface3, dark ? .72 : .84) : surface3,
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(surface2, dark ? .7 : .82) : surface2),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        ),
+      ),
     );
   }
 }

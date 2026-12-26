@@ -12,6 +12,10 @@ import '../core/i18n.dart';
 import '../core/perf.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
+import '../core/twemoji.dart';
+import 'emoji_text.dart';
+import 'liquid_glass.dart';
+import 'twemoji_emoji.dart';
 import 'tx_icon.dart';
 
 export 'tx_icon.dart';
@@ -246,7 +250,9 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = user.displayName.trim().isEmpty ? '?' : user.displayName.trim().characters.first.toUpperCase();
+    final trimmed = user.displayName.trim();
+    final initials = trimmed.isEmpty ? '?' : trimmed.characters.first.toUpperCase();
+    final emojiInitial = emojiRun.hasMatch(initials) && emojiRun.matchAsPrefix(initials)?.end == initials.length;
     final inner = ClipOval(
       child: SizedBox(
         width: size,
@@ -255,7 +261,14 @@ class Avatar extends StatelessWidget {
             ? NetImage(user.avatarUrl, width: size, height: size)
             : DecoratedBox(
                 decoration: BoxDecoration(gradient: Tx.brand),
-                child: Center(child: Text(initials, style: Tx.display(size * .4, color: Colors.white))),
+                child: Center(
+                  child: emojiInitial
+                      ? ListenableBuilder(
+                          listenable: TwemojiCatalog.ready,
+                          builder: (_, __) => TwemojiEmoji(initials, size: size * .52),
+                        )
+                      : Text(initials, style: Tx.display(size * .4, color: Colors.white)),
+                ),
               ),
       ),
     );
@@ -314,7 +327,7 @@ class NameLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(child: Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(size, weight: weight))),
+      Flexible(child: EmojiText(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(size, weight: weight))),
       if (user.isVerified) ...[
         const SizedBox(width: 4),
         VerifiedBadge(size: size * .95),
@@ -542,7 +555,7 @@ class PillChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
         decoration: BoxDecoration(
           gradient: selected ? Tx.brand : null,
-          color: selected ? null : Tx.surface3,
+          color: selected ? null : (Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .5 : .7) : Tx.surface3),
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: selected ? Colors.transparent : Tx.border),
         ),
@@ -567,13 +580,14 @@ class Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: margin,
+    final liquid = Appearance.instance.liquidGlass && !gradient;
+    final panel = Container(
+      margin: liquid ? null : margin,
       decoration: BoxDecoration(
-        color: gradient ? null : Tx.surface2,
+        color: gradient ? null : (liquid ? Colors.transparent : Tx.surface2),
         gradient: gradient ? Tx.brandSoft : null,
         borderRadius: BorderRadius.circular(Tx.radiusLg),
-        border: Border.all(color: gradient ? Tx.alpha(Tx.purple500, .3) : Tx.border),
+        border: liquid ? null : Border.all(color: gradient ? Tx.alpha(Tx.purple500, .3) : Tx.border),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -583,6 +597,11 @@ class Panel extends StatelessWidget {
           child: Padding(padding: padding, child: child),
         ),
       ),
+    );
+    if (!liquid) return panel;
+    return Padding(
+      padding: margin ?? EdgeInsets.zero,
+      child: LiquidGlass(borderRadius: BorderRadius.circular(Tx.radiusLg), child: panel),
     );
   }
 }
@@ -628,7 +647,7 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
                       const SizedBox(width: 16),
                     Expanded(
                       child: titleWidget ??
-                          Text(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
+                          EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
                     ),
                     ...actions,
                     const SizedBox(width: 6),

@@ -4,8 +4,11 @@ const Map<String, String> ptP19 = {
   'Sticker': 'Sticker',
   'Liquid glass': 'Liquid glass',
   'Barras y menús translúcidos, al estilo de iOS.': 'Barras e menus translúcidos, no estilo do iOS.',
+  'Toda la app translúcida, al estilo de iOS.': 'O app inteiro translúcido, no estilo do iOS.',
   'Liquid glass deja ver el contenido detrás de las barras, con un brillo suave. En Android viene apagado.':
       'O liquid glass mostra o conteúdo atrás das barras, com um brilho suave. No Android ele começa desligado.',
+  'Liquid glass deja ver el contenido detrás de las barras, los menús y los grupos, con un brillo suave. En Android viene apagado.':
+      'O liquid glass mostra o conteúdo atrás das barras, dos menus e dos grupos, com um brilho suave. No Android ele começa desligado.',
   'Estilo': 'Estilo',
   'Añadir': 'Adicionar',
   'Un GIF o sticker se publica sin fotos ni videos. Quita el GIF o sticker primero.':

@@ -14,6 +14,8 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
+import '../../widgets/twemoji_emoji.dart';
 import '../../widgets/logo.dart';
 import 'auth_widgets.dart';
 
@@ -414,13 +416,15 @@ class _ProfilePreview extends StatelessWidget {
               duration: const Duration(milliseconds: 200),
               child: initials.isEmpty
                   ? const Icon(CupertinoIcons.person_fill, key: ValueKey('icon'), color: Colors.white, size: 36)
-                  : Text(initials, key: ValueKey(initials), style: Tx.display(30, color: Colors.white)),
+                  : (emojiRun.hasMatch(initials)
+                      ? TwemojiEmoji(initials.characters.first, key: ValueKey(initials), size: 42)
+                      : Text(initials, key: ValueKey(initials), style: Tx.display(30, color: Colors.white))),
             ),
           ),
         ),
       ),
       const SizedBox(height: 10),
-      Text(
+      EmojiText(
         name.isEmpty ? tr('Tu nombre') : name,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,

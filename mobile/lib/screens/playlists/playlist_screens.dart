@@ -16,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 import '../explore/explore_screen.dart';
 import '../reels/reels_screen.dart';
 import '../../widgets/rich_body.dart';
@@ -400,7 +401,7 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
                 child: Row(children: [
                   Avatar(user: l.user, size: 22),
                   const SizedBox(width: 6),
-                  Flexible(child: Text(l.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600))),
+                  Flexible(child: EmojiText(l.user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600))),
                   if (l.user.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 13)],
                 ]),
               ),
