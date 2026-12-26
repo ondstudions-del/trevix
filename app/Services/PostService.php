@@ -169,6 +169,8 @@ final class PostService
             throw ActionError::field('media', 'Sube al menos una imagen del producto.');
         }
         $isAdult = in_array((string) ($input['is_adult'] ?? ''), ['1', 'true', 'on'], true);
+        $spoiler = in_array((string) ($input['spoiler'] ?? ''), ['1', 'true', 'on'], true);
+        $temporary = in_array((string) ($input['temporary'] ?? ''), ['1', 'true', 'on'], true);
         if ($isAdult && $media === [] && $extras['gif'] === null) {
             throw ActionError::field('is_adult', 'El contenido para adultos debe incluir al menos una foto o un video.');
         }
@@ -191,6 +193,8 @@ final class PostService
                 'gif'        => $extras['gif'],
                 'event_id'   => $eventId,
                 'is_adult'   => $isAdult,
+                'spoiler'    => $spoiler,
+                'temporary'  => $temporary,
                 'poll'       => $poll,
             ]);
         } catch (Throwable $e) {
@@ -367,8 +371,10 @@ final class PostService
                 $errors['background'] = 'El fondo de color es para publicaciones de texto.';
             } elseif (!isset(Story::BACKGROUNDS[$background])) {
                 $errors['background'] = 'Elige un fondo válido.';
-            } elseif ($files !== []) {
-                $errors['background'] = 'Una publicación con fondo de color no lleva fotos ni videos.';
+            } elseif ($files !== [] || $isShare || (int) ($input['song_id'] ?? 0) > 0 || trim((string) ($input['gif_id'] ?? '')) !== '' || !empty($input['poll'])) {
+                $errors['background'] = 'Una publicación con fondo de color va solo con texto.';
+            } elseif (preg_match('~(?:https?://|www\.)~i', (string) ($input['body'] ?? '')) === 1) {
+                $errors['background'] = 'Una publicación con fondo de color va solo con texto.';
             } else {
                 $out['background'] = $background;
             }

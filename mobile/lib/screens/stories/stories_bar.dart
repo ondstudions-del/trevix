@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/events.dart';
+import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/livekit_api.dart';
 import '../../core/livekit_nav.dart';
@@ -77,6 +78,7 @@ class StoriesBar extends StatelessWidget {
   final StoriesController controller;
 
   Future<void> _open(BuildContext context, List<StoryGroup> ordered, StoryGroup group) async {
+    TxHaptic.story();
     await pushFade(
       context,
       StoryViewer(

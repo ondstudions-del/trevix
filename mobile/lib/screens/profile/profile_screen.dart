@@ -17,7 +17,9 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/collaborator_card.dart';
+import '../../core/appearance.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/emoji_text.dart';
 import '../../widgets/country_picker.dart';
 import '../../widgets/follow_button.dart';
@@ -1126,18 +1128,26 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final liquid = Appearance.instance.liquidGlass;
+    final box = Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        color: liquid ? Colors.transparent : Tx.surface1,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .46 : .74) : Tx.border),
+      ),
+      child: Column(children: [
+        Text(compact(value), style: Tx.display(19)),
+        const SizedBox(height: 2),
+        Text(label, style: Tx.body(12, color: Tx.muted)),
+      ]),
+    );
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.only(right: 8),
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(color: Tx.surface1, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tx.border)),
-          child: Column(children: [
-            Text(compact(value), style: Tx.display(19)),
-            const SizedBox(height: 2),
-            Text(label, style: Tx.body(12, color: Tx.muted)),
-          ]),
+        child: Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(16), rim: false, child: box) : box,
         ),
       ),
     );

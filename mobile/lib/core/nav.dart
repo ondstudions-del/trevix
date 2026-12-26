@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../screens/browser/browser_screen.dart';
+import '../widgets/liquid_glass.dart';
 import 'api.dart';
 import 'appearance.dart';
 import 'config.dart';
@@ -98,13 +99,13 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                  filter: ImageFilter.blur(sigmaX: Appearance.instance.liquidGlass ? 36 : 18, sigmaY: Appearance.instance.liquidGlass ? 36 : 18),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     decoration: BoxDecoration(
-                      color: Tx.alpha(Tx.surface3, .86),
+                      color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .18) : Tx.alpha(Tx.surface3, .86),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: widget.error ? Tx.alpha(Tx.danger, .5) : Tx.borderStrong),
+                      border: Border.all(color: widget.error ? Tx.alpha(Tx.danger, .5) : (Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .4 : .7) : Tx.borderStrong)),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(widget.error ? CupertinoIcons.exclamationmark_circle_fill : CupertinoIcons.checkmark_circle_fill,
@@ -236,9 +237,9 @@ Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
   final liquid = Appearance.instance.liquidGlass;
   final surface = Container(
     decoration: BoxDecoration(
-      color: liquid ? Tx.alpha(Tx.surface2, Tx.isDark ? .46 : .62) : Tx.surface2,
+      color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .045 : .14) : Tx.surface2,
       border: Border(
-        top: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.borderStrong),
+        top: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .4 : .74) : Tx.borderStrong),
       ),
     ),
     padding: padding,
@@ -246,7 +247,7 @@ Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
   );
   if (!liquid) return surface;
   return BackdropFilter(
-    filter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
+    filter: liquidGlassFilter(sigma: 32),
     child: surface,
   );
 }
@@ -318,10 +319,10 @@ InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Wid
       hintStyle: Tx.body(15, color: Tx.subtle),
       labelStyle: Tx.body(15, color: Tx.muted),
       filled: true,
-      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .55 : .72) : Tx.surface3,
+      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .05 : .16) : Tx.surface3,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Tx.border)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Tx.border)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.purple500, width: 1.4)),
       errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.danger)),
       focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.danger, width: 1.4)),

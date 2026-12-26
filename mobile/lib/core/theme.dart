@@ -363,27 +363,27 @@ class Tx {
       ),
       pageTransitionsTheme: reduceMotion ? still : transitions,
       cardTheme: CardThemeData(
-        color: liquidGlass ? alpha(surface2, dark ? .55 : .72) : surface2,
+        color: liquidGlass ? alpha(Colors.white, dark ? .06 : .14) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: liquidGlass ? alpha(surface2, dark ? .62 : .78) : surface2,
+        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: liquidGlass ? alpha(surface2, dark ? .58 : .74) : surface2,
+        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .06 : .14) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: liquidGlass ? alpha(surface2, dark ? .7 : .82) : surface2,
+        color: liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: liquidGlass ? alpha(surface3, dark ? .72 : .84) : surface3,
+        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .1 : .18) : surface3,
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(surface2, dark ? .7 : .82) : surface2),
+          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         ),
       ),

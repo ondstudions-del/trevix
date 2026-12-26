@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/format.dart';
+import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/paged.dart';
@@ -107,6 +107,7 @@ class _PostScreenState extends State<PostScreen> {
     final gif = _gif;
     final photo = _photo;
     if ((text.isEmpty && gif == null && photo == null) || _sending) return;
+    TxHaptic.comment();
     setState(() => _sending = true);
     final parent = _replyTo;
     try {
@@ -128,7 +129,10 @@ class _PostScreenState extends State<PostScreen> {
         _gif = null;
         _photo = null;
         _post?.comments += 1;
-        if (comment.parentId != null) {
+        final privateReply = _post?.temporary == true && _post?.isAuthor != true;
+        if (privateReply) {
+          toast(context, tr('Tu respuesta se envió en privado.'));
+        } else if (comment.parentId != null) {
           final root = _comments.items.where((c) => c.id == comment.parentId).firstOrNull;
           if (root != null) {
             root.replies.add(comment);
@@ -275,7 +279,9 @@ class _PostScreenState extends State<PostScreen> {
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
                               child: Text(
-                                post.comments == 0 ? tr('Comentarios') : plural(post.comments, 'comentario', 'comentarios'),
+                                post.temporary && !post.isAuthor
+                                    ? tr('Las respuestas de esta publicación son privadas.')
+                                    : (post.comments == 0 ? tr('Comentarios') : plural(post.comments, 'comentario', 'comentarios')),
                                 style: Tx.display(17),
                               ),
                             ),
@@ -431,7 +437,11 @@ class _CommentReactionsState extends State<_CommentReactions> {
   Future<void> _react(String value) async {
     if (_busy) return;
     final next = c.reaction == value ? 'none' : value;
-    HapticFeedback.selectionClick();
+    if (value == 'like') {
+      TxHaptic.like();
+    } else {
+      TxHaptic.tap();
+    }
     setState(() => _busy = true);
     try {
       final path = widget.reactionPath?.call(c) ?? 'comments/${c.id}/reaction';
@@ -462,10 +472,17 @@ class _CommentReactionsState extends State<_CommentReactions> {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(on ? active : icon, size: 15, color: on ? Tx.accent : Tx.subtle),
+            TweenAnimationBuilder<double>(
+              key: ValueKey('$value$on'),
+              tween: Tween(begin: on ? .7 : 1, end: 1),
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutBack,
+              builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+              child: Icon(on ? active : icon, size: 15, color: on ? (value == 'dislike' ? Tx.danger : Tx.accent) : Tx.subtle),
+            ),
             if (count > 0) ...[
               const SizedBox(width: 3),
-              Text(compact(count), style: Tx.body(12, weight: FontWeight.w600, color: on ? Tx.accent : Tx.muted)),
+              Text(compact(count), style: Tx.body(12, weight: FontWeight.w600, color: on ? (value == 'dislike' ? Tx.danger : Tx.accent) : Tx.muted)),
             ],
           ]),
         ),
@@ -477,7 +494,7 @@ class _CommentReactionsState extends State<_CommentReactions> {
   Widget build(BuildContext context) {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       _button('like', CupertinoIcons.hand_thumbsup, CupertinoIcons.hand_thumbsup_fill, c.likes, tr('Me gusta')),
-      const SizedBox(width: 4),
+      const SizedBox(width: 8),
       _button('dislike', CupertinoIcons.hand_thumbsdown, CupertinoIcons.hand_thumbsdown_fill, c.dislikes, tr('No me gusta')),
     ]);
   }
@@ -494,6 +511,7 @@ class CommentTile extends StatefulWidget {
     this.onHide,
     this.reactionPath,
     this.reportTarget = 'comment',
+    this.replyToName,
   });
 
   final Comment comment;
@@ -504,6 +522,7 @@ class CommentTile extends StatefulWidget {
   final bool isReply;
   final String Function(Comment c)? reactionPath;
   final String reportTarget;
+  final String? replyToName;
 
   @override
   State<CommentTile> createState() => _CommentTileState();
@@ -559,9 +578,10 @@ class _CommentTileState extends State<CommentTile> {
   @override
   Widget build(BuildContext context) {
     final body = (_showTranslation && _translatedBody == comment.body && _translation != null) ? _translation!.body : comment.body;
-    final avatar = widget.isReply ? 28.0 : 36.0;
+    final avatar = widget.isReply ? 32.0 : 36.0;
+    final replyName = widget.replyToName;
     return Padding(
-      padding: EdgeInsets.fromLTRB(widget.isReply ? 0 : 16, widget.isReply ? 12 : 14, widget.isReply ? 0 : 8, widget.isReply ? 2 : 6),
+      padding: EdgeInsets.fromLTRB(widget.isReply ? 0 : 16, widget.isReply ? 14 : 14, widget.isReply ? 0 : 12, widget.isReply ? 2 : 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           onLongPress: () => _menu(context),
@@ -574,19 +594,22 @@ class _CommentTileState extends State<CommentTile> {
                   Flexible(
                     child: GestureDetector(
                       onTap: () => openProfile(context, comment.user.username),
-                      child: NameLine(user: comment.user, size: widget.isReply ? 13 : 14),
+                      child: NameLine(user: comment.user, size: 14.5, weight: FontWeight.w700),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  Text(timeAgo(comment.createdAt), style: Tx.body(12, color: Tx.subtle)),
-                  if (comment.isEdited) ...[
-                    Text(' · ', style: Tx.body(12, color: Tx.subtle)),
-                    Text(tr('EDITADO'), style: Tx.body(11, color: Tx.subtle, weight: FontWeight.w600)),
-                  ],
+                  Text(' · ${timeAgo(comment.createdAt)}', style: Tx.body(13, color: Tx.subtle)),
+                  if (comment.isEdited) Text(' · ${tr('editado')}', style: Tx.body(12, color: Tx.subtle)),
                 ]),
-                if (body.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  RichBody(body, style: Tx.body(15, height: 1.38)),
+                if (body.isNotEmpty || replyName != null) ...[
+                  const SizedBox(height: 3),
+                  if (replyName != null && replyName.isNotEmpty && !body.startsWith(replyName))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 1),
+                      child: Text.rich(TextSpan(children: [
+                        TextSpan(text: '$replyName ', style: Tx.body(15, height: 1.35, weight: FontWeight.w600, color: const Color(0xFF1877F2))),
+                      ])),
+                    ),
+                  if (body.isNotEmpty) RichBody(body, style: Tx.body(15, height: 1.35)),
                 ],
                 if (comment.body.trim().isNotEmpty && _translation?.sameLanguage != true) ...[
                   const SizedBox(height: 5),
@@ -618,16 +641,16 @@ class _CommentTileState extends State<CommentTile> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Row(children: [
-                    _CommentReactions(comment: comment, reactionPath: widget.reactionPath),
-                    const SizedBox(width: 14),
                     GestureDetector(
                       onTap: () => widget.onReply(comment),
                       behavior: HitTestBehavior.opaque,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(tr('Responder'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.muted)),
+                        child: Text(tr('Responder'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.muted)),
                       ),
                     ),
+                    const SizedBox(width: 14),
+                    _CommentReactions(comment: comment, reactionPath: widget.reactionPath),
                   ]),
                 ),
               ]),
@@ -652,11 +675,14 @@ class _CommentTileState extends State<CommentTile> {
         ),
         if (!widget.isReply && comment.replies.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 17, top: 4),
+            padding: const EdgeInsets.only(left: 17, top: 2),
             child: DecoratedBox(
-              decoration: BoxDecoration(border: Border(left: BorderSide(color: Tx.alpha(Tx.borderStrong, .9), width: 1.5))),
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: Tx.borderStrong, width: 1.4)),
+                borderRadius: const BorderRadius.only(bottomLeft: Radius.circular(16)),
+              ),
               child: Padding(
-                padding: const EdgeInsets.only(left: 16),
+                padding: const EdgeInsets.only(left: 18),
                 child: Column(children: [
                   for (final r in comment.replies)
                     CommentTile(
@@ -666,6 +692,7 @@ class _CommentTileState extends State<CommentTile> {
                       onEdit: widget.onEdit,
                       onHide: widget.onHide,
                       isReply: true,
+                      replyToName: comment.user.displayName,
                       reactionPath: widget.reactionPath,
                       reportTarget: widget.reportTarget,
                     ),

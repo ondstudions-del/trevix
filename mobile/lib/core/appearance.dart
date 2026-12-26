@@ -37,7 +37,7 @@ class Appearance extends ChangeNotifier {
   /// Traduce al idioma de la app los mensajes de los chats y grupos escritos en otro idioma.
   bool chatTranslation = true;
 
-  /// Liquid glass en toda la app: barras, hojas, menús, campos y grupos. En iOS viene activo; en Android, apagado.
+  /// Liquid glass en toda la app: botones, secciones, acciones, barras y hojas. En iOS viene activo; en Android, apagado.
   bool liquidGlass = defaultTargetPlatform == TargetPlatform.iOS;
 
   Brightness _platform = Brightness.dark;

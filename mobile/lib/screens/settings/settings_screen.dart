@@ -615,28 +615,30 @@ class _QuickPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface1, Tx.isDark ? .42 : .62) : Tx.surface1,
+    final liquid = Appearance.instance.liquidGlass;
+    final chip = Material(
+      color: liquid ? Colors.transparent : Tx.surface1,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Tx.border),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 15, color: color),
-              const SizedBox(width: 6),
-              Text(label, style: Tx.body(13, weight: FontWeight.w600, height: 1.2)),
-            ]),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: liquid ? null : Border.all(color: Tx.border),
           ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 6),
+            Text(label, style: Tx.body(13, weight: FontWeight.w600, height: 1.2)),
+          ]),
         ),
       ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
     );
   }
 }

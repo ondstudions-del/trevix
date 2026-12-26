@@ -6,9 +6,11 @@ import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail.dart';
 import 'package:fc_native_video_thumbnail/fc_native_video_thumbnail_platform_interface.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../app.dart' show navigatorKey;
@@ -138,6 +140,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   /// Marca del autor: contenido para adultos, oculto a menores de edad.
   bool _adult = false;
+  bool _spoiler = false;
+  bool _temporary = false;
 
   /// Producto en comunidad de ventas (datos del listing).
   static const _productCategories = [
@@ -224,10 +228,13 @@ class _ComposerScreenState extends State<ComposerScreen> {
     }
     if (_noThreads && _format == 'thread' && !_editing) _format = 'post';
     _background = widget.edit?.background;
+    if (!_canTextBackground) _background = null;
     _bodyEmpty = _body.text.trim().isEmpty;
     _body.addListener(() {
       final empty = _body.text.trim().isEmpty;
-      if (empty != _bodyEmpty && mounted) setState(() => _bodyEmpty = empty);
+      final linked = LinkPreviewCard.firstUrl(_body.text) != null || YouTubeCard.extractId(_body.text) != null;
+      if (linked && _background != null) _background = null;
+      if ((empty != _bodyEmpty || linked) && mounted) setState(() => _bodyEmpty = empty);
     });
   }
 
@@ -241,7 +248,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
       _event == null &&
       _poll == null &&
       _song == null &&
-      _lifeEvent == null;
+      _lifeEvent == null &&
+      LinkPreviewCard.firstUrl(_body.text) == null &&
+      YouTubeCard.extractId(_body.text) == null;
 
   /// Las cuentas de creador de contenido no publican hilos (el servidor también lo rechaza).
   bool get _noThreads => context.read<AppState>().me?.user.isCreator ?? false;
@@ -914,7 +923,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
       if (song != null && !_sharing) 'song_id': '${song.song.id}',
       if (song != null && !_sharing) 'song_start': '${song.start}',
       if (!_sharing) ...{
-        if (_background != null) 'background': _background!,
+        if (_background != null && _canTextBackground) 'background': _background!,
         if (_lifeEvent != null) 'life_event': _lifeEvent!,
         if (_place != null) 'location_name': _place!.name,
         if (_place?.lat != null && _place?.lng != null) ...{'location_lat': '${_place!.lat}', 'location_lng': '${_place!.lng}'},
@@ -922,6 +931,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
         if (_video != null && _reelFilter != null) 'filter': _reelFilter!,
         if (_video != null && _songSync && song != null) 'song_sync': '1',
         if (_adult) 'is_adult': '1',
+        if (_spoiler) 'spoiler': '1',
+        if (_temporary) 'temporary': '1',
         if (poll != null) 'poll_days': '$_pollDays',
       },
       ..._listingFields(),
@@ -1118,6 +1129,16 @@ class _ComposerScreenState extends State<ComposerScreen> {
                       ),
                     if (widget.community != null || _salesCommunity)
                       _MiniSelect(icon: CupertinoIcons.person_3_fill, label: (_community ?? widget.community)!.name),
+                    if (_adult)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: Tx.danger)),
+                        child: Text('+18', style: Tx.body(12, weight: FontWeight.w800, color: Tx.danger)),
+                      ),
+                    if (_spoiler)
+                      Text(tr('Desenfocado'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
+                    if (_temporary)
+                      Text(tr('Temporal'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
                   ]),
                 ]),
               ),
@@ -1224,7 +1245,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: LinkPreviewCard(url: link, delay: const Duration(milliseconds: 700)),
               ),
-            if (!_salesCommunity && !_editing && !_sharing) _adultSwitch(),
+            if (_temporary)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(tr('Publicación temporal · se archiva a las 24 horas.'), style: Tx.body(13, color: Tx.muted)),
+              ),
           ]),
         ),
         if (canMedia && _salesCommunity)
@@ -1258,10 +1283,6 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Text(tr('Añadir'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
-                    ),
                     if (canAddPhotos) ...[
                       _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
                       _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
@@ -1273,23 +1294,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                         _Tool(icon: CupertinoIcons.smiley, onTap: _chooseSticker, active: _gif?.isSticker ?? false, tooltip: tr('Sticker')),
                       ],
                     ],
-                    if (_canPlaylist && _video != null)
-                      _Tool(
-                        icon: CupertinoIcons.list_bullet_below_rectangle,
-                        onTap: _choosePlaylists,
-                        active: _playlistIds.isNotEmpty,
-                        tooltip: tr('Lista de reproducción'),
-                      ),
                     if (canSong && !_isThread) _Tool(icon: CupertinoIcons.music_note_2, onTap: _chooseSong, active: _song != null, tooltip: tr('Música')),
                     if (!_isThread) _Tool(icon: CupertinoIcons.at, onTap: _insertMention, tooltip: tr('Mencionar')),
-                    if (canMedia && !_isThread) ...[
-                      _Tool(icon: CupertinoIcons.location_solid, onTap: _chooseLocation, active: _place != null, tooltip: tr('Ubicación')),
-                      _Tool(icon: CupertinoIcons.star_circle, onTap: _chooseLifeEvent, active: _lifeEvent != null, tooltip: tr('Acontecimiento')),
-                      _Tool(icon: CupertinoIcons.calendar_badge_plus, onTap: _editEvent, active: _event != null, tooltip: tr('Evento')),
-                      _Tool(icon: CupertinoIcons.chart_bar_alt_fill, onTap: _togglePoll, active: _poll != null, tooltip: tr('Encuesta')),
-                    ],
-                    if (!_editing && !_isThread && (XmasApi.cachedSeason?.isActive ?? false))
-                      _Tool(icon: CupertinoIcons.gift, onTap: _openXmas, tooltip: tr('Crear publicación de REGALOS DE NAVIDAD')),
+                    _Tool(icon: CupertinoIcons.plus, onTap: _moreOptions, active: _temporary || _spoiler || _adult || _place != null || _poll != null || _event != null || _lifeEvent != null, tooltip: tr('Más opciones')),
                   ]),
                 ),
               ),
@@ -1420,23 +1427,59 @@ class _ComposerScreenState extends State<ComposerScreen> {
     );
   }
 
-  Widget _adultSwitch() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('Contenido para adultos (+18)'), style: Tx.body(14.5, weight: FontWeight.w600)),
-            const SizedBox(height: 2),
+  Future<void> _moreOptions() async {
+    HapticFeedback.selectionClick();
+    await actionSheet(context, [
+      if (!_isThread) SheetAction(tr('Ubicación'), CupertinoIcons.location_solid, _chooseLocation),
+      if (!_isThread) SheetAction(tr('Acontecimiento'), CupertinoIcons.star_circle, _chooseLifeEvent),
+      if (!_isThread) SheetAction(tr('Evento'), CupertinoIcons.calendar_badge_plus, _editEvent),
+      if (!_isThread) SheetAction(tr('Encuesta'), CupertinoIcons.chart_bar_alt_fill, _togglePoll),
+      if (_canPlaylist && _video != null) SheetAction(tr('Lista de reproducción'), CupertinoIcons.list_bullet_below_rectangle, _choosePlaylists),
+      if (!_editing && !_sharing) SheetAction(_spoiler ? tr('Quitar desenfoque') : tr('Ocultar con desenfoque'), CupertinoIcons.eye_slash, () => setState(() => _spoiler = !_spoiler)),
+      if (!_editing && !_sharing) SheetAction(_temporary ? tr('Quitar publicación temporal') : tr('Publicación temporal'), CupertinoIcons.time, _toggleTemporary),
+      if (!_salesCommunity && !_editing && !_sharing) SheetAction(_adult ? tr('Quitar marca +18') : tr('Contenido para adultos (+18)'), CupertinoIcons.exclamationmark_triangle, () => setState(() => _adult = !_adult)),
+      if (!_editing && !_isThread && (XmasApi.cachedSeason?.isActive ?? false))
+        SheetAction(tr('Crear publicación de REGALOS DE NAVIDAD'), CupertinoIcons.gift, _openXmas),
+    ], title: tr('Más opciones'));
+  }
+
+  Future<void> _toggleTemporary() async {
+    if (_temporary) {
+      setState(() => _temporary = false);
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('trevix_temporary_intro') != true && mounted) {
+      final ok = await showModalBottomSheet<bool>(
+        context: context,
+        backgroundColor: Tx.surface1,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 42, height: 4, decoration: BoxDecoration(color: Tx.borderStrong, borderRadius: BorderRadius.circular(99))),
+            const SizedBox(height: 22),
+            const Icon(CupertinoIcons.time, size: 54),
+            const SizedBox(height: 16),
+            Text(tr('Comparte publicaciones que no duren para siempre'), textAlign: TextAlign.center, style: Tx.display(26, weight: FontWeight.w800)),
+            const SizedBox(height: 12),
             Text(
-              tr('Incluye foto o video; el texto solo no vale. No se mostrará a menores de edad.'),
-              style: Tx.body(12.5, color: Tx.subtle),
+              tr('Las publicaciones temporales se archivan después de 24 horas. Solo tú puedes ver quién respondió.'),
+              textAlign: TextAlign.center,
+              style: Tx.body(15, color: Tx.muted, height: 1.4),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              child: GradientButton(label: tr('Aceptar'), height: 50, onPressed: () => Navigator.pop(ctx, true)),
             ),
           ]),
         ),
-        CupertinoSwitch(value: _adult, activeTrackColor: Tx.purple500, onChanged: (v) => setState(() => _adult = v)),
-      ]),
-    );
+      );
+      if (ok != true) return;
+      await prefs.setBool('trevix_temporary_intro', true);
+    }
+    if (mounted) setState(() => _temporary = true);
   }
 
   Widget _backgroundPicker() {

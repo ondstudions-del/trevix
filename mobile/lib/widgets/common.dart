@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
@@ -8,6 +7,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../core/api.dart';
 import '../core/appearance.dart';
+import '../core/haptics.dart';
 import '../core/i18n.dart';
 import '../core/perf.dart';
 import '../core/theme.dart';
@@ -409,6 +409,8 @@ class GradientButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !loading;
+    final radius = BorderRadius.circular(height / 2.6);
+    final liquid = Appearance.instance.liquidGlass;
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 180),
       opacity: enabled ? 1 : .55,
@@ -417,14 +419,20 @@ class GradientButton extends StatelessWidget {
         width: expand ? double.infinity : null,
         decoration: BoxDecoration(
           gradient: Tx.brand,
-          borderRadius: BorderRadius.circular(height / 2.6),
+          borderRadius: radius,
+          border: liquid ? Border.all(color: Tx.alpha(Colors.white, .5), width: 0.8) : null,
           boxShadow: enabled ? [BoxShadow(color: Tx.alpha(Tx.purple, .38), blurRadius: 22, offset: const Offset(0, 8))] : null,
         ),
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(height / 2.6),
-            onTap: enabled ? onPressed : null,
+            borderRadius: radius,
+            onTap: enabled
+                ? () {
+                    TxHaptic.tap();
+                    onPressed!();
+                  }
+                : null,
             child: Padding(
               padding: EdgeInsets.symmetric(horizontal: expand ? 0 : 22),
               child: Center(
@@ -458,15 +466,25 @@ class SoftButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = color ?? Tx.text;
-    return SizedBox(
+    final liquid = Appearance.instance.liquidGlass;
+    final radius = BorderRadius.circular(height / 2.6);
+    final button = SizedBox(
       height: height,
       width: expand ? double.infinity : null,
       child: Material(
-        color: Tx.surface3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(height / 2.6), side: BorderSide(color: Tx.borderStrong)),
+        color: liquid ? Colors.transparent : Tx.surface3,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: liquid ? BorderSide.none : BorderSide(color: Tx.borderStrong),
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(height / 2.6),
-          onTap: loading ? null : onPressed,
+          borderRadius: radius,
+          onTap: loading || onPressed == null
+              ? null
+              : () {
+                  TxHaptic.tap();
+                  onPressed!();
+                },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -481,6 +499,8 @@ class SoftButton extends StatelessWidget {
         ),
       ),
     );
+    if (!liquid) return button;
+    return LiquidGlass(borderRadius: radius, child: button);
   }
 }
 
@@ -497,19 +517,34 @@ class IconBadgeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
+    final liquid = Appearance.instance.liquidGlass;
+    final button = GestureDetector(
+      onTap: onTap == null
+          ? null
+          : () {
+              TxHaptic.tap();
+              onTap!();
+            },
       behavior: HitTestBehavior.opaque,
       child: Container(
         width: 40,
         height: 40,
-        margin: const EdgeInsets.symmetric(horizontal: 3),
-        decoration: BoxDecoration(color: Tx.alpha(Tx.text, .06), shape: BoxShape.circle, border: Border.all(color: Tx.border)),
+        margin: liquid ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 3),
+        decoration: BoxDecoration(
+          color: liquid ? Colors.transparent : Tx.alpha(Tx.text, .06),
+          shape: BoxShape.circle,
+          border: liquid ? null : Border.all(color: Tx.border),
+        ),
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
           if (glyph != null) TxIcon(glyph!, size: size * .88, stroke: 2) else Icon(icon, size: size * .9, color: Tx.text),
           if (count > 0) Positioned(right: -5, top: -5, child: CountBadge(count)),
         ]),
       ),
+    );
+    if (!liquid) return button;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: LiquidGlass(borderRadius: BorderRadius.circular(20), child: button),
     );
   }
 }
@@ -547,7 +582,8 @@ class PillChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final liquid = !selected && Appearance.instance.liquidGlass;
+    final chip = GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
@@ -555,9 +591,9 @@ class PillChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
         decoration: BoxDecoration(
           gradient: selected ? Tx.brand : null,
-          color: selected ? null : (Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .5 : .7) : Tx.surface3),
+          color: selected || liquid ? null : Tx.surface3,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected ? Colors.transparent : Tx.border),
+          border: Border.all(color: selected || liquid ? Colors.transparent : Tx.border),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (icon != null) ...[Icon(icon, size: 15, color: selected ? Colors.white : Tx.muted), const SizedBox(width: 6)],
@@ -565,6 +601,8 @@ class PillChip extends StatelessWidget {
         ]),
       ),
     );
+    if (!liquid) return chip;
+    return LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip);
   }
 }
 
@@ -624,47 +662,43 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final canPop = showBack && Navigator.of(context).canPop();
     final liquid = Appearance.instance.liquidGlass;
-    final bar = Container(
-            decoration: BoxDecoration(
-              color: liquid ? Tx.alpha(Tx.bg, Tx.isDark ? .38 : .52) : Tx.bg,
-              border: Border(bottom: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .22 : .55) : Tx.border)),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                SizedBox(
-                  height: 52,
-                  child: Row(children: [
-                    if (leading != null)
-                      leading!
-                    else if (canPop)
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        child: const TxIcon(TxGlyph.back, size: 26, stroke: 2.2),
-                      )
-                    else
-                      const SizedBox(width: 16),
-                    Expanded(
-                      child: titleWidget ??
-                          EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
-                    ),
-                    ...actions,
-                    const SizedBox(width: 6),
-                  ]),
-                ),
-                if (bottom != null) bottom!,
-              ]),
-            ),
-    );
-    return RepaintBoundary(
-      child: ClipRect(
-        child: liquid
-            ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: bar,
+    final bar = SafeArea(
+      bottom: false,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          height: 52,
+          child: Row(children: [
+            if (leading != null)
+              leading!
+            else if (canPop)
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const TxIcon(TxGlyph.back, size: 26, stroke: 2.2),
               )
-            : bar,
+            else
+              const SizedBox(width: 16),
+            Expanded(
+              child: titleWidget ??
+                  EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
+            ),
+            ...actions,
+            const SizedBox(width: 6),
+          ]),
+        ),
+        if (bottom != null) bottom!,
+      ]),
+    );
+    if (liquid) {
+      return RepaintBoundary(child: LiquidGlassPane(sigma: 30, child: bar));
+    }
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Tx.bg,
+          border: Border(bottom: BorderSide(color: Tx.border)),
+        ),
+        child: bar,
       ),
     );
   }

@@ -28,6 +28,7 @@ import '../../core/livekit_nav.dart';
 import '../../core/chat_translation.dart';
 import '../../core/e2ee.dart';
 import '../../core/format.dart';
+import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/private_chats.dart';
@@ -779,7 +780,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (fresh.isNotEmpty || pinned.isNotEmpty) _decrypt([...fresh, ...pinned]);
       if (fresh.isNotEmpty) unawaited(_hydrateLocalMedia(fresh));
       if (hasDelta) _persistCache();
-      if (fresh.any((m) => !m.isMine)) HapticFeedback.selectionClick();
+      if (fresh.any((m) => !m.isMine)) TxHaptic.message();
       if (fresh.any((m) => m.isSystem) && _isGroup) _reloadConversation();
       final giftIn = fresh.where((m) => !m.isMine && m.gift != null && m.context == 'gift').toList();
       if (giftIn.isNotEmpty && mounted) {

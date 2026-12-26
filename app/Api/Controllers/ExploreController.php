@@ -137,6 +137,17 @@ final class ExploreController extends ApiController
 
     private static function suggestion(array $u): array
     {
-        return Present::user($u) + ['reason' => $u['reason'] ?? null];
+        $avatars = [];
+        foreach (($u['mutual_avatars'] ?? []) as $path) {
+            $url = Present::file(is_string($path) ? $path : null);
+            if ($url !== null) {
+                $avatars[] = $url;
+            }
+        }
+        return Present::user($u) + [
+            'reason' => $u['reason'] ?? null,
+            'mutuals_count' => (int) ($u['mutuals_count'] ?? 0),
+            'mutual_avatars' => $avatars,
+        ];
     }
 }

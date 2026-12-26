@@ -78,41 +78,38 @@ class PostSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     return TxShimmer(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+        padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const _Bone(width: 42, height: 42, radius: 21),
-            const SizedBox(width: 12),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const _Bone(width: 36, height: 36, radius: 18),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _Bone(width: MediaQuery.sizeOf(context).width * .34, height: 13),
-                const SizedBox(height: 8),
-                const _Bone(width: 88, height: 10),
+                _Bone(width: MediaQuery.sizeOf(context).width * .42, height: 12),
+                const SizedBox(height: 10),
+                const _Bone(width: double.infinity, height: 11),
+                const SizedBox(height: 7),
+                _Bone(width: MediaQuery.sizeOf(context).width * .58, height: 11),
+                const SizedBox(height: 12),
+                AspectRatio(
+                  aspectRatio: 1.15,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Row(children: [
+                  _Bone(width: 22, height: 22, radius: 11),
+                  SizedBox(width: 18),
+                  _Bone(width: 22, height: 22, radius: 11),
+                  SizedBox(width: 18),
+                  _Bone(width: 22, height: 22, radius: 11),
+                ]),
               ]),
             ),
-            const _Bone(width: 22, height: 22, radius: 11),
           ]),
           const SizedBox(height: 14),
-          const _Bone(width: double.infinity, height: 12),
-          const SizedBox(height: 8),
-          _Bone(width: MediaQuery.sizeOf(context).width * .62, height: 12),
-          const SizedBox(height: 14),
-          AspectRatio(
-            aspectRatio: 4 / 5,
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(Tx.radiusLg)),
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Row(children: [
-            _Bone(width: 54, height: 18, radius: 9),
-            SizedBox(width: 14),
-            _Bone(width: 54, height: 18, radius: 9),
-            SizedBox(width: 14),
-            _Bone(width: 54, height: 18, radius: 9),
-            Spacer(),
-            _Bone(width: 28, height: 18, radius: 9),
-          ]),
+          Divider(height: 1, color: Tx.border),
         ]),
       ),
     );

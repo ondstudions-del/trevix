@@ -9,6 +9,7 @@ import '../core/adult_consent.dart';
 import '../core/api.dart';
 import '../core/catalog.dart';
 import '../core/feed_sound.dart';
+import '../core/haptics.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/livekit_nav.dart';
@@ -32,6 +33,7 @@ import 'content_gate.dart';
 import 'event_card.dart';
 import 'gif_picker.dart';
 import 'media.dart';
+import 'particle_reveal.dart';
 import 'post_translation.dart';
 import 'report_sheet.dart';
 import 'rich_body.dart';
@@ -233,6 +235,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   /// «No me importa»: la tarjeta queda como un aviso con «Deshacer» y la publicación sale del feed y de los reels.
   bool _dismissed = false;
+  bool _spoilerOpen = false;
+  bool _followBusy = false;
   bool _dismissBusy = false;
 
   Future<void> _notInterested(bool active) async {
@@ -254,13 +258,34 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   bool _voting = false;
 
+  Future<void> _followFromAvatar() async {
+    final rel = p.user.relation ??= Relation();
+    if (_followBusy || rel.following || rel.requested) return;
+    setState(() => _followBusy = true);
+    TxHaptic.tap();
+    try {
+      final res = await api.post('users/${p.user.id}/follow');
+      final data = res.map;
+      if (data['relation'] is Map) {
+        p.user.relation = Relation.fromJson(Map<String, dynamic>.from(data['relation'] as Map));
+      } else {
+        rel.following = !p.user.isPrivate;
+        rel.requested = p.user.isPrivate;
+      }
+      if (mounted) context.read<AppState>().refreshCounts();
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+    if (mounted) setState(() => _followBusy = false);
+  }
+
   Future<void> _vote(PollOption option) async {
     if (_voting) return;
     setState(() => _voting = true);
     try {
       final res = await api.post('posts/${p.id}/poll', {'option_id': option.id});
       p.poll = PostPoll.fromJson(res.map);
-      HapticFeedback.selectionClick();
+      TxHaptic.tap();
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -276,7 +301,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     _likeBusy = true;
     final was = p.liked;
     final willLike = !was;
-    HapticFeedback.lightImpact();
+    TxHaptic.like();
     // Optimista: el corazón y el contador cambian al instante.
     setState(() {
       p.liked = willLike;
@@ -284,7 +309,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     });
     if (willLike) {
       _heart.forward(from: 0);
-      HapticFeedback.selectionClick();
     }
     try {
       final res = was ? await api.delete('posts/${p.id}/like') : await api.post('posts/${p.id}/like');
@@ -303,7 +327,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     if (_saveBusy) return;
     _saveBusy = true;
     final was = p.saved;
-    HapticFeedback.selectionClick();
+    TxHaptic.tap();
     setState(() => p.saved = !was);
     try {
       final res = was ? await api.delete('posts/${p.id}/save') : await api.post('posts/${p.id}/save');
@@ -558,7 +582,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final offerTranslate = original.isNotEmpty && (widget.detail || translation != null || offerTranslation(original));
     final background = p.background;
     final life = p.lifeEvent;
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    var content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (p.featured)
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
@@ -690,6 +714,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                 radius: 18,
                 maxHeight: 400,
                 onDoubleTap: (p.locked || _needsAdultGate) ? null : () => _like(fromDoubleTap: true),
+                autoplay: !widget.detail && !p.locked && !_needsAdultGate && !(p.spoiler && !_spoilerOpen),
                 onVideoTap: (p.locked || _needsAdultGate) ? null : () => openReels(context, start: p),
               ),
             ),
@@ -761,9 +786,27 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       _actions(),
     ]);
 
+    final hideSpoiler = p.spoiler && !_spoilerOpen && !p.locked && !_needsAdultGate;
+    if (hideSpoiler) {
+      final kids = content.children;
+      var start = p.featured ? 1 : 0;
+      start += 1; // cabecera visible; el texto y la imagen quedan en partículas
+      content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ...kids.take(start),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(48, 8, 16, 4),
+          child: ParticleReveal(
+            onReveal: () => setState(() => _spoilerOpen = true),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids.sublist(start, kids.length - 1)),
+          ),
+        ),
+        kids.last,
+      ]);
+    }
+
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Tx.border, width: 0.5)),
+        border: Border(bottom: BorderSide(color: Tx.borderStrong, width: 1)),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -810,7 +853,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   Widget _textBody(String body, String original, bool offerTranslate) {
     final text = YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body;
-    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && text.length <= 220;
+    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && (text.length <= 220 || p.temporary);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       widget.detail
           ? RichBody(text, style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45))
@@ -823,7 +866,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     ]);
     if (note) return PostNoteBubble(child: content);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(60, 6, 16, 0),
+      padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: content,
     );
   }
@@ -831,9 +874,9 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
   Widget _header() {
     final community = p.community;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 4, 0),
+      padding: const EdgeInsets.fromLTRB(14, 14, 8, 0),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Avatar(user: p.user, size: 36, onTap: () => openProfile(context, p.user.username)),
+        _AvatarFollow(post: p, busy: _followBusy, onFollow: _followFromAvatar),
         const SizedBox(width: 10),
         Expanded(
           child: GestureDetector(
@@ -841,25 +884,24 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
             onTap: () => openProfile(context, p.user.username),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Flexible(child: NameLine(user: p.user, size: 15)),
-                if (community != null) ...[
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: GestureDetector(
-                      onTap: () => openCommunity(context, community.slug),
-                      child: Text(
-                        community.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Tx.body(13.5, weight: FontWeight.w700, color: Tx.accent),
-                      ),
-                    ),
-                  ),
-                ],
+                Flexible(child: NameLine(user: p.user, size: 15, showUsername: true)),
                 const SizedBox(width: 6),
                 Text(timeAgo(p.createdAt), style: Tx.body(13, color: Tx.subtle)),
                 if (p.isEdited) Text(' · ${tr('editado')}', style: Tx.body(12, color: Tx.subtle)),
               ]),
+              if (community != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: GestureDetector(
+                    onTap: () => openCommunity(context, community.slug),
+                    child: Text(
+                      '> ${community.name}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tx.body(13.5, weight: FontWeight.w700, color: Tx.accent),
+                    ),
+                  ),
+                ),
               if (p.place != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
@@ -915,9 +957,17 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     );
   }
 
+  String _temporaryLeft() {
+    if (p.archived || p.expiresAt == null) return tr('Archivada');
+    final left = p.expiresAt!.difference(DateTime.now());
+    if (left.isNegative) return tr('Archivada');
+    if (left.inHours < 1) return tr('Quedan {n} min', {'n': '${math.max(1, left.inMinutes)}'});
+    return tr('Quedan {n} h', {'n': '${left.inHours}'});
+  }
+
   Widget _actions() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(52, 4, 8, 8),
+      padding: const EdgeInsets.fromLTRB(52, 8, 10, 12),
       child: Row(children: [
         _Action(
           glyph: TxGlyph.heart,
@@ -931,7 +981,13 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           label: p.comments > 0 ? compact(p.comments) : '',
           onTap: widget.onComment ?? () => openPost(context, p.id, post: p, comment: true),
         ),
-        _Action(glyph: TxGlyph.repost, label: p.shares > 0 ? compact(p.shares) : '', onTap: _share),
+        if (!p.temporary) _Action(glyph: TxGlyph.repost, label: p.shares > 0 ? compact(p.shares) : '', onTap: _share),
+        if (p.temporary) ...[
+          const SizedBox(width: 4),
+          Icon(CupertinoIcons.time, size: 16, color: Tx.muted),
+          const SizedBox(width: 4),
+          Text(_temporaryLeft(), style: Tx.body(13, weight: FontWeight.w600, color: Tx.muted)),
+        ],
         const Spacer(),
         if (p.views != null)
           Tooltip(
@@ -1003,13 +1059,13 @@ class _Action extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         child: Row(children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            transitionBuilder: (child, anim) => ScaleTransition(
-              scale: Tween(begin: .5, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.elasticOut)),
-              child: child,
-            ),
-            child: TxIcon(glyph, key: ValueKey('${glyph.name}$pop'), size: 22, color: color, filled: pop, stroke: 1.9),
+          TweenAnimationBuilder<double>(
+            key: ValueKey('${glyph.name}$pop'),
+            tween: Tween(begin: pop ? .72 : 1, end: 1),
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutBack,
+            builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
+            child: TxIcon(glyph, size: 22, color: color, filled: pop, stroke: 1.9),
           ),
           if (label.isNotEmpty) ...[
             const SizedBox(width: 6),
@@ -1099,6 +1155,48 @@ class _SharedEmbed extends StatelessWidget {
           ],
         ]),
       ),
+    );
+  }
+}
+
+class _AvatarFollow extends StatelessWidget {
+  const _AvatarFollow({required this.post, required this.busy, required this.onFollow});
+
+  final Post post;
+  final bool busy;
+  final VoidCallback onFollow;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = context.watch<AppState>().me;
+    final rel = post.user.relation;
+    final show = me != null && me.id != post.user.id && !(rel?.following ?? false) && !(rel?.requested ?? false);
+    return SizedBox(
+      width: 40,
+      height: 40,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Avatar(user: post.user, size: 36, onTap: () => openProfile(context, post.user.username)),
+        if (show)
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: GestureDetector(
+              onTap: busy ? null : onFollow,
+              child: Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: Tx.isDark ? Colors.white : Tx.text,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Tx.bg, width: 2),
+                ),
+                child: busy
+                    ? const Padding(padding: EdgeInsets.all(3), child: CircularProgressIndicator(strokeWidth: 1.4))
+                    : Icon(CupertinoIcons.plus, size: 11, color: Tx.isDark ? Colors.black : Colors.white),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

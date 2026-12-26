@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +19,7 @@ import '../../core/theme.dart';
 import '../../core/xmas.dart';
 import '../../widgets/account_switcher.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/live_alert.dart';
 import '../explore/explore_screen.dart';
 import '../feed/feed_screen.dart';
@@ -403,86 +403,68 @@ class _GlassNav extends StatelessWidget {
       ),
     ]);
     final liquid = Appearance.instance.liquidGlass;
-    final glass = ImageFilter.blur(sigmaX: liquid ? 30 : 0.01, sigmaY: liquid ? 30 : 0.01);
-    final navFill = liquid
-        ? [Tx.alpha(Tx.surface3, Tx.isDark ? .42 : .55), Tx.alpha(Tx.surface1, Tx.isDark ? .5 : .62)]
-        : [Tx.surface2, Tx.surface1];
-    final navBorder = liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.border;
+    final navFill = [Tx.surface2, Tx.surface1];
+    final navBorder = Tx.border;
 
     // Botones de Android: barra pegada al borde que también queda detrás de los botones del sistema, para que no
     // floten sobre el contenido.
     if (docked) {
       const radius = BorderRadius.vertical(top: Radius.circular(24));
+      final body = Padding(padding: EdgeInsets.only(bottom: bottom), child: SizedBox(height: _height, child: tabs));
       return RepaintBoundary(
         child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: glass,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: navFill,
-                ),
-              ),
-              child: Stack(children: [
-                Padding(padding: EdgeInsets.only(bottom: bottom), child: SizedBox(height: _height, child: tabs)),
-                // Solo el filo superior: los lados y la base del borde quedan fuera del recorte.
-                Positioned(
-                  left: -1,
-                  right: -1,
-                  top: 0,
-                  bottom: -1,
-                  child: IgnorePointer(
-                    child: DecoratedBox(decoration: BoxDecoration(borderRadius: radius, border: Border.all(color: navBorder))),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
+          ),
+          child: liquid
+              ? LiquidGlassPane(borderRadius: radius, sigma: 32, child: body)
+              : ClipRRect(
+                  borderRadius: radius,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: navFill),
+                      border: Border(top: BorderSide(color: navBorder)),
+                    ),
+                    child: body,
                   ),
                 ),
-              ]),
-            ),
-          ),
-        ),
         ),
       );
     }
 
     // Gestos de Android: la pastilla queda justo encima de la zona del gesto de inicio, sin tapar la barrita.
     final gap = bottom <= 0 ? 12.0 : (Platform.isAndroid ? bottom + 2 : bottom - 10);
+    const radius = BorderRadius.all(Radius.circular(28));
     return RepaintBoundary(
       child: Padding(
         padding: EdgeInsets.fromLTRB(14, 0, 14, gap),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
+            borderRadius: radius,
             boxShadow: [
               BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 140 : 34), blurRadius: 30, offset: const Offset(0, 12)),
-              BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
+              if (!liquid) BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
             ],
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(28),
-            child: BackdropFilter(
-              filter: glass,
-              child: Container(
-                height: _height,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(28),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: navFill,
+          child: liquid
+              ? LiquidGlassPane(
+                  borderRadius: radius,
+                  sigma: 32,
+                  child: SizedBox(height: _height, child: tabs),
+                )
+              : ClipRRect(
+                  borderRadius: radius,
+                  child: Container(
+                    height: _height,
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: navFill),
+                      border: Border.all(color: navBorder),
+                    ),
+                    child: tabs,
                   ),
-                  border: Border.all(color: navBorder),
                 ),
-                child: tabs,
-              ),
-            ),
-          ),
         ),
       ),
     );

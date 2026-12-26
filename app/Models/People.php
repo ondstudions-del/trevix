@@ -104,6 +104,8 @@ final class People extends Model
                 default => t('Popular en TREVIX'),
             };
             $row['relation'] = ['following' => false, 'requested' => false, 'follows_you' => (bool) $row['follows_you']];
+            $row['mutuals_count'] = $mutuals;
+            $row['mutual_avatars'] = $mutuals > 0 ? self::mutualAvatars($viewerId, (int) $row['id']) : [];
             unset($row['city'], $row['hometown'], $row['city_key'], $row['hometown_key'], $row['follows_you'], $row['mutuals'],
                 $row['same_city'], $row['same_home'], $row['near'], $row['interactions'], $row['interests']);
         }
@@ -218,6 +220,19 @@ final class People extends Model
             array_merge([$viewerId], $ids)
         );
         return array_column(array_map(static fn (array $r): array => ['id' => (int) $r['id'], 'n' => (int) $r['n']], $rows), 'n', 'id');
+    }
+
+    /** Hasta dos avatares de personas que el usuario sigue y que también siguen a $userId. */
+    private static function mutualAvatars(int $viewerId, int $userId): array
+    {
+        $rows = self::fetchAll(
+            "SELECT mu.avatar_path FROM follows a
+             JOIN follows b ON b.follower_id = a.following_id AND b.following_id = ?
+             JOIN users mu ON mu.id = a.following_id AND mu.status = 'active'
+             WHERE a.follower_id = ? ORDER BY mu.followers_count DESC LIMIT 2",
+            [$userId, $viewerId]
+        );
+        return array_values(array_filter(array_map(static fn (array $r): ?string => $r['avatar_path'] ?? null, $rows)));
     }
 
     /** Nombre de una persona que el usuario sigue y que a su vez sigue a $userId (la más popular). */

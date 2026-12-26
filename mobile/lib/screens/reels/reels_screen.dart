@@ -12,6 +12,7 @@ import '../../core/adult_consent.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
 import '../../core/format.dart';
+import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/paged.dart';
@@ -609,7 +610,7 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     if (_likeBusy) return;
     _likeBusy = true;
     final was = p.liked;
-    HapticFeedback.lightImpact();
+    TxHaptic.like();
     setState(() {
       p.liked = !was;
       p.likes += was ? -1 : 1;
@@ -1113,10 +1114,12 @@ class _SideAction extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(children: [
-            AnimatedScale(
-              duration: const Duration(milliseconds: 220),
+            TweenAnimationBuilder<double>(
+              key: ValueKey('${glyph.name}$filled'),
+              tween: Tween(begin: filled ? .68 : 1, end: 1),
+              duration: const Duration(milliseconds: 280),
               curve: Curves.easeOutBack,
-              scale: filled ? 1.12 : 1,
+              builder: (context, scale, child) => Transform.scale(scale: scale, child: child),
               child: DecoratedBox(
                 decoration: const BoxDecoration(boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 14)]),
                 child: TxIcon(glyph, size: 30, color: color, filled: filled, stroke: 2),

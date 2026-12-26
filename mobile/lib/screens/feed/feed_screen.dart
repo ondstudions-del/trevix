@@ -8,6 +8,7 @@ import '../../core/api.dart';
 import '../../core/appearance.dart';
 import '../../core/catalog.dart';
 import '../../core/events.dart';
+import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/paged.dart';
@@ -15,8 +16,10 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/paged_view.dart';
+import '../../widgets/feed_follow_suggestions.dart';
 import '../../widgets/feed_recommended_rail.dart';
 import '../../widgets/post_card.dart';
 import '../../widgets/skeleton.dart';
@@ -233,10 +236,12 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       if (labelAd != null) card = SponsoredPostChrome(ad: labelAd, child: card);
       final afterAd = binding?.afterPostId[post.id];
       final suggested = _suggestedFrom[_tab] == post.id;
-      if (afterAd == null && !suggested) return card;
+      final people = _tab == 'foryou' && i > 0 && (i + 1) % 6 == 0;
+      if (afterAd == null && !suggested && !people) return card;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (suggested) const _SuggestedDivider(),
         card,
+        if (people) FeedFollowSuggestions(slot: (i + 1) ~/ 6),
         if (afterAd != null && !binding!.skipStandaloneCard(afterAd))
           SponsoredCard(
             key: ValueKey('ad-${afterAd['id']}-${post.id}'),
@@ -291,34 +296,44 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       ],
     );
     final topPad = MediaQuery.paddingOf(context).top;
+    final liquid = Appearance.instance.liquidGlass;
+    final header = liquid
+        ? LiquidGlassPane(
+            sigma: 32,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(height: topPad),
+              MediaQuery.removePadding(context: context, removeTop: true, child: bar),
+            ]),
+          )
+        : Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(height: topPad, color: Tx.bg),
+            MediaQuery.removePadding(context: context, removeTop: true, child: bar),
+          ]);
     return Scaffold(
-      body: Column(children: [
-        Container(height: topPad, color: Tx.bg),
-        ValueListenableBuilder<bool>(
-          valueListenable: feedChromeHidden,
-          builder: (context, hidden, child) => TweenAnimationBuilder<double>(
-            tween: Tween(end: hidden ? 1 : 0),
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            builder: (context, t, child) => ClipRect(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                heightFactor: 1 - t,
-                child: Opacity(opacity: 1 - t, child: child),
-              ),
-            ),
-            child: child,
-          ),
-          child: MediaQuery.removePadding(context: context, removeTop: true, child: bar),
-        ),
-        Expanded(
+      body: Stack(children: [
+        Positioned.fill(
           child: MediaQuery.removePadding(
             context: context,
             removeTop: true,
             child: NotificationListener<ScrollNotification>(
               onNotification: _onFeedScroll,
-              child: _feedBody(feed, me, announcement),
+              child: _feedBody(feed, me, announcement, topPad),
             ),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: feedChromeHidden,
+            builder: (context, hidden, child) => AnimatedSlide(
+              offset: hidden ? const Offset(0, -1.05) : Offset.zero,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              child: child,
+            ),
+            child: header,
           ),
         ),
       ]),
@@ -349,15 +364,16 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     return false;
   }
 
-  Widget _feedBody(Paged<Post> feed, Me me, String announcement) {
+  Widget _feedBody(Paged<Post> feed, Me me, String announcement, double topPad) {
     return Stack(children: [
         ListenableBuilder(
-          listenable: Listenable.merge([launchSkeleton, Appearance.instance]),
+          listenable: Listenable.merge([launchSkeleton, Appearance.instance, feedChromeHidden]),
           builder: (context, _) => PagedView<Post>(
             paged: feed,
             controller: _scroll,
             forceSkeleton: launchSkeleton.value,
             onRefresh: _refreshHeader,
+            topInset: feedChromeHidden.value ? topPad : topPad + 52,
             itemBuilder: _itemBuilder(feed),
             header: [
               SliverToBoxAdapter(
@@ -428,19 +444,30 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        for (final (i, e) in feedTabs.entries.indexed)
-                          Padding(
-                            padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
-                            child: _FeedTabChip(
-                              label: tr(e.value),
-                              selected: _tab == e.key,
-                              delay: i * 0.18,
-                              onTap: () => setState(() {
-                                _tab = e.key;
-                                _newer = 0;
-                              }),
+                        if (launchSkeleton.value)
+                          const Row(children: [
+                            _TabBone(width: 78),
+                            SizedBox(width: 8),
+                            _TabBone(width: 92),
+                            SizedBox(width: 8),
+                            _TabBone(width: 96),
+                          ])
+                        else
+                          for (final (i, e) in feedTabs.entries.indexed)
+                            Padding(
+                              padding: EdgeInsets.only(left: i == 0 ? 0 : 8),
+                              child: _FeedTabChip(
+                                label: tr(e.value),
+                                selected: _tab == e.key,
+                                onTap: () {
+                                  TxHaptic.tap();
+                                  setState(() {
+                                    _tab = e.key;
+                                    _newer = 0;
+                                  });
+                                },
+                              ),
                             ),
-                          ),
                       ]),
                     ),
                   ),
@@ -605,81 +632,49 @@ class _Notice extends StatelessWidget {
   }
 }
 
-/// Pestaña del feed con un brillo que recorre Para ti, Siguiendo y Tendencias.
-class _FeedTabChip extends StatefulWidget {
-  const _FeedTabChip({required this.label, required this.selected, required this.onTap, required this.delay});
+class _TabBone extends StatelessWidget {
+  const _TabBone({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return TxShimmer(
+      child: Container(
+        width: width,
+        height: 34,
+        decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(20)),
+      ),
+    );
+  }
+}
+
+/// Pestaña del feed. Sin seleccionar, con liquid glass es cristal; si no, superficie sólida.
+class _FeedTabChip extends StatelessWidget {
+  const _FeedTabChip({required this.label, required this.selected, required this.onTap});
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final double delay;
-
-  @override
-  State<_FeedTabChip> createState() => _FeedTabChipState();
-}
-
-class _FeedTabChipState extends State<_FeedTabChip> with SingleTickerProviderStateMixin {
-  late final AnimationController _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
-
-  @override
-  void initState() {
-    super.initState();
-    _shine.repeat();
-  }
-
-  @override
-  void dispose() {
-    _shine.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    final reduce = Appearance.motionReduced(context);
+    final liquid = !selected && Appearance.instance.liquidGlass;
     final chip = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOut,
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
       decoration: BoxDecoration(
-        gradient: widget.selected ? Tx.brand : null,
-        color: widget.selected ? null : (Appearance.instance.liquidGlass ? Tx.alpha(Tx.surface3, Tx.isDark ? .5 : .7) : Tx.surface3),
+        gradient: selected ? Tx.brand : null,
+        color: selected || liquid ? null : Tx.surface3,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: widget.selected ? Colors.transparent : Tx.border),
+        border: Border.all(color: selected || liquid ? Colors.transparent : Tx.border),
       ),
-      child: Text(widget.label, style: Tx.body(13.5, weight: FontWeight.w600, color: widget.selected ? Colors.white : Tx.muted)),
+      child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
     );
     return GestureDetector(
-      onTap: widget.onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(children: [
-          chip,
-          if (!reduce)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: _shine,
-                  builder: (_, __) {
-                    final t = (_shine.value + widget.delay) % 1.0;
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment(-1.6 + t * 3.2, 0),
-                          end: Alignment(-0.6 + t * 3.2, 0),
-                          colors: [
-                            Colors.transparent,
-                            Tx.alpha(Colors.white, widget.selected ? .38 : .22),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-        ]),
-      ),
+      onTap: onTap,
+      child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
     );
   }
 }

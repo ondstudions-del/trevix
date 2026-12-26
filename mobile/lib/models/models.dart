@@ -64,6 +64,8 @@ class User {
     this.followersCount = 0,
     this.relation,
     this.reason,
+    this.mutualsCount = 0,
+    this.mutualAvatars = const [],
     this.website,
     this.country,
     this.coverUrl,
@@ -94,6 +96,10 @@ class User {
         followersCount: asInt(j['followers_count']),
         relation: j['relation'] is Map ? Relation.fromJson(asMap(j['relation'])) : null,
         reason: asStrOrNull(j['reason']),
+        mutualsCount: asInt(j['mutuals_count']),
+        mutualAvatars: j['mutual_avatars'] is List
+            ? [for (final e in j['mutual_avatars'] as List) if (asStr(e).isNotEmpty) asStr(e)]
+            : const [],
         website: asStrOrNull(j['website']),
         country: asStrOrNull(j['country']),
         coverUrl: asStrOrNull(j['cover_url']),
@@ -126,6 +132,8 @@ class User {
   int followersCount;
   Relation? relation;
   final String? reason;
+  final int mutualsCount;
+  final List<String> mutualAvatars;
   String? website;
   String? country;
   String? coverUrl;
@@ -1083,6 +1091,10 @@ class Post {
     this.adultLabel,
     this.locked = false,
     this.adultGate = false,
+    this.spoiler = false,
+    this.temporary = false,
+    this.expiresAt,
+    this.archived = false,
     this.subscribePrice,
     this.subscribeDays,
     this.poll,
@@ -1101,6 +1113,10 @@ class Post {
       adultLabel: labelRaw == 'explicit' || labelRaw == 'adult' ? labelRaw : (asBool(j['is_adult']) ? 'adult' : null),
       locked: asBool(j['locked']),
       adultGate: asBool(j['adult_gate']),
+      spoiler: asBool(j['spoiler']),
+      temporary: asBool(j['temporary']),
+      expiresAt: asDate(j['expires_at']),
+      archived: asBool(j['archived']),
       subscribePrice: Money.maybe(subscribe['price']),
       subscribeDays: asIntOrNull(subscribe['days']),
       poll: j['poll'] is Map ? PostPoll.fromJson(asMap(j['poll'])) : null,
@@ -1163,6 +1179,14 @@ class Post {
 
   /// Pedir confirmación «Mirar» antes de mostrar el medio +18 (una vez por autor en el cliente).
   final bool adultGate;
+
+  /// Texto e imagen ocultos con partículas hasta que se tocan.
+  final bool spoiler;
+
+  /// Se archiva a las 24 horas. Las respuestas solo las ve el autor.
+  final bool temporary;
+  final DateTime? expiresAt;
+  final bool archived;
 
   final Money? subscribePrice;
   final int? subscribeDays;

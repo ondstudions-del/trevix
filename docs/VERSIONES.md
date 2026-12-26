@@ -9,6 +9,36 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.15 (compilación de Android 234)
+- Liquid glass propio: cristal claro, el fondo se lee y el filo es fino, con un toque del degradado TREVIX. Sin brillo que recorra las barras.
+- Las sugerencias del feed siguen el formato de Threads: foto grande, seguidores, amigos en común y el botón Seguir.
+- En el post, el + para seguir queda a la derecha del avatar.
+- En publicaciones de música, el disco gira mientras suena y la tarjeta toma el color de la portada.
+- El fondo de color solo se usa en publicaciones de solo texto: sin fotos, música ni enlaces.
+- El desenfoque son partículas en movimiento. Un toque las abre y revela el contenido.
+- Vibración al tocar botones, al cargar publicaciones, al abrir historias, al reproducir música, al recibir un mensaje, al dar me gusta y al comentar.
+- La carga del feed muestra el esqueleto de las publicaciones y de Para ti, Siguiendo y Tendencias. El me gusta rebota.
+
+## UNIVERSE 6.0.14 (compilación de Android 233)
+- Liquid glass es cristal: el contenido se ve desenfocado detrás de la barra inferior y del menú superior, con filo de vidrio. Se quitó el brillo que recorría esas barras.
+- Las pestañas Para ti, Siguiendo y Tendencias ya no llevan ese brillo. Sin seleccionar, quedan en cristal cuando liquid glass está activo.
+
+## UNIVERSE 6.0.13 (compilación de Android 232)
+- En los comentarios vuelve el me gusta anterior. Al lado va el no me gusta, que se pone rojo, y los tres puntos de más opciones.
+- Al marcar contenido para adultos, Crear publicación muestra la etiqueta +18.
+- Liquid glass queda transparente en toda la app: barras, botones, campos, hojas y menús, con un brillo que recorre el vidrio.
+- Publicaciones, seguidores y seguidos del perfil vuelven a mostrarse con marco.
+
+## UNIVERSE 6.0.12 (compilación de Android 231)
+- El post muestra el nombre y el usuario. Si aún no sigues a esa persona, un + en el perfil permite seguirla.
+- La comunidad va con «>». Los posts quedan separados por una línea más marcada.
+- Se puede ocultar el texto y la imagen con un desenfoque de partículas del contenido; al tocar, vibra y se revela.
+- El video del feed se reproduce en silencio cuando la publicación está a la vista.
+- Entre publicaciones aparecen sugerencias para seguir. Liquid glass queda más translúcido. Los contadores del perfil van sin marco.
+- Los comentarios muestran Responder, el me gusta y el no me gusta, con las respuestas unidas por una línea.
+- Se pueden publicar notas temporales de 24 horas. Las respuestas solo las ve el autor.
+- Crear publicación queda más limpio: se quitó «Añadir» y el botón + abre el resto de opciones.
+
 ## UNIVERSE 6.0.11 (compilación de Android 230)
 - El feed ya no muestra la fila «¿Qué novedades hay?». Se publica desde Crear.
 - Para ti, Siguiendo y Tendencias tienen un brillo que recorre cada pestaña.

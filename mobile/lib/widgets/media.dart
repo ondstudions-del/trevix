@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -186,7 +187,7 @@ class ReelThumb extends StatelessWidget {
 /// Galería de una publicación: una imagen, un video o un carrusel con indicadores.
 /// Con [onVideoTap], el video se muestra como miniatura de Reel y al tocarlo se abre Reels.
 class MediaGallery extends StatefulWidget {
-  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.radius = 18, this.maxHeight});
+  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.radius = 18, this.maxHeight, this.autoplay = false});
 
   final List<Media> media;
   final VoidCallback? onDoubleTap;
@@ -195,6 +196,9 @@ class MediaGallery extends StatefulWidget {
 
   /// Tope de alto en el feed: la foto o el video queda más chico y con la curvatura de Threads.
   final double? maxHeight;
+
+  /// En el feed, el video se reproduce en silencio mientras la publicación está a la vista.
+  final bool autoplay;
 
   @override
   State<MediaGallery> createState() => _MediaGalleryState();
@@ -271,7 +275,11 @@ class _MediaGalleryState extends State<MediaGallery> {
     final aspect = (_real(first) ?? first.aspect).clamp(_minFrame, _maxFrame).toDouble();
     final onVideoTap = widget.onVideoTap;
     Widget item(Media m, int i) => m.isVideo
-        ? (onVideoTap != null ? ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap) : InlineVideo(url: m.url, aspect: m.aspect))
+        ? (onVideoTap != null
+            ? (widget.autoplay
+                ? FeedAutoVideo(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap)
+                : ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap))
+            : InlineVideo(url: m.url, aspect: m.aspect))
         : GestureDetector(
             onTap: () => pushFade(context, MediaViewer(media: media.where((x) => !x.isVideo).toList(), initial: _imageIndex(i))),
             onDoubleTap: widget.onDoubleTap,
@@ -358,6 +366,153 @@ class _MediaGalleryState extends State<MediaGallery> {
       if (!widget.media[k].isVideo) n++;
     }
     return n;
+  }
+}
+
+/// Un solo video del feed suena en silencio: el que está más centrado en pantalla.
+class FeedVideoFocus {
+  static final _items = <_FeedAutoVideoState>{};
+
+  static void watch(_FeedAutoVideoState item) => _items.add(item);
+
+  static void forget(_FeedAutoVideoState item) {
+    _items.remove(item);
+    sync();
+  }
+
+  static void sync() {
+    _FeedAutoVideoState? best;
+    var score = 0.0;
+    for (final item in _items) {
+      final visible = item.visibility;
+      if (visible > score) {
+        score = visible;
+        best = item;
+      }
+    }
+    for (final item in _items) {
+      item.setActive(identical(item, best) && score >= 0.55);
+    }
+  }
+}
+
+/// Video del feed: póster hasta que la tarjeta pasa por pantalla; entonces se reproduce sin sonido.
+class FeedAutoVideo extends StatefulWidget {
+  const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap});
+
+  final Media media;
+  final VoidCallback onTap;
+  final VoidCallback? onDoubleTap;
+
+  @override
+  State<FeedAutoVideo> createState() => _FeedAutoVideoState();
+}
+
+class _FeedAutoVideoState extends State<FeedAutoVideo> {
+  VideoPlayerController? _c;
+  ScrollPosition? _scroll;
+  bool _active = false;
+  bool _starting = false;
+  double visibility = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    FeedVideoFocus.watch(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position != _scroll) {
+      _scroll?.removeListener(_measure);
+      _scroll = position?..addListener(_measure);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  @override
+  void dispose() {
+    _scroll?.removeListener(_measure);
+    FeedVideoFocus.forget(this);
+    final c = _c;
+    _c = null;
+    releaseVideo(c);
+    super.dispose();
+  }
+
+  void _measure() {
+    if (!mounted) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final height = box.size.height;
+    final screen = MediaQuery.sizeOf(context).height;
+    final visible = (math.min(top + height, screen) - math.max(top, 0.0)).clamp(0.0, height);
+    visibility = height <= 0 ? 0 : visible / height;
+    FeedVideoFocus.sync();
+  }
+
+  void setActive(bool active) {
+    if (_active == active) return;
+    _active = active;
+    if (active) {
+      _start();
+    } else {
+      _c?.pause();
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _start() async {
+    final existing = _c;
+    if (existing != null && existing.value.isInitialized) {
+      await existing.setVolume(0);
+      await existing.play();
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_starting || widget.media.url.isEmpty) return;
+    _starting = true;
+    final c = VideoPlayerController.networkUrl(Uri.parse(widget.media.url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    try {
+      await c.initialize();
+      await c.setLooping(true);
+      await c.setVolume(0);
+      if (!mounted || !_active) {
+        releaseVideo(c);
+        return;
+      }
+      _c = c;
+      await c.play();
+      if (mounted) setState(() {});
+    } catch (_) {
+      releaseVideo(c);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    final playing = _active && c != null && c.value.isInitialized;
+    return GestureDetector(
+      onTap: widget.onTap,
+      onDoubleTap: widget.onDoubleTap,
+      child: Stack(fit: StackFit.expand, children: [
+        const ColoredBox(color: Colors.black),
+        if (!playing) VideoPoster(media: widget.media),
+        if (playing) FittedBox(fit: BoxFit.cover, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
+        if (playing)
+          const Positioned(
+            right: 8,
+            bottom: 8,
+            child: Icon(CupertinoIcons.speaker_slash_fill, color: Colors.white, size: 16),
+          ),
+      ]),
+    );
   }
 }
 

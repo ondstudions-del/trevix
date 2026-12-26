@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../core/haptics.dart';
 import '../core/i18n.dart';
 import '../core/paged.dart';
 import '../models/models.dart';
@@ -18,6 +19,7 @@ class PagedView<T> extends StatefulWidget {
     this.privateState,
     this.controller,
     this.padding = const EdgeInsets.only(bottom: 120),
+    this.topInset = 0,
     this.onRefresh,
     this.skeleton = false,
     this.forceSkeleton = false,
@@ -30,6 +32,7 @@ class PagedView<T> extends StatefulWidget {
   final Widget? privateState;
   final ScrollController? controller;
   final EdgeInsets padding;
+  final double topInset;
   final Future<void> Function()? onRefresh;
   final bool skeleton;
   final bool forceSkeleton;
@@ -39,6 +42,8 @@ class PagedView<T> extends StatefulWidget {
 }
 
 class _PagedViewState<T> extends State<PagedView<T>> {
+  bool _buzzed = false;
+
   @override
   void initState() {
     super.initState();
@@ -72,18 +77,25 @@ class _PagedViewState<T> extends State<PagedView<T>> {
         cacheExtent: 600,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
+          if (widget.topInset > 0) SliverToBoxAdapter(child: SizedBox(height: widget.topInset)),
           TxSliverRefresh(onRefresh: _refresh),
           ...widget.header,
           ListenableBuilder(
             listenable: widget.paged,
-            builder: (context, _) => PagedSliver<T>(
-              paged: widget.paged,
-              itemBuilder: widget.itemBuilder,
-              empty: widget.empty,
-              privateState: widget.privateState,
-              skeleton: widget.skeleton,
-              forceSkeleton: widget.forceSkeleton,
-            ),
+            builder: (context, _) {
+              if (!_buzzed && widget.paged.loaded && widget.paged.items.isNotEmpty && !widget.forceSkeleton) {
+                _buzzed = true;
+                WidgetsBinding.instance.addPostFrameCallback((_) => TxHaptic.loaded());
+              }
+              return PagedSliver<T>(
+                paged: widget.paged,
+                itemBuilder: widget.itemBuilder,
+                empty: widget.empty,
+                privateState: widget.privateState,
+                skeleton: widget.skeleton,
+                forceSkeleton: widget.forceSkeleton,
+              );
+            },
           ),
           SliverPadding(padding: widget.padding),
         ],
