@@ -531,9 +531,9 @@ class IconBadgeButton extends StatelessWidget {
         height: 40,
         margin: liquid ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 3),
         decoration: BoxDecoration(
-          color: liquid ? Colors.transparent : Tx.alpha(Tx.text, .06),
+          color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .28) : Tx.alpha(Tx.text, .06),
           shape: BoxShape.circle,
-          border: liquid ? null : Border.all(color: Tx.border),
+          border: liquid ? Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .28 : .62), width: 0.8) : Border.all(color: Tx.border),
         ),
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
           if (glyph != null) TxIcon(glyph!, size: size * .88, stroke: 2) else Icon(icon, size: size * .9, color: Tx.text),
@@ -690,7 +690,7 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
       ]),
     );
     if (liquid) {
-      return RepaintBoundary(child: LiquidGlassPane(sigma: 30, child: bar));
+      return RepaintBoundary(child: LiquidGlassPane(sigma: 34, rimTop: false, child: bar));
     }
     return RepaintBoundary(
       child: DecoratedBox(

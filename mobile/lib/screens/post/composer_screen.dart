@@ -1174,7 +1174,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  GifView(gif: _gif!, maxWidth: _gif!.isSticker ? 168 : 240, maxHeight: _gif!.isSticker ? 168 : 240),
+                  GifView(gif: _gif!, maxWidth: _gif!.isSticker ? 260 : 240, maxHeight: _gif!.isSticker ? 260 : 240),
                   Positioned(top: 6, right: 6, child: _RemoveButton(onTap: () => setState(() => _gif = null))),
                 ]),
               ),

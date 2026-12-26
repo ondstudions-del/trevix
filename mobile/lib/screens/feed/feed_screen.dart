@@ -299,7 +299,8 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     final liquid = Appearance.instance.liquidGlass;
     final header = liquid
         ? LiquidGlassPane(
-            sigma: 32,
+            sigma: 36,
+            rimTop: false,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(height: topPad),
               MediaQuery.removePadding(context: context, removeTop: true, child: bar),

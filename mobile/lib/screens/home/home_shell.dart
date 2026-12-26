@@ -561,21 +561,30 @@ class _CreateTile extends StatelessWidget {
       child: TxIcon(glyph, color: Colors.white, size: 22, stroke: 2.1),
     );
     final text = Text(label, style: Tx.body(15, weight: FontWeight.w600));
-    return Material(
-      color: Tx.surface3,
-      borderRadius: BorderRadius.circular(20),
+    final liquid = Appearance.instance.liquidGlass;
+    final radius = BorderRadius.circular(20);
+    final body = Container(
+      height: compact ? 70 : 104,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .34) : null,
+        border: Border.all(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.border),
+      ),
+      child: compact
+          ? Row(children: [icon, const SizedBox(width: 12), Expanded(child: text), Icon(CupertinoIcons.chevron_right, size: 15, color: Tx.subtle)])
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [icon, text]),
+    );
+    final tile = Material(
+      color: liquid ? Colors.transparent : Tx.surface3,
+      borderRadius: radius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: radius,
         onTap: onTap,
-        child: Container(
-          height: compact ? 70 : 104,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: Tx.border)),
-          child: compact
-              ? Row(children: [icon, const SizedBox(width: 12), Expanded(child: text), Icon(CupertinoIcons.chevron_right, size: 15, color: Tx.subtle)])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [icon, text]),
-        ),
+        child: body,
       ),
     );
+    if (!liquid) return tile;
+    return LiquidGlass(borderRadius: radius, sigma: 28, child: tile);
   }
 }

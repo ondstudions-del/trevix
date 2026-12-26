@@ -18,6 +18,8 @@
 - El desenfoque son partículas en movimiento. Un toque las abre y revela el contenido.
 - Vibración al tocar botones, al cargar publicaciones, al abrir historias, al reproducir música, al recibir un mensaje, al dar me gusta y al comentar.
 - La carga del feed muestra el esqueleto de las publicaciones y de Para ti, Siguiendo y Tendencias. El me gusta rebota.
+- El menú superior es glassmorphism, sin la línea de arriba, y los iconos van en círculos de vidrio. La hoja Crear deja ver el cristal en sus tarjetas.
+- El sticker de una publicación se ve más grande. El desenfoque se nota en modo claro y oscuro, y las partículas se mueven.
 
 ## UNIVERSE 6.0.14 (compilación de Android 233)
 - Liquid glass es cristal: el contenido se ve desenfocado detrás de la barra inferior y del menú superior, con filo de vidrio. Se quitó el brillo que recorría esas barras.

@@ -26,12 +26,15 @@ class LiquidGlassPane extends StatelessWidget {
     this.borderRadius = BorderRadius.zero,
     this.sigma = 36,
     this.padding,
+    this.rimTop = true,
   });
 
   final Widget child;
   final BorderRadius borderRadius;
   final double sigma;
   final EdgeInsetsGeometry? padding;
+  /// El menú superior lo apaga para que no quede una raya bajo la barra de estado.
+  final bool rimTop;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +45,7 @@ class LiquidGlassPane extends StatelessWidget {
       child: BackdropFilter(
         filter: liquidGlassFilter(sigma: sigma),
         child: CustomPaint(
-          foregroundPainter: _GlassRimPainter(radius: borderRadius, dark: dark),
+          foregroundPainter: _GlassRimPainter(radius: borderRadius, dark: dark, rimTop: rimTop),
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: borderRadius,
@@ -57,16 +60,21 @@ class LiquidGlassPane extends StatelessWidget {
 }
 
 class _GlassRimPainter extends CustomPainter {
-  const _GlassRimPainter({required this.radius, required this.dark});
+  const _GlassRimPainter({required this.radius, required this.dark, required this.rimTop});
 
   final BorderRadius radius;
   final bool dark;
+  final bool rimTop;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final rect = Offset.zero & size;
     final rrect = radius.toRRect(rect).deflate(0.55);
+    if (!rimTop) {
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 1.4, size.width, size.height));
+    }
     final rim = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.9
@@ -81,10 +89,12 @@ class _GlassRimPainter extends CustomPainter {
         ],
       ).createShader(rect);
     canvas.drawRRect(rrect, rim);
+    if (!rimTop) canvas.restore();
   }
 
   @override
-  bool shouldRepaint(covariant _GlassRimPainter oldDelegate) => oldDelegate.radius != radius || oldDelegate.dark != dark;
+  bool shouldRepaint(covariant _GlassRimPainter oldDelegate) =>
+      oldDelegate.radius != radius || oldDelegate.dark != dark || oldDelegate.rimTop != rimTop;
 }
 
 /// Vidrio líquido en botones, chips y secciones. Apagado, deja el hijo tal cual.
@@ -96,6 +106,7 @@ class LiquidGlass extends StatelessWidget {
     this.padding,
     this.sigma = 32,
     this.rim = true,
+    this.rimTop = true,
   });
 
   final Widget child;
@@ -103,6 +114,7 @@ class LiquidGlass extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final double sigma;
   final bool rim;
+  final bool rimTop;
 
   static bool get enabled => Appearance.instance.liquidGlass;
 
@@ -113,6 +125,7 @@ class LiquidGlass extends StatelessWidget {
       borderRadius: borderRadius ?? BorderRadius.zero,
       sigma: sigma,
       padding: padding,
+      rimTop: rimTop,
       child: child,
     );
   }
