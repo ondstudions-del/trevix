@@ -32,6 +32,8 @@ import '../../widgets/common.dart';
 import '../../widgets/liquid_glass.dart';
 import '../../widgets/event_card.dart';
 import '../../widgets/format_bar.dart';
+import '../../widgets/upload_progress.dart';
+import '../../core/video_tools.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/mention_field.dart';
@@ -47,7 +49,11 @@ import '../reels/reel_draft.dart';
 import '../xmas/xmas_create_screen.dart';
 import '../xmas/xmas_tree_screen.dart';
 import 'event_form_screen.dart';
-import 'video_trim_screen.dart';
+import '../editor/media_editor_screen.dart';
+import '../editor/media_library_screen.dart';
+import '../stories/story_collage.dart';
+import '../../core/appearance.dart';
+import '../../widgets/emoji_text.dart';
 
 const _lifeEventsFallback = {
   'job': 'Nuevo trabajo',
@@ -139,6 +145,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   static const _pollDurations = [1, 3, 7];
 
   /// Marca del autor: contenido para adultos, oculto a menores de edad.
+  bool _showBackgrounds = false;
   bool _adult = false;
   bool _spoiler = false;
   bool _temporary = false;
@@ -148,8 +155,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
     'Electrónica', 'Moda', 'Hogar', 'Vehículos', 'Inmuebles', 'Servicios',
     'Alimentos', 'Belleza', 'Deportes', 'Otros',
   ];
-  final _listingTitle = TextEditingController();
-  final _listingDescription = TextEditingController();
+  final _listingTitle = EmojiEditingController();
+  final _listingDescription = EmojiEditingController();
   final _listingPrice = TextEditingController();
   final _listingContact = TextEditingController();
   String _listingCategory = _productCategories.last;
@@ -216,6 +223,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
       _format = 'post';
       _images.addAll(widget.sharedImages.take(_maxFiles).map(XFile.new));
       if (widget.sharedText != null) _body.loadMarkdown(widget.sharedText!);
+      if (_images.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _editImages(0);
+        });
+      }
     } else if (widget.startWithEvent && !_editing && !_sharing) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _editEvent();
@@ -223,7 +235,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     } else if (widget.startWithVideo && !_editing && !_sharing) {
       _format = 'post';
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _addVideo();
+        if (mounted) _openLibrary(videosOnly: true);
       });
     }
     if (_noThreads && _format == 'thread' && !_editing) _format = 'post';
@@ -420,7 +432,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
       return;
     }
     setState(() {
-      _poll = [TextEditingController(), TextEditingController()];
+      _poll = [EmojiEditingController(), EmojiEditingController()];
       _pollDays = 1;
       _format = 'post';
       _background = null;
@@ -531,112 +543,138 @@ class _ComposerScreenState extends State<ComposerScreen> {
     _focus.requestFocus();
   }
 
-  Future<void> _addImages() async {
+  bool get _videosAllowed => !_salesCommunity && !_isThread && !_editing;
+
+  /// Una sola biblioteca para fotos, cámara, videos y collage.
+  Future<void> _openLibrary({bool videosOnly = false}) async {
+    FocusScope.of(context).unfocus();
+    if (_preparingVideo) return;
+    if (_video != null) {
+      await _editVideo();
+      return;
+    }
     if (_blockFiles()) return;
     if (_hasExistingVideo) {
       toast(context, tr('Una publicación con video no admite más archivos.'), error: true);
       return;
     }
     final remaining = _maxFiles - _mediaSlotsUsed;
-    if (_video != null || remaining <= 0) {
-      toast(context, _video != null ? tr('Una publicación con video no admite más archivos.') : tr('Puedes adjuntar hasta {max} archivos.', {'max': _maxFiles}), error: true);
+    if (remaining <= 0) {
+      toast(context, tr('Puedes adjuntar hasta {max} archivos.', {'max': _maxFiles}), error: true);
       return;
     }
-    try {
-      final files = await ImagePicker().pickMultiImage(imageQuality: 90, maxWidth: 2560);
-      if (files.isEmpty) return;
-      setState(() => _images.addAll(files.take(remaining)));
-      if (files.length > remaining && mounted) toast(context, tr('Solo se añadieron {added} (máximo {max}).', {'added': remaining, 'max': _maxFiles}), error: true);
-    } catch (_) {
-      if (mounted) toast(context, tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'), error: true);
-    }
+    final app = context.read<AppState>();
+    final photosOnly = !_videosAllowed || _mediaSlotsUsed > 0;
+    final result = await openMediaLibrary(
+      context,
+      maxSelect: remaining,
+      photosOnly: photosOnly && !videosOnly,
+      videosOnly: videosOnly,
+      allowCollage: !videosOnly,
+      maxVideoSeconds: app.limit('video_max_seconds', 300),
+    );
+    if (result == null || result.items.isEmpty || !mounted) return;
+    await _editAndAdd([for (final p in result.items) MediaEditItem.fromPick(p)]);
   }
 
-  Future<void> _addCamera() async {
-    if (_blockFiles() || _video != null || _hasExistingVideo || _mediaSlotsUsed >= _maxFiles) return;
-    try {
-      final file = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 90, maxWidth: 2560);
-      if (file != null) setState(() => _images.add(file));
-    } catch (_) {
-      if (mounted) toast(context, tr('No se pudo abrir la cámara. Revisa el permiso.'), error: true);
-    }
-  }
-
-  void _addVideo() {
-    if (_salesCommunity) {
-      toast(context, tr('En ventas solo puedes subir fotos del producto.'), error: true);
-      return;
-    }
-    if (_isThread) {
-      toast(context, tr('Los hilos solo llevan texto e imágenes. Elige «Publicación» para subir un video.'), error: true);
-      return;
-    }
-    if (_blockFiles()) return;
-    if (_images.isNotEmpty) {
-      toast(context, tr('Un video va solo: quita las imágenes para añadirlo.'), error: true);
-      return;
-    }
-    actionSheet(context, [
-      SheetAction(tr('Elegir de la galería'), CupertinoIcons.photo_on_rectangle, () => _pickVideo(ImageSource.gallery)),
-      SheetAction(tr('Grabar un video'), CupertinoIcons.videocam, () => _pickVideo(ImageSource.camera)),
-    ], title: tr('Video (se verá también en Reels)'));
-  }
-
-  Future<void> _pickVideo(ImageSource source) async {
+  Future<void> _editAndAdd(List<MediaEditItem> items) async {
     final app = context.read<AppState>();
     final maxBytes = app.limit('video_max_bytes', 300 * 1024 * 1024);
     final maxSeconds = app.limit('video_max_seconds', 300);
-    XFile? file;
-    try {
-      file = await ImagePicker().pickVideo(
-        source: source,
-        maxDuration: source == ImageSource.camera ? Duration(seconds: maxSeconds) : null,
-      );
-    } catch (_) {
-      if (mounted) {
-        toast(
-          context,
-          source == ImageSource.camera ? tr('No se pudo abrir la cámara. Revisa el permiso.') : tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'),
-          error: true,
-        );
-      }
+    final motion = _videosAllowed && _mediaSlotsUsed == 0 && items.length == 1;
+    final edited = await editMedia(
+      context,
+      items,
+      maxSeconds: maxSeconds,
+      allowMotion: motion,
+      allowCover: true,
+      confirmLabel: tr('Añadir'),
+    );
+    if (edited == null || edited.isEmpty || !mounted) return;
+    final videos = edited.where((e) => e.isVideo).toList();
+    if (videos.isEmpty) {
+      setState(() => _images.addAll(edited.map((e) => XFile(e.path))));
       return;
     }
-    if (file == null || !mounted) return;
+    await _setVideo(videos.first, maxBytes: maxBytes);
+  }
+
+  Future<void> _setVideo(EditedMedia edited, {int? maxBytes}) async {
+    final limit = maxBytes ?? context.read<AppState>().limit('video_max_bytes', 300 * 1024 * 1024);
     setState(() => _preparingVideo = true);
     try {
-      final size = await File(file.path).length();
-      if (size > maxBytes) {
+      final size = await File(edited.path).length();
+      if (size > limit) {
         if (mounted) {
-          toast(context, tr('El video pesa {size} MB y el máximo es {max} MB. Recórtalo o grábalo en menor calidad.', {'size': (size / 1048576).round(), 'max': (maxBytes / 1048576).round()}), error: true);
+          toast(context, tr('El video pesa {size} MB y el máximo es {max} MB. Recórtalo o grábalo en menor calidad.', {'size': (size / 1048576).round(), 'max': (limit / 1048576).round()}), error: true);
         }
         return;
       }
-      var seconds = await _videoLength(file.path);
-      var path = file.path;
-      if (seconds != null && seconds > 0.5 && mounted) {
-        setState(() => _preparingVideo = false);
-        final trimmed = await trimVideoForPublish(context, path, seconds: seconds, maxSeconds: maxSeconds);
-        if (trimmed == null || !mounted) return;
-        setState(() => _preparingVideo = true);
-        path = trimmed.path;
-        seconds = trimmed.seconds;
-      } else if (seconds != null && seconds > maxSeconds + 0.5) {
-        if (mounted) {
-          toast(context, tr('El video dura {length}. Los videos pueden durar como máximo {max} minutos.', {'length': clockText(seconds.round()), 'max': clockText(maxSeconds)}), error: true);
-        }
-        return;
-      }
-      final poster = await _makePoster(path, seconds);
+      final seconds = edited.seconds ?? await _videoLength(edited.path);
+      final poster = edited.poster ?? await _makePoster(edited.path, seconds);
       if (!mounted) return;
       setState(() {
-        _video = XFile(path);
+        _video = XFile(edited.path);
         _poster = poster;
         _videoSeconds = seconds?.round();
       });
     } finally {
       if (mounted) setState(() => _preparingVideo = false);
     }
+  }
+
+  Future<void> _editImages(int index) async {
+    if (_preparingVideo || index < 0 || index >= _images.length) return;
+    // Abre la foto tocada junto con las demás para poder revisarlas todas.
+    final motion = _videosAllowed && _images.length == 1 && _keptMedia.isEmpty;
+    final edited = await editMedia(
+      context,
+      [for (final image in _images) MediaEditItem(path: image.path)],
+      allowMotion: motion,
+      initialIndex: index,
+    );
+    if (edited == null || edited.isEmpty || !mounted) return;
+    if (edited.length == 1 && edited.first.isVideo) {
+      await _setVideo(edited.first);
+      if (mounted && _video != null) setState(() => _images.clear());
+      return;
+    }
+    setState(() {
+      for (var k = 0; k < edited.length && k < _images.length; k++) {
+        _images[k] = XFile(edited[k].path);
+      }
+    });
+  }
+
+  Future<void> _editVideo() async {
+    final video = _video;
+    if (video == null || _preparingVideo) return;
+    final edited = await editOneMedia(
+      context,
+      MediaEditItem(path: video.path, isVideo: true),
+      maxSeconds: context.read<AppState>().limit('video_max_seconds', 300),
+      allowCover: true,
+    );
+    if (edited == null || !mounted) return;
+    if (edited.path == video.path && edited.poster == null) return;
+    await _setVideo(edited);
+  }
+
+  Future<void> _collageFromImages() async {
+    if (_images.length < 2) return;
+    final path = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => StoryCollageScreen(initialAspect: .8, initialPhotos: [for (final i in _images.take(6)) i.path])),
+    );
+    if (path == null || !mounted) return;
+    final edited = await editOneMedia(context, MediaEditItem(path: path), allowMotion: false);
+    if (edited == null || !mounted) return;
+    setState(() {
+      final rest = _images.skip(6).toList();
+      _images
+        ..clear()
+        ..add(XFile(edited.path))
+        ..addAll(rest);
+    });
   }
 
   /// Duración del video en segundos (null si el teléfono no puede leerla; el servidor la vuelve a comprobar).
@@ -983,19 +1021,59 @@ class _ComposerScreenState extends State<ComposerScreen> {
     };
     final draftKind = _video != null ? 'reel' : 'post';
     final playlistIds = Set<int>.from(_playlistIds);
+    final videoPath = _video?.path;
+    final thumbnail = _video != null
+        ? _poster
+        : (_images.isNotEmpty ? _images.first.path : _event?.cover?.path);
 
     postUploadProgress.value = files.isEmpty ? 0.15 : 0;
-    toast(context, tr('Subiendo tu publicación…'));
+    final uploadId = postUpload.start(
+      kind: _video != null ? UploadKind.reel : UploadKind.post,
+      thumbnail: thumbnail,
+      userId: userId,
+    );
+    if (videoPath != null && thumbnail == null) {
+      unawaited(VideoTools.poster(videoPath, _videoSeconds?.toDouble(), side: 240)
+          .then((p) => postUpload.setThumbnail(uploadId, p)));
+    }
     homeTabRequest.value = 0;
     _closeComposerForBackgroundPublish();
 
     () async {
-      String message = tr('¡Publicado!');
-      var error = false;
+      var confirmed = false;
+      Future<void> failed(String message) async {
+        String? saved;
+        if (userId != null) {
+          try {
+            saved = await drafts.save(id: draftId, kind: draftKind, userId: userId, data: draftData, files: draftFiles);
+            message = '$message ${tr('La guardamos en Borradores (en tu perfil) para que la vuelvas a intentar.')}';
+          } catch (_) {}
+        }
+        final savedId = saved;
+        postUpload.fail(
+          uploadId,
+          message,
+          openDraft: savedId == null || userId == null
+              ? null
+              : (_) async {
+                  final list = await drafts.list(userId);
+                  final ctx = navigatorKey.currentContext;
+                  if (ctx == null || !ctx.mounted) return;
+                  final found = list.where((d) => d.id == savedId);
+                  if (found.isEmpty) {
+                    toast(ctx, tr('Este borrador ya no está disponible.'), error: true);
+                    return;
+                  }
+                  await push<Post>(ctx, ComposerScreen(draft: found.first), fullscreen: true);
+                },
+        );
+      }
+
       try {
         final ApiResponse res;
         if (files.isEmpty) {
           postUploadProgress.value = 0.45;
+          postUpload.finalizing(uploadId);
           res = await api.post('posts', {
             ...fields,
             if (eventFields != null) 'event': eventFields,
@@ -1003,6 +1081,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           });
           postUploadProgress.value = 1;
         } else {
+          postUpload.uploading(uploadId);
           res = await api.upload(
             'posts',
             fields: {
@@ -1011,32 +1090,38 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 for (final e in eventFields.entries) 'event[${e.key}]': e.value,
             },
             files: files,
-            onProgress: (p) => postUploadProgress.value = p,
+            onProgress: (p) {
+              postUploadProgress.value = p;
+              postUpload.transfer(uploadId, p);
+            },
           );
         }
         final post = Post.fromJson(res.map);
+        confirmed = true;
         postCreated.value = post;
+        if (draftId != null) {
+          await preserveUploadThumbnail(postUpload, uploadId);
+          unawaited(drafts.delete(draftId));
+        }
+        postUpload.success(uploadId);
         if (post.hasVideo && playlistIds.isNotEmpty) await addPostToPlaylists(post.id, playlistIds);
-        if (draftId != null) unawaited(drafts.delete(draftId));
-        message = '${res.map['message'] ?? tr('¡Publicado!')}';
         if (post.hasVideo && playlistIds.isEmpty) {
           final overlay = navigatorKey.currentState?.overlay?.context;
           if (overlay != null && overlay.mounted) await offerPostPublishPlaylistPicker(overlay, post);
         }
       } on ApiException catch (e) {
-        error = true;
-        message = e.fields.isNotEmpty ? e.fields.values.join('\n') : e.message;
-        if (userId != null) {
-          try {
-            await drafts.save(id: draftId, kind: draftKind, userId: userId, data: draftData, files: draftFiles);
-            message = '$message ${tr('La guardamos en Borradores (en tu perfil) para que la vuelvas a intentar.')}';
-          } catch (_) {}
+        final message = e.fields.isNotEmpty ? e.fields.values.join('\n') : e.message;
+        if (confirmed) {
+          final overlay = navigatorKey.currentState?.overlay?.context;
+          if (overlay != null && overlay.mounted) toast(overlay, message, error: true);
+        } else {
+          await failed(message);
         }
+      } catch (_) {
+        if (!confirmed) await failed(tr('No se pudo publicar. Revisa tu conexión.'));
       } finally {
         postUploadProgress.value = null;
       }
-      final overlay = navigatorKey.currentState?.overlay?.context;
-      if (overlay != null && overlay.mounted) toast(overlay, message, error: error);
     }();
   }
 
@@ -1086,24 +1171,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
           child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 30), children: [
             if (!_editing && !_sharing && !_noThreads && !_salesCommunity)
               Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(children: [
-                  PillChip(
-                    label: tr('Publicación'),
-                    icon: CupertinoIcons.square_pencil,
-                    selected: _format == 'post',
-                    onTap: () => _setFormat('post'),
-                  ),
-                  const SizedBox(width: 8),
-                  PillChip(label: tr('Hilo'), icon: CupertinoIcons.text_quote, selected: _format == 'thread', onTap: () => _setFormat('thread')),
-                ]),
+                padding: const EdgeInsets.only(bottom: 18),
+                child: Align(alignment: Alignment.centerLeft, child: _formatSelector()),
               ),
             if (!_editing && !_sharing && _isThread)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Text(tr('Los hilos llevan texto y, si quieres, imágenes.'), style: Tx.body(12.5, color: Tx.subtle)),
               ),
-            if (_canTextBackground && !_salesCommunity) _backgroundPicker(),
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Avatar(user: me.user, size: 44),
               const SizedBox(width: 12),
@@ -1129,16 +1204,6 @@ class _ComposerScreenState extends State<ComposerScreen> {
                       ),
                     if (widget.community != null || _salesCommunity)
                       _MiniSelect(icon: CupertinoIcons.person_3_fill, label: (_community ?? widget.community)!.name),
-                    if (_adult)
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: Tx.danger)),
-                        child: Text('+18', style: Tx.body(12, weight: FontWeight.w800, color: Tx.danger)),
-                      ),
-                    if (_spoiler)
-                      Text(tr('Desenfocado'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
-                    if (_temporary)
-                      Text(tr('Temporal'), style: Tx.body(12, weight: FontWeight.w700, color: Tx.muted)),
                   ]),
                 ]),
               ),
@@ -1149,7 +1214,30 @@ class _ComposerScreenState extends State<ComposerScreen> {
             if (!_salesCommunity) ...[
               _bodyField(maxBody),
               MentionSuggestions(controller: _body),
-              Padding(padding: const EdgeInsets.only(bottom: 8), child: FormatBar(controller: _body, focusNode: _focus)),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(children: [
+                  Expanded(child: FormatBar(controller: _body, focusNode: _focus)),
+                  if (_canTextBackground)
+                    TextButton.icon(
+                      onPressed: () => setState(() => _showBackgrounds = !_showBackgrounds),
+                      style: TextButton.styleFrom(
+                        foregroundColor: _background != null || _showBackgrounds ? Tx.accent : Tx.muted,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(0, 36),
+                      ),
+                      icon: const Icon(CupertinoIcons.paintbrush, size: 17),
+                      label: Text(tr('Fondo'), style: Tx.body(13.5, weight: FontWeight.w600,
+                          color: _background != null || _showBackgrounds ? Tx.accent : Tx.muted)),
+                    ),
+                ]),
+              ),
+              AnimatedSize(
+                duration: Appearance.motionReduced(context) ? Duration.zero : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _showBackgrounds && _canTextBackground ? _backgroundPicker() : const SizedBox(width: double.infinity),
+              ),
             ],
             if (_salesCommunity && (_place != null || _locating)) _placePreview(),
             if (_error != null)
@@ -1245,10 +1333,17 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: LinkPreviewCard(url: link, delay: const Duration(milliseconds: 700)),
               ),
-            if (_temporary)
+            if (_temporary || _spoiler || _adult)
               Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 4),
-                child: Text(tr('Publicación temporal · se archiva a las 24 horas.'), style: Tx.body(13, color: Tx.muted)),
+                padding: const EdgeInsets.only(top: 12),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  if (_temporary)
+                    _activeOption(CupertinoIcons.time, tr('Temporal · 24 horas'), () => setState(() => _temporary = false)),
+                  if (_spoiler)
+                    _activeOption(CupertinoIcons.eye_slash, tr('Contenido oculto'), () => setState(() => _spoiler = false)),
+                  if (_adult)
+                    _activeOption(CupertinoIcons.exclamationmark_circle, tr('Contenido +18'), () => setState(() => _adult = false)),
+                ]),
               ),
           ]),
         ),
@@ -1259,10 +1354,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
             child: Row(children: [
               Expanded(
                 child: Row(children: [
-                  if (canAddPhotos) ...[
-                    _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
-                    _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
-                  ],
+                  if (canAddPhotos)
+                    _MediaTool(onTap: () => _openLibrary()),
                   _Tool(icon: CupertinoIcons.location_solid, onTap: _chooseLocation, active: _place != null, tooltip: tr('Ubicación precisa')),
                 ]),
               ),
@@ -1283,12 +1376,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(children: [
-                    if (canAddPhotos) ...[
-                      _Tool(icon: CupertinoIcons.photo_on_rectangle, onTap: _addImages, tooltip: tr('Fotos')),
-                      _Tool(icon: CupertinoIcons.camera, onTap: _addCamera, tooltip: tr('Cámara')),
-                    ],
+                    if (canMedia && (canAddPhotos || _video != null))
+                      _MediaTool(onTap: () => _openLibrary(), active: _video != null),
                     if (canMedia && !_editing && !_isThread) ...[
-                      _Tool(icon: CupertinoIcons.film, onTap: _addVideo, active: _video != null, tooltip: tr('Video')),
                       if (context.read<AppState>().feature('gifs')) ...[
                         _Tool(label: 'GIF', onTap: _chooseGif, active: _gif != null && !_gif!.isSticker, tooltip: 'GIF'),
                         _Tool(icon: CupertinoIcons.smiley, onTap: _chooseSticker, active: _gif?.isSticker ?? false, tooltip: tr('Sticker')),
@@ -1408,7 +1498,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           ),
         if (options.length < _pollMax)
           TextButton.icon(
-            onPressed: () => setState(() => options.add(TextEditingController())),
+            onPressed: () => setState(() => options.add(EmojiEditingController())),
             icon: const Icon(CupertinoIcons.add, size: 16),
             label: Text(tr('Añadir respuesta')),
           ),
@@ -1427,20 +1517,144 @@ class _ComposerScreenState extends State<ComposerScreen> {
     );
   }
 
+  Widget _formatSelector() {
+    Widget segment(String value, String label, IconData icon) {
+      final selected = _format == value;
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setFormat(value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            gradient: selected ? Tx.brand : null,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: selected ? Colors.white : Tx.muted),
+            const SizedBox(width: 6),
+            Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
+          ]),
+        ),
+      );
+    }
+
+    final row = Row(mainAxisSize: MainAxisSize.min, children: [
+      segment('post', tr('Publicación'), CupertinoIcons.square_pencil),
+      const SizedBox(width: 2),
+      segment('thread', tr('Hilo'), CupertinoIcons.text_quote),
+    ]);
+    if (Appearance.instance.liquidGlass) {
+      return LiquidGlassPane(borderRadius: BorderRadius.circular(16), padding: const EdgeInsets.all(3), child: row);
+    }
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tx.border)),
+      child: row,
+    );
+  }
+
+  Widget _activeOption(IconData icon, String label, VoidCallback onRemove) => GestureDetector(
+        onTap: onRemove,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tx.border)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: Tx.muted),
+            const SizedBox(width: 6),
+            Text(label, style: Tx.body(12.5, weight: FontWeight.w500, color: Tx.text)),
+            const SizedBox(width: 6),
+            Icon(CupertinoIcons.xmark, size: 11, color: Tx.subtle),
+          ]),
+        ),
+      );
+
   Future<void> _moreOptions() async {
     HapticFeedback.selectionClick();
-    await actionSheet(context, [
+    FocusScope.of(context).unfocus();
+    final add = <SheetAction>[
       if (!_isThread) SheetAction(tr('Ubicación'), CupertinoIcons.location_solid, _chooseLocation),
       if (!_isThread) SheetAction(tr('Acontecimiento'), CupertinoIcons.star_circle, _chooseLifeEvent),
       if (!_isThread) SheetAction(tr('Evento'), CupertinoIcons.calendar_badge_plus, _editEvent),
       if (!_isThread) SheetAction(tr('Encuesta'), CupertinoIcons.chart_bar_alt_fill, _togglePoll),
       if (_canPlaylist && _video != null) SheetAction(tr('Lista de reproducción'), CupertinoIcons.list_bullet_below_rectangle, _choosePlaylists),
-      if (!_editing && !_sharing) SheetAction(_spoiler ? tr('Quitar desenfoque') : tr('Ocultar con desenfoque'), CupertinoIcons.eye_slash, () => setState(() => _spoiler = !_spoiler)),
-      if (!_editing && !_sharing) SheetAction(_temporary ? tr('Quitar publicación temporal') : tr('Publicación temporal'), CupertinoIcons.time, _toggleTemporary),
-      if (!_salesCommunity && !_editing && !_sharing) SheetAction(_adult ? tr('Quitar marca +18') : tr('Contenido para adultos (+18)'), CupertinoIcons.exclamationmark_triangle, () => setState(() => _adult = !_adult)),
       if (!_editing && !_isThread && (XmasApi.cachedSeason?.isActive ?? false))
         SheetAction(tr('Crear publicación de REGALOS DE NAVIDAD'), CupertinoIcons.gift, _openXmas),
-    ], title: tr('Más opciones'));
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, refresh) {
+        Widget heading(String text) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Text(text, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.subtle)),
+            );
+        Widget toggle(IconData icon, String title, String subtitle, bool value, Future<void> Function() change) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Row(children: [
+                Icon(icon, size: 21, color: Tx.muted),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: Tx.body(15, weight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: Tx.body(12.5, color: Tx.subtle)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                CupertinoSwitch(
+                  value: value,
+                  activeTrackColor: Tx.purple,
+                  onChanged: (_) async {
+                    await change();
+                    if (ctx.mounted) refresh(() {});
+                  },
+                ),
+              ]),
+            );
+        return SheetFrame(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * .78),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+                  child: Text(tr('Opciones de la publicación'), style: Tx.display(18)),
+                ),
+                if (add.isNotEmpty) heading(tr('Añadir')),
+                for (final a in add)
+                  InkWell(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      a.onTap();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      child: Row(children: [
+                        Icon(a.icon, size: 21, color: Tx.muted),
+                        const SizedBox(width: 14),
+                        Expanded(child: Text(a.label, style: Tx.body(15, weight: FontWeight.w500))),
+                        Icon(CupertinoIcons.chevron_right, size: 14, color: Tx.subtle),
+                      ]),
+                    ),
+                  ),
+                if (!_editing && !_sharing) ...[
+                  heading(tr('Visibilidad del contenido')),
+                  toggle(CupertinoIcons.eye_slash, tr('Ocultar con partículas'), tr('Se muestra cuando alguien lo toca'), _spoiler,
+                      () async => setState(() => _spoiler = !_spoiler)),
+                  toggle(CupertinoIcons.time, tr('Publicación temporal'), tr('Se archiva a las 24 horas'), _temporary, _toggleTemporary),
+                  if (!_salesCommunity)
+                    toggle(CupertinoIcons.exclamationmark_circle, tr('Contenido para adultos (+18)'), tr('No se muestra a menores de edad'), _adult,
+                        () async => setState(() => _adult = !_adult)),
+                ],
+              ]),
+            ),
+          ),
+        );
+      }),
+    );
   }
 
   Future<void> _toggleTemporary() async {
@@ -1523,18 +1737,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.only(top: 4, bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: [
-            Icon(CupertinoIcons.paintbrush_fill, size: 15, color: Tx.accent),
-            const SizedBox(width: 6),
-            Text(tr('Fondo de la publicación'), style: Tx.body(13.5, weight: FontWeight.w700)),
-          ]),
-          const SizedBox(height: 4),
-          Text(tr('Texto centrado sobre un degradado de color.'), style: Tx.body(12, color: Tx.muted)),
-          const SizedBox(height: 10),
           SizedBox(
             height: 52,
             child: ListView(
@@ -1673,12 +1879,22 @@ class _ComposerScreenState extends State<ComposerScreen> {
         ),
       for (var i = 0; i < _images.length; i++)
         _Thumb(
-          child: Image.file(File(_images[i].path), fit: BoxFit.cover),
+          onTap: () => _editImages(i),
+          child: Stack(fit: StackFit.expand, children: [
+            Image.file(File(_images[i].path), fit: BoxFit.cover, gaplessPlayback: true),
+            Positioned(left: 8, bottom: 8, child: _EditBadge()),
+          ]),
           onRemove: () => setState(() => _images.removeAt(i)),
         ),
       if (_video != null)
         _Thumb(
-          onTap: () => _previewVideo(_video!.path),
+          onTap: () => actionSheet(context, [
+                SheetAction(tr('Editar video'), CupertinoIcons.slider_horizontal_3, _editVideo),
+                SheetAction(tr('Ver video'), CupertinoIcons.play_circle, () {
+                  final v = _video;
+                  if (v != null) _previewVideo(v.path);
+                }),
+              ]),
           child: Stack(fit: StackFit.expand, children: [
             ColoredBox(color: Tx.surface3),
             if (_poster != null) filtered(_reelFilter, Image.file(File(_poster!), fit: BoxFit.cover)),
@@ -1707,7 +1923,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           }),
         ),
     ];
-    return SizedBox(
+    final list = SizedBox(
       height: 150,
       child: ReorderableListView(
         scrollDirection: Axis.horizontal,
@@ -1724,6 +1940,18 @@ class _ComposerScreenState extends State<ComposerScreen> {
         ],
       ),
     );
+    if (_images.length < 2 || _video != null) return list;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      list,
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: _collageFromImages,
+          icon: Icon(CupertinoIcons.square_grid_2x2, size: 17, color: Tx.muted),
+          label: Text(tr('Crear collage'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.muted)),
+        ),
+      ),
+    ]);
   }
 
   Widget _salesListingForm() {
@@ -1975,9 +2203,64 @@ class _Tool extends StatelessWidget {
               shaderCallback: (b) => Tx.brandText.createShader(Offset.zero & b.size),
               child: glyph(null),
             )
-          : glyph(Tx.accent),
+          : glyph(Tx.muted),
     );
   }
+}
+
+class _MediaTool extends StatelessWidget {
+  const _MediaTool({required this.onTap, this.active = false});
+
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(CupertinoIcons.photo_on_rectangle, size: 20, color: Tx.accent),
+      const SizedBox(width: 6),
+      Text(active ? tr('Editar video') : tr('Galería'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.accent)),
+    ]);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, right: 6),
+      child: Tooltip(
+        message: tr('Añadir fotos o videos'),
+        child: LiquidGlassPress(
+          compress: true,
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Appearance.instance.liquidGlass
+                ? LiquidGlassPane(
+                    borderRadius: BorderRadius.circular(16),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    child: content,
+                  )
+                : Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(16)),
+                    child: content,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditBadge extends StatelessWidget {
+  const _EditBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(color: Colors.black.withAlpha(150), borderRadius: BorderRadius.circular(10)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(CupertinoIcons.slider_horizontal_3, size: 12, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(tr('Editar'), style: TxDark.body(11.5, weight: FontWeight.w600)),
+        ]),
+      );
 }
 
 class _RemoveButton extends StatelessWidget {
@@ -2013,17 +2296,17 @@ class _MiniSelect extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Tx.alpha(Tx.purple500, .45)),
-          color: Tx.alpha(Tx.purple, .1),
+          border: Border.all(color: Tx.border),
+          color: Tx.surface2,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 13, color: Tx.accent),
+          Icon(icon, size: 13, color: Tx.muted),
           const SizedBox(width: 5),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 150),
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.accent)),
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.text)),
           ),
-          if (onTap != null) ...[const SizedBox(width: 3), Icon(CupertinoIcons.chevron_down, size: 11, color: Tx.accent)],
+          if (onTap != null) ...[const SizedBox(width: 3), Icon(CupertinoIcons.chevron_down, size: 11, color: Tx.muted)],
         ]),
       ),
     );

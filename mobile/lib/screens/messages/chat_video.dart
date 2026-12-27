@@ -21,6 +21,7 @@ import '../../widgets/common.dart';
 import '../../widgets/media.dart' show FittedVideo, KeyboardLift, StableSafeArea;
 import '../../widgets/story_layers.dart' show filtered, storyFilterMatrix;
 import 'photo_editor.dart' show ViewChip;
+import '../../widgets/emoji_text.dart';
 
 /// Un video del chat puede durar lo que sea mientras pese hasta 1 GB (el servidor lo vuelve a comprobar). Al recortarlo,
 /// el tramo elegido dura como máximo 5 minutos, como en WhatsApp.
@@ -105,7 +106,7 @@ class SendVideoScreen extends StatefulWidget {
 
 class _SendVideoScreenState extends State<SendVideoScreen> {
   late final VideoPlayerController _c = VideoPlayerController.file(File(widget.path));
-  final _caption = TextEditingController();
+  final _caption = EmojiEditingController();
   int? _view;
   bool _busy = false;
   double? _renderProgress;
@@ -192,7 +193,7 @@ class _SendVideoScreenState extends State<SendVideoScreen> {
   }
 
   Future<void> _openTextEditor({_VideoTextLayer? existing}) async {
-    final ctrl = TextEditingController(text: existing?.text ?? '');
+    final ctrl = EmojiEditingController(text: existing?.text ?? '');
     Color color = existing?.color ?? Colors.white;
     bool pill = existing?.pill ?? true;
     final res = await showModalBottomSheet<bool>(

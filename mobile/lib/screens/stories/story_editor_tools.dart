@@ -10,6 +10,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/story_layers.dart';
+import '../../widgets/emoji_text.dart';
 
 typedef StoryText = ({String text, String color, String style, String font, String animation});
 
@@ -40,7 +41,7 @@ class _TextEditor extends StatefulWidget {
 }
 
 class _TextEditorState extends State<_TextEditor> {
-  late final _controller = TextEditingController(text: widget.text);
+  late final _controller = EmojiEditingController(text: widget.text);
   late String _color = widget.color;
   late String _style = storyTextEffects.containsKey(widget.style) ? widget.style : 'plain';
   late String _font = storyFonts.containsKey(widget.font) ? widget.font : 'display';
@@ -206,9 +207,9 @@ class _TextEditorState extends State<_TextEditor> {
 
 /// Encuesta de 2 respuestas.
 Future<({String question, List<String> options})?> editStoryPoll(BuildContext context, {String question = '', List<String> options = const []}) {
-  final q = TextEditingController(text: question);
-  final a = TextEditingController(text: options.isNotEmpty ? options[0] : tr('Sí'));
-  final b = TextEditingController(text: options.length > 1 ? options[1] : tr('No'));
+  final q = EmojiEditingController(text: question);
+  final a = EmojiEditingController(text: options.isNotEmpty ? options[0] : tr('Sí'));
+  final b = EmojiEditingController(text: options.length > 1 ? options[1] : tr('No'));
   return showModalBottomSheet<({String question, List<String> options})>(
     context: context,
     isScrollControlled: true,
@@ -279,7 +280,7 @@ Future<({String question, List<String> options})?> editStoryPoll(BuildContext co
 /// Enlace con texto opcional para el botón.
 Future<({String url, String label})?> editStoryLink(BuildContext context, {String url = '', String label = ''}) {
   final u = TextEditingController(text: url);
-  final l = TextEditingController(text: label);
+  final l = EmojiEditingController(text: label);
   String? normalized() {
     var value = u.text.trim();
     if (value.isEmpty) return null;

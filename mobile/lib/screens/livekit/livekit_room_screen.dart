@@ -58,7 +58,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
   bool _camOn = true;
 
   final _messages = <LiveKitChatMessage>[];
-  final _chatCtrl = TextEditingController();
+  final _chatCtrl = EmojiEditingController();
   final _chatFocus = FocusNode();
   int _likes = 0;
   int _lastMsgId = 0;

@@ -28,9 +28,12 @@ import '../../widgets/media_gallery.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/story_layers.dart';
 import '../music/music_picker.dart';
-import '../post/video_trim_screen.dart';
+import '../editor/media_editor_screen.dart';
+import '../../widgets/upload_progress.dart';
+import '../../core/video_tools.dart';
 import 'story_collage.dart';
 import 'story_editor_tools.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Nueva historia: se abre con la galería del teléfono dentro de la app (fotos, videos y fotos en movimiento) o
 /// de texto sobre un fondo de la marca. La foto o video lleva canción, filtro y capas (textos, stickers, ubicación,
@@ -62,8 +65,8 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
 
   bool _textMode = false;
   String _background = 'violet';
-  final _text = TextEditingController();
-  final _caption = TextEditingController();
+  final _text = EmojiEditingController();
+  final _caption = EmojiEditingController();
   XFile? _file;
   bool _isVideo = false;
   VideoPlayerController? _video;
@@ -126,7 +129,7 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     _layers.addAll(asList(data['overlays'], StoryLayer.fromJson));
     final media = d.files['media'];
     if (!_textMode && media != null) {
-      await _useMedia(media, video: asStr(data['type']) == 'video', livePath: d.files['live']);
+      await _useMedia(media, video: asStr(data['type']) == 'video', livePath: d.files['live'], edit: false);
       if (mounted && d.files['live'] != null) setState(() => _live = asBool(data['live']));
     }
     final picked = await draftSong(data);
@@ -228,82 +231,73 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     _video = null;
   }
 
-  Future<void> _useMedia(String path, {required bool video, String? livePath}) async {
-    _dropVideo();
-    VideoPlayerController? controller;
-    if (video) {
-      controller = await _player(path, muted: _song != null);
-      if (controller == null) {
-        if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
+  bool _editingMedia = false;
+
+  Future<void> _useMedia(String path, {required bool video, String? livePath, bool edit = true}) async {
+    if (_editingMedia) return;
+    _editingMedia = true;
+    try {
+      if (edit) {
+        _video?.pause();
+        final edited = await editOneMedia(
+          context,
+          MediaEditItem(path: path, isVideo: video, livePath: livePath),
+          maxSeconds: _maxVideoSeconds,
+          preserveLive: true,
+        );
+        if (!mounted) return;
+        if (edited == null) {
+          if (_isVideo || _live) _video?.play();
+          return;
+        }
+        if (!video && edited.isVideo && edited.poster != null) {
+          // La animación creada a partir de una foto se publica como historia LIVE.
+          path = edited.poster!;
+          livePath = edited.path;
+        } else {
+          path = edited.path;
+          video = edited.isVideo;
+          livePath = edited.livePath;
+        }
+      }
+      VideoPlayerController? controller;
+      if (video) {
+        controller = await _player(path, muted: _song != null);
+        if (controller == null) {
+          if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
+          return;
+        }
+      } else if (livePath != null) {
+        controller = await _player(livePath, muted: true);
+      }
+      if (!mounted) {
+        controller?.dispose();
         return;
       }
-      final durSec = controller.value.duration.inMilliseconds / 1000.0;
-      controller.dispose();
-      if (!mounted) return;
-      // Igual que publicaciones/reels: editar y recortar duración antes de continuar.
-      if (durSec > 0.5) {
-        final trimmed = await trimVideoForPublish(context, path, seconds: durSec, maxSeconds: _maxVideoSeconds);
-        if (trimmed == null || !mounted) return;
-        path = trimmed.path;
-      }
-      controller = await _player(path, muted: _song != null);
-      if (controller == null) {
-        if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
-        return;
-      }
-    } else if (livePath != null) {
-      controller = await _player(livePath, muted: true);
+      _dropVideo();
+      setState(() {
+        _file = XFile(path);
+        _isVideo = video;
+        _livePath = controller != null && !video ? livePath : null;
+        _live = _livePath != null;
+        _video = controller;
+        _textMode = false;
+      });
+    } finally {
+      _editingMedia = false;
     }
-    if (!mounted) {
-      controller?.dispose();
-      return;
-    }
-    setState(() {
-      _file = XFile(path);
-      _isVideo = video;
-      _livePath = controller != null && !video ? livePath : null;
-      _live = _livePath != null;
-      _video = controller;
-      _textMode = false;
-    });
   }
 
-  /// Vuelve a abrir el recorte de duración del video de la historia.
+  /// Vuelve a abrir el editor del contenido de la historia, también en los borradores.
   Future<void> _retrimVideo() async {
     final file = _file;
-    if (file == null || !_isVideo) return;
-    final current = _video;
-    var seconds = current != null && current.value.isInitialized
-        ? current.value.duration.inMilliseconds / 1000.0
-        : 0.0;
-    if (seconds <= 0.5) {
-      final probe = await _player(file.path, muted: true);
-      if (probe == null) return;
-      seconds = probe.value.duration.inMilliseconds / 1000.0;
-      probe.dispose();
+    if (file == null) return;
+    final wasDisabled = _livePath != null && !_live;
+    await _useMedia(file.path, video: _isVideo, livePath: _livePath);
+    if (mounted && wasDisabled && _file?.path == file.path && _livePath != null) {
+      setState(() => _live = false);
+      _video?.pause();
     }
-    if (!mounted || seconds <= 0.5) return;
-    final trimmed = await trimVideoForPublish(context, file.path, seconds: seconds, maxSeconds: _maxVideoSeconds);
-    if (trimmed == null || !mounted) return;
-    // Aplicar el archivo ya recortado sin volver a abrir el trimmer.
-    _dropVideo();
-    final controller = await _player(trimmed.path, muted: _song != null);
-    if (controller == null) {
-      if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
-      return;
-    }
-    if (!mounted) {
-      controller.dispose();
-      return;
-    }
-    setState(() {
-      _file = XFile(trimmed.path);
-      _isVideo = true;
-      _livePath = null;
-      _live = false;
-      _video = controller;
-      _textMode = false;
-    });
   }
 
   /// Foto en movimiento: alterna entre publicar el video corto en bucle o la foto fija.
@@ -764,32 +758,65 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     final draftId = _draftId;
     final userId = context.read<AppState>().me?.user.id;
     storyUploadProgress.value = 0;
-    toast(context, tr('Subiendo tu historia…'));
+    final uploadId = storyUpload.start(
+      kind: UploadKind.story,
+      thumbnail: _isVideo ? null : _file!.path,
+      userId: userId,
+    );
+    if (_isVideo) {
+      unawaited(VideoTools.poster(path, null, side: 240).then((p) => storyUpload.setThumbnail(uploadId, p)));
+    }
     Navigator.pop(context);
     () async {
-      String message;
-      var error = false;
-      try {
-        final res = await api.upload('stories', fields: fields, files: [
-          Upload('media', path, filename: path.split(RegExp(r'[\\/]')).last),
-        ], onProgress: (p) => storyUploadProgress.value = p);
-        if (draftId != null) unawaited(drafts.delete(draftId));
-        storiesChanged.value++;
-        message = '${res.map['message'] ?? tr('Tu historia se publicó.')}';
-      } on ApiException catch (e) {
-        error = true;
-        message = e.fields.values.isNotEmpty ? e.fields.values.first : e.message;
+      Future<void> failed(String message) async {
+        String? saved;
         if (userId != null) {
           try {
-            await drafts.save(id: draftId, kind: 'story', userId: userId, data: draftData, files: draftFiles);
+            saved = await drafts.save(id: draftId, kind: 'story', userId: userId, data: draftData, files: draftFiles);
             message = '$message ${tr('La guardamos en Borradores (en tu perfil) para que la vuelvas a intentar.')}';
           } catch (_) {}
         }
+        final savedId = saved;
+        storyUpload.fail(
+          uploadId,
+          message,
+          openDraft: savedId == null || userId == null
+              ? null
+              : (_) async {
+                  final list = await drafts.list(userId);
+                  final ctx = navigatorKey.currentContext;
+                  if (ctx == null || !ctx.mounted) return;
+                  final found = list.where((d) => d.id == savedId);
+                  if (found.isEmpty) {
+                    toast(ctx, tr('Este borrador ya no está disponible.'), error: true);
+                    return;
+                  }
+                  await push(ctx, StoryCreateScreen(draft: found.first), fullscreen: true);
+                },
+        );
+      }
+
+      try {
+        storyUpload.uploading(uploadId);
+        await api.upload('stories', fields: fields, files: [
+          Upload('media', path, filename: path.split(RegExp(r'[\\/]')).last),
+        ], onProgress: (p) {
+          storyUploadProgress.value = p;
+          storyUpload.transfer(uploadId, p);
+        });
+        if (draftId != null) {
+          await preserveUploadThumbnail(storyUpload, uploadId);
+          unawaited(drafts.delete(draftId));
+        }
+        storiesChanged.value++;
+        storyUpload.success(uploadId);
+      } on ApiException catch (e) {
+        await failed(e.fields.values.isNotEmpty ? e.fields.values.first : e.message);
+      } catch (_) {
+        await failed(tr('No se pudo publicar. Revisa tu conexión.'));
       } finally {
         storyUploadProgress.value = null;
       }
-      final overlay = navigatorKey.currentState?.overlay?.context;
-      if (overlay != null && overlay.mounted) toast(overlay, message, error: error);
     }();
   }
 
@@ -1091,8 +1118,8 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         _SideTool(icon: CupertinoIcons.textformat, label: tr('Texto'), onTap: _addText),
         _SideTool(icon: CupertinoIcons.smiley, label: tr('Stickers'), onTap: _openStickers),
-        if (_isVideo)
-          _SideTool(icon: CupertinoIcons.scissors, label: tr('Recortar'), onTap: _retrimVideo),
+        if (_file != null)
+          _SideTool(icon: CupertinoIcons.crop, label: tr('Editar'), onTap: _retrimVideo),
         _SideTool(icon: CupertinoIcons.music_note_2, label: _song == null ? tr('Música') : tr('Cambiar'), onTap: _chooseSong),
         _SideTool(
           icon: CupertinoIcons.wand_stars,

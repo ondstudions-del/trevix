@@ -16,6 +16,7 @@ import '../../models/models.dart';
 import '../../widgets/emoji_picker.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart' show KeyboardLift, StableSafeArea;
+import '../../widgets/emoji_text.dart';
 
 /// Foto lista para enviar: [viewSeconds] null = normal, 0 = una vez, 3/5/10 = segundos.
 class EditedPhoto {
@@ -101,7 +102,7 @@ class PhotoEditorScreen extends StatefulWidget {
 
 class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   final _boundary = GlobalKey();
-  final _caption = TextEditingController();
+  final _caption = EmojiEditingController();
   final List<_Layer> _layers = [];
   final List<_Stroke> _strokes = [];
   Size? _imageSize;
@@ -118,7 +119,7 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   double _baseScale = 1;
   double _baseRotation = 0;
 
-  final _textInput = TextEditingController();
+  final _textInput = EmojiEditingController();
   _Layer? _editing;
   String _textFont = _fonts.first.$1;
   Color _textColor = Colors.white;

@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -129,14 +130,14 @@ class _CreateFormState extends State<_CreateForm> {
   late final Map<String, int?> _target = {'post': null, 'community': null, 'group': null}
     ..[_kind] = widget.targetId;
   int _days = 1;
-  final _title = TextEditingController();
-  final _body = TextEditingController();
+  final _title = EmojiEditingController();
+  final _body = EmojiEditingController();
   final _link = TextEditingController();
   final _ctaTarget = TextEditingController();
   String _cta = 'learn_more';
   String _creativeType = 'website';
   final Set<String> _placements = {'feed', 'profile', 'stories', 'reels', 'community'};
-  final _productLabel = TextEditingController();
+  final _productLabel = EmojiEditingController();
   XFile? _image;
   XFile? _video;
   bool _sending = false;
@@ -160,7 +161,9 @@ class _CreateFormState extends State<_CreateForm> {
   Future<void> _pickVideo() async {
     try {
       final file = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60));
-      if (file != null && mounted) setState(() => (_video = file, _errors.remove('video')));
+      if (file == null || !mounted) return;
+      final edited = await editOneMedia(context, MediaEditItem(path: file.path, isVideo: true), maxSeconds: 60);
+      if (edited != null && mounted) setState(() => (_video = XFile(edited.path), _errors.remove('video')));
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -184,7 +187,11 @@ class _CreateFormState extends State<_CreateForm> {
   Future<void> _pickImage() async {
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 2000);
-      if (file != null && mounted) setState(() => (_image = file, _errors.remove('image')));
+      if (file == null || !mounted) return;
+      final editedPath = await editImageBeforeUpload(context, file.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == file.path ? file : XFile(editedPath);
+      setState(() => (_image = editedFile, _errors.remove('image')));
     } catch (e) {
       if (mounted) toastError(context, e);
     }

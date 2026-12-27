@@ -12,6 +12,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/song_chip.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Edición staff de canción/sonido: título, artista, feat., portada y estadísticas.
 Future<bool> showAdminSongStaffSheet(
@@ -54,9 +55,9 @@ class _AdminSongStaffSheetState extends State<_AdminSongStaffSheet> {
   @override
   void initState() {
     super.initState();
-    _title = TextEditingController(text: asStr(widget.song['title']));
-    _artist = TextEditingController(text: asStr(widget.song['external_artist']));
-    _feat = TextEditingController(text: asStr(widget.song['featuring']));
+    _title = EmojiEditingController(text: asStr(widget.song['title']));
+    _artist = EmojiEditingController(text: asStr(widget.song['external_artist']));
+    _feat = EmojiEditingController(text: asStr(widget.song['featuring']));
   }
 
   @override

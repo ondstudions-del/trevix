@@ -10,9 +10,12 @@ const double _trigger = 96;
 
 /// «Tirar para actualizar» con la marca para listas con slivers: el «#» del logo se dibuja al tirar y se anima mientras carga.
 class TxSliverRefresh extends StatelessWidget {
-  const TxSliverRefresh({super.key, required this.onRefresh});
+  const TxSliverRefresh({super.key, required this.onRefresh, this.topOffset = 0});
 
   final Future<void> Function() onRefresh;
+
+  /// Baja el indicador para que quede visible debajo de una barra superpuesta.
+  final double topOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +29,7 @@ class TxSliverRefresh extends StatelessWidget {
       builder: (context, mode, pulled, trigger, extent) {
         if (mode == RefreshIndicatorMode.inactive) return const SizedBox.shrink();
         final progress = (pulled / trigger).clamp(0.0, 1.0);
-        return Center(
+        final indicator = Center(
           child: _ArmHaptic(
             armed: mode != RefreshIndicatorMode.drag,
             child: TxRefreshMark(
@@ -36,6 +39,8 @@ class TxSliverRefresh extends StatelessWidget {
             ),
           ),
         );
+        if (topOffset <= 0) return indicator;
+        return Transform.translate(offset: Offset(0, topOffset), child: indicator);
       },
     );
   }

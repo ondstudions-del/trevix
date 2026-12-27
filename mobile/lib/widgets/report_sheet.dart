@@ -6,6 +6,7 @@ import '../core/i18n.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 import 'common.dart';
+import 'emoji_text.dart';
 
 /// Reportar contenido: type = post, comment, user, community, message o story.
 Future<void> showReportSheet(BuildContext context, String type, int id) {
@@ -30,7 +31,7 @@ class _ReportSheet extends StatefulWidget {
 
 class _ReportSheetState extends State<_ReportSheet> {
   String? _reason;
-  final _details = TextEditingController();
+  final _details = EmojiEditingController();
   bool _sending = false;
   String? _error;
 

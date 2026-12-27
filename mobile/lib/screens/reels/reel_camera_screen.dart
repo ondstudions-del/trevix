@@ -24,6 +24,7 @@ import '../../widgets/media.dart';
 import '../../widgets/media_gallery.dart';
 import '../../widgets/story_layers.dart';
 import '../music/music_picker.dart';
+import '../stories/story_collage.dart';
 import 'reel_draft.dart';
 import 'reel_editor_screen.dart';
 import 'reel_photos_screen.dart';
@@ -1331,6 +1332,24 @@ class _VideoGalleryPageState extends State<_VideoGalleryPage> {
                     confirmLabel: tr('Continuar'),
                     onPickMany: (picks) => Navigator.pop(context, [for (final p in picks) ReelPhotoItem.fromPick(p)]),
                     onPick: (p) => Navigator.pop(context, [ReelPhotoItem.fromPick(p)]),
+                    leading: [
+                      GestureDetector(
+                        onTap: () async {
+                          final path = await Navigator.of(context).push<String>(
+                            MaterialPageRoute(builder: (_) => const StoryCollageScreen()),
+                          );
+                          if (path != null && context.mounted) Navigator.pop(context, [ReelPhotoItem(path: path)]);
+                        },
+                        child: Container(
+                          decoration: BoxDecoration(gradient: Tx.brand),
+                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            const Icon(CupertinoIcons.square_grid_2x2_fill, color: Colors.white, size: 30),
+                            const SizedBox(height: 8),
+                            Text(tr('Collage'), style: TxDark.body(13.5, weight: FontWeight.w700)),
+                          ]),
+                        ),
+                      ),
+                    ],
                   )
                 : PhoneGallery(
                     key: const ValueKey('videos'),

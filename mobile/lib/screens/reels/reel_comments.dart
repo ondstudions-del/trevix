@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -22,6 +23,7 @@ import '../../widgets/mention_field.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/animated_emoji.dart';
 import '../post/post_screen.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Comentarios de un reel en una hoja sobre el video (sin salir de Reels), con emojis rápidos y el teclado de emojis.
 /// [initialText] llega desde los emojis rápidos de la barra del reel. [onChanged] avisa cuando cambia el contador.
@@ -47,7 +49,7 @@ class _ReelComments extends StatefulWidget {
 
 class _ReelCommentsState extends State<_ReelComments> {
   late final Paged<Comment> _comments = Paged<Comment>('posts/${widget.post.id}/comments', Comment.fromJson);
-  late final _input = TextEditingController(text: widget.initialText);
+  late final _input = EmojiEditingController(text: widget.initialText);
   final _focus = FocusNode();
   Comment? _replyTo;
   Gif? _gif;
@@ -93,11 +95,20 @@ class _ReelCommentsState extends State<_ReelComments> {
   Future<void> _pickPhoto() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1600);
     if (file != null && mounted) {
+      final edited = await editImageBeforeUpload(context, file.path);
+      if (edited == null || !mounted) return;
       setState(() {
-        _photo = file;
+        _photo = edited == file.path ? file : XFile(edited);
         _gif = null;
       });
     }
+  }
+
+  Future<void> _reeditPhoto() async {
+    final photo = _photo;
+    if (photo == null) return;
+    final edited = await editImageBeforeUpload(context, photo.path);
+    if (edited != null && mounted) setState(() => _photo = XFile(edited));
   }
 
   Future<void> _send() async {
@@ -191,7 +202,7 @@ class _ReelCommentsState extends State<_ReelComments> {
   }
 
   Future<void> _edit(Comment c) async {
-    final controller = TextEditingController(text: c.body);
+    final controller = EmojiEditingController(text: c.body);
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -309,7 +320,10 @@ class _ReelCommentsState extends State<_ReelComments> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Stack(alignment: Alignment.topRight, children: [
-              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_photo!.path), width: 96, height: 96, fit: BoxFit.cover)),
+              GestureDetector(
+                onTap: _reeditPhoto,
+                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_photo!.path), width: 96, height: 96, fit: BoxFit.cover)),
+              ),
               GestureDetector(
                 onTap: () => setState(() => _photo = null),
                 child: Container(

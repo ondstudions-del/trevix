@@ -28,6 +28,7 @@ import '../post/composer_screen.dart';
 import '../stories/story_editor_tools.dart';
 import 'reel_camera_screen.dart' show FilterStrip;
 import 'reel_draft.dart';
+import '../editor/media_editor_screen.dart';
 
 const _songKey = 'reel-camera';
 const _limits = {'text': 5, 'sticker': 5, 'emoji': 8};
@@ -94,7 +95,62 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
   ReelDraft? _rendered;
   String? _renderedSig;
 
-  ReelDraft get _draft => widget.draft;
+  late ReelDraft _draft = widget.draft;
+  bool _customCover = false;
+
+  Future<void> _editBase() async {
+    if (_next) return;
+    await _pause();
+    if (!mounted) return;
+    final edited = await editOneMedia(
+      context,
+      MediaEditItem(path: _draft.path, isVideo: true),
+      allowCover: true,
+    );
+    if (!mounted) return;
+    if (edited == null || (edited.path == _draft.path && edited.poster == null)) {
+      await _play();
+      return;
+    }
+    final old = _v;
+    old?.removeListener(_tick);
+    final previous = _draft;
+    setState(() {
+      _v = null;
+      _failed = false;
+      _positionMs = 0;
+      _draft = ReelDraft(
+        path: edited.path,
+        seconds: edited.seconds ?? previous.seconds,
+        poster: edited.poster,
+        filter: _filter,
+        song: previous.song,
+        songSync: previous.songSync,
+      );
+      if (edited.poster != null) {
+        _poster = edited.poster;
+        _customCover = true;
+      } else if (edited.path != previous.path) {
+        _poster = null;
+        _customCover = false;
+      }
+      _rendered = null;
+      _renderedSig = null;
+      final total = ((edited.seconds ?? 0) * 1000).round();
+      if (total > 0) {
+        for (final l in _layers) {
+          if (l.startMs >= total) l.startMs = 0;
+          if (l.endMs != null && l.endMs! > total) l.endMs = null;
+        }
+      }
+    });
+    releaseVideo(old);
+    await _load();
+    if (_poster == null) {
+      final p = await VideoTools.poster(_draft.path, _draft.seconds);
+      if (mounted && p != null) setState(() => _poster = p);
+    }
+  }
   bool get _edited => _layers.isNotEmpty || _effect != null;
   int get _durationMs {
     final d = _v?.value.duration.inMilliseconds ?? 0;
@@ -106,7 +162,7 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
     super.initState();
     _load();
     VideoTools.poster(_draft.path, _draft.seconds).then((p) {
-      if (mounted && p != null) setState(() => _poster = p);
+      if (mounted && p != null && !_customCover && _poster == null) setState(() => _poster = p);
     });
   }
 
@@ -408,6 +464,8 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
   // ---- Siguiente ----
 
   String _signature() => [
+        _draft.path,
+        if (_customCover) _poster,
         _filter,
         _effect,
         for (final l in _layers)
@@ -539,7 +597,7 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
         (p) => status.value = (label, p),
       );
       if (cancelled) throw const _Cancelled();
-      final poster = await VideoTools.poster(output, _draft.seconds);
+      final poster = _customCover && _poster != null ? _poster : await VideoTools.poster(output, _draft.seconds);
       final out = ReelDraft(
         path: output,
         seconds: _draft.seconds,
@@ -782,6 +840,7 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
 
   Widget _tools() {
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      _Tool(icon: CupertinoIcons.scissors, label: tr('Editar'), onTap: _editBase),
       _Tool(icon: CupertinoIcons.textformat, label: tr('Texto'), onTap: _addText),
       _Tool(icon: CupertinoIcons.smiley, label: tr('Stickers'), onTap: _addSticker),
       _Tool(icon: CupertinoIcons.heart, label: tr('Emojis'), onTap: _addEmoji),

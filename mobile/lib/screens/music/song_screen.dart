@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
@@ -133,7 +134,9 @@ class _SongScreenState extends State<SongScreen> {
       return;
     }
     if (file == null || !mounted) return;
-    await _saveSound(s, const {}, cover: file.path);
+    final edited = await editImageBeforeUpload(context, file.path);
+    if (edited == null || !mounted) return;
+    await _saveSound(s, const {}, cover: edited);
   }
 
   Future<void> _saveSound(Song s, Map<String, dynamic> body, {String? cover}) async {

@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +13,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import 'community_widgets.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Crear una comunidad o editar una existente (solo su administrador).
 class CommunityFormScreen extends StatefulWidget {
@@ -25,12 +27,12 @@ class CommunityFormScreen extends StatefulWidget {
 
 class _CommunityFormScreenState extends State<CommunityFormScreen> {
   late Community? _community = widget.community;
-  late final _name = TextEditingController(text: widget.community?.name ?? '');
-  late final _description = TextEditingController(text: widget.community?.description ?? '');
+  late final _name = EmojiEditingController(text: widget.community?.name ?? '');
+  late final _description = EmojiEditingController(text: widget.community?.description ?? '');
   late String? _category = widget.community?.category;
   late String _kind = widget.community?.kind ?? 'club';
   late String _visibility = widget.community?.visibility ?? 'public';
-  late final _locationCity = TextEditingController(text: widget.community?.locationCity ?? '');
+  late final _locationCity = EmojiEditingController(text: widget.community?.locationCity ?? '');
   bool _busy = false;
   String? _imageBusy;
   Map<String, String> _errors = {};
@@ -106,9 +108,12 @@ class _CommunityFormScreenState extends State<CommunityFormScreen> {
   Future<void> _upload(String kind) async {
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: kind == 'avatar' ? 1200 : 2400);
-      if (file == null) return;
+      if (file == null || !mounted) return;
+      final editedPath = await editImageBeforeUpload(context, file.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == file.path ? file : XFile(editedPath);
       setState(() => _imageBusy = kind);
-      final res = await api.upload('communities/${_community!.id}/$kind', files: [Upload(kind, file.path, filename: file.name)]);
+      final res = await api.upload('communities/${_community!.id}/$kind', files: [Upload(kind, editedFile.path, filename: editedFile.name)]);
       _apply(res);
     } catch (e) {
       if (mounted) toastError(context, e);

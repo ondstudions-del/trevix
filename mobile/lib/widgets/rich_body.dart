@@ -1,10 +1,12 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../core/appearance.dart';
 import '../core/i18n.dart';
 import '../core/nav.dart';
 import '../core/routes.dart';
 import '../core/theme.dart';
+import '../core/twemoji.dart';
 import 'emoji_text.dart';
 
 /// Enlaces escritos como «https://…», «www.…» o «dominio.com/…» (sin tomar correos ni palabras con punto).
@@ -88,7 +90,18 @@ class _RichBodyState extends State<RichBody> {
   final List<TapGestureRecognizer> _recognizers = [];
 
   @override
+  void initState() {
+    super.initState();
+    if (!TwemojiCatalog.loaded) TwemojiCatalog.ready.addListener(_emojiReady);
+  }
+
+  void _emojiReady() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    TwemojiCatalog.ready.removeListener(_emojiReady);
     _disposeRecognizers();
     super.dispose();
   }
@@ -232,7 +245,7 @@ class _ExpandableRichBodyState extends State<ExpandableRichBody> {
         }
       }
       final showToggle = _truncated == true || _expanded;
-      return Column(
+      final body = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           RichBody(
@@ -256,6 +269,13 @@ class _ExpandableRichBodyState extends State<ExpandableRichBody> {
               ),
             ),
         ],
+      );
+      if (Appearance.motionReduced(context)) return body;
+      return AnimatedSize(
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topLeft,
+        child: body,
       );
     });
   }

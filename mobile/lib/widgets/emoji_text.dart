@@ -24,7 +24,7 @@ TextStyle emojiGlyphStyle({double fontSize = 28, Color? color, double height = 1
 
 /// Secuencias de emoji: pictogramas, banderas, tonos de piel, selector de variante (FE0F), unión (200D) y etiquetas.
 final emojiRun = RegExp(
-  r'(?:[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{3030}\u{303D}\u{3297}\u{3299}\u{00A9}\u{00AE}\u{2122}\u{2139}\u{24C2}\u{E0020}-\u{E007F}][\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}\u{20E3}]*|[#*0-9]\u{FE0F}?\u{20E3})+',
+  r'(?:[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2190}-\u{21FF}\u{203C}\u{2049}\u{25AA}\u{25AB}\u{25B6}\u{25C0}\u{25FB}-\u{25FE}\u{2934}\u{2935}\u{3030}\u{303D}\u{3297}\u{3299}\u{00A9}\u{00AE}\u{2122}\u{2139}\u{24C2}\u{E0020}-\u{E007F}][\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}\u{20E3}]*|[#*0-9]\u{FE0F}?\u{20E3})+',
   unicode: true,
 );
 
@@ -88,6 +88,107 @@ List<InlineSpan> emojiSpans(String text, {TextStyle? style}) {
   return spans;
 }
 
+/// Emojis dentro de un campo editable, dibujados con los mismos PNG del selector.
+/// Conserva la longitud UTF-16 del texto para que el cursor y la selección no se desplacen.
+List<InlineSpan> editableEmojiSpans(String text, {TextStyle? style}) {
+  if (text.isEmpty || !TwemojiCatalog.loaded || !emojiRun.hasMatch(text)) {
+    return [TextSpan(text: text, style: style)];
+  }
+  final size = style?.fontSize ?? 16;
+  final spans = <InlineSpan>[];
+  var plainStart = 0;
+
+  void flush(int end) {
+    if (end > plainStart) spans.add(TextSpan(text: text.substring(plainStart, end), style: style));
+  }
+
+  for (final m in emojiRun.allMatches(text)) {
+    final run = m.group(0)!;
+    var i = 0;
+    while (i < run.length) {
+      var end = (i + 32).clamp(0, run.length);
+      String? found;
+      for (; end > i; end--) {
+        final slice = run.substring(i, end);
+        if (TwemojiCatalog.pngAssetForEmoji(slice) != null) {
+          found = slice;
+          break;
+        }
+      }
+      if (found == null) {
+        final c = run.codeUnitAt(i);
+        i += (c >= 0xD800 && c <= 0xDBFF && i + 1 < run.length) ? 2 : 1;
+        continue;
+      }
+      final at = m.start + i;
+      flush(at);
+      spans.add(WidgetSpan(
+        alignment: PlaceholderAlignment.middle,
+        child: ExcludeSemantics(
+          child: TwemojiEmoji(found, size: size * 1.15),
+        ),
+      ));
+      if (found.length > 1) {
+        spans.add(TextSpan(
+          text: '\u2060' * (found.length - 1),
+          style: const TextStyle(fontSize: 0.01, letterSpacing: 0),
+        ));
+      }
+      i = end;
+      plainStart = m.start + i;
+    }
+  }
+  flush(text.length);
+  return spans;
+}
+
+/// Campo de escritura que muestra los emojis TREVIX como imágenes.
+class EmojiEditingController extends TextEditingController {
+  EmojiEditingController({super.text}) {
+    if (!TwemojiCatalog.loaded) {
+      TwemojiCatalog.ready.addListener(_catalogReady);
+      TwemojiCatalog.ensureLoaded();
+    }
+  }
+
+  void _catalogReady() {
+    TwemojiCatalog.ready.removeListener(_catalogReady);
+    notifyListeners();
+  }
+
+  @override
+  TextSpan buildTextSpan({required BuildContext context, TextStyle? style, required bool withComposing}) {
+    if (!emojiRun.hasMatch(text)) {
+      return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
+    }
+    if (!TwemojiCatalog.loaded) {
+      return super.buildTextSpan(context: context, style: style, withComposing: withComposing);
+    }
+    final base = style ?? const TextStyle();
+    final composing = value.composing;
+    if (withComposing && composing.isValid && !composing.isCollapsed && composing.end <= text.length) {
+      // Un rango de composición puede cortar un emoji: en ese caso se dibuja el texto completo.
+      final before = composing.textBefore(text);
+      final inside = composing.textInside(text);
+      final after = composing.textAfter(text);
+      if (!emojiRun.hasMatch(inside)) {
+        return TextSpan(style: base, children: [
+          ...editableEmojiSpans(before, style: base),
+          TextSpan(text: inside, style: base.merge(const TextStyle(decoration: TextDecoration.underline))),
+          ...editableEmojiSpans(after, style: base),
+        ]);
+      }
+    }
+    return TextSpan(style: base, children: editableEmojiSpans(text, style: base));
+  }
+
+  @override
+  void dispose() {
+    TwemojiCatalog.ready.removeListener(_catalogReady);
+    super.dispose();
+  }
+}
+
 /// Texto de una línea o varias cuyos emojis se dibujan con los PNG de TREVIX.
 class EmojiText extends StatelessWidget {
   const EmojiText(
@@ -120,7 +221,7 @@ class EmojiText extends StatelessWidget {
 }
 
 /// Campo de nombre: el texto se escribe normal y los emojis se pintan con los PNG de TREVIX.
-class EmojiNameField extends StatelessWidget {
+class EmojiNameField extends StatefulWidget {
   const EmojiNameField({
     super.key,
     required this.controller,
@@ -151,51 +252,77 @@ class EmojiNameField extends StatelessWidget {
   final bool autocorrect;
 
   @override
+  State<EmojiNameField> createState() => _EmojiNameFieldState();
+}
+
+class _EmojiNameFieldState extends State<EmojiNameField> {
+  EmojiEditingController? _mirror;
+
+  TextEditingController get _effective => _mirror ?? widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _attach();
+  }
+
+  void _attach() {
+    if (widget.controller is EmojiEditingController) return;
+    _mirror = EmojiEditingController(text: widget.controller.text);
+    _mirror!.value = widget.controller.value;
+    widget.controller.addListener(_fromOuter);
+    _mirror!.addListener(_fromInner);
+  }
+
+  void _detach(TextEditingController outer) {
+    final m = _mirror;
+    if (m == null) return;
+    outer.removeListener(_fromOuter);
+    m.removeListener(_fromInner);
+    m.dispose();
+    _mirror = null;
+  }
+
+  void _fromOuter() {
+    final m = _mirror;
+    if (m != null && m.value != widget.controller.value) m.value = widget.controller.value;
+  }
+
+  void _fromInner() {
+    final m = _mirror;
+    if (m != null && widget.controller.value != m.value) widget.controller.value = m.value;
+  }
+
+  @override
+  void didUpdateWidget(covariant EmojiNameField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _detach(oldWidget.controller);
+      _attach();
+    }
+  }
+
+  @override
+  void dispose() {
+    _detach(widget.controller);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final textStyle = style ?? Tx.body(16);
-    return ListenableBuilder(
-      listenable: Listenable.merge([controller, TwemojiCatalog.ready]),
-      builder: (context, _) {
-        final hasEmoji = emojiRun.hasMatch(controller.text);
-        final pad = overlayPadding ??
-            decoration.contentPadding ??
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 15);
-        return Stack(
-          children: [
-            TextField(
-              controller: controller,
-              maxLength: maxLength,
-              textCapitalization: textCapitalization,
-              keyboardType: keyboardType,
-              textInputAction: textInputAction,
-              autofillHints: autofillHints,
-              inputFormatters: inputFormatters,
-              onSubmitted: onSubmitted,
-              autocorrect: autocorrect,
-              style: hasEmoji ? textStyle.copyWith(color: Colors.transparent) : textStyle,
-              cursorColor: Tx.purple500,
-              decoration: decoration,
-            ),
-            if (hasEmoji)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Padding(
-                    padding: pad,
-                    child: Align(
-                      alignment: Alignment.topLeft,
-                      child: EmojiText(
-                        controller.text,
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        style: textStyle,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
+    return TextField(
+      controller: _effective,
+      maxLength: widget.maxLength,
+      textCapitalization: widget.textCapitalization,
+      keyboardType: widget.keyboardType,
+      textInputAction: widget.textInputAction,
+      autofillHints: widget.autofillHints,
+      inputFormatters: widget.inputFormatters,
+      onSubmitted: widget.onSubmitted,
+      autocorrect: widget.autocorrect,
+      style: widget.style ?? Tx.body(16),
+      cursorColor: Tx.purple500,
+      decoration: widget.decoration,
     );
   }
 }

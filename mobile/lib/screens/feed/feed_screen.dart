@@ -16,6 +16,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/upload_progress.dart';
 import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/paged_view.dart';
@@ -280,27 +281,28 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     final feed = _feed;
     final bar = GlassBar(
       showBack: false,
+      transparent: Appearance.instance.liquidGlass,
       leading: const Padding(padding: EdgeInsets.only(left: 16, right: 8), child: Wordmark(size: 30, gradientText: true)),
       actions: [
-        IconBadgeButton(glyph: TxGlyph.reels, onTap: () => openReels(context)),
+        IconBadgeButton(glyph: TxGlyph.reels, liquidGlass: true, onTap: () => openReels(context)),
         Semantics(
           label: tr('Buscar personas, grupos o comunidades'),
           button: true,
-          child: IconBadgeButton(glyph: TxGlyph.search, onTap: () => push(context, const SearchScreen())),
+          child: IconBadgeButton(glyph: TxGlyph.search, liquidGlass: true, onTap: () => push(context, const SearchScreen())),
         ),
         IconBadgeButton(
           glyph: TxGlyph.send,
+          liquidGlass: true,
           count: msgCount,
           onTap: () => push(context, const InboxScreen()),
         ),
       ],
     );
     final topPad = MediaQuery.paddingOf(context).top;
-    final liquid = Appearance.instance.liquidGlass;
-    final header = liquid
-        ? LiquidGlassPane(
-            sigma: 36,
-            rimTop: false,
+    // Con vidrio líquido, solo los botones son gotas de cristal. Sin él, el menú conserva su diseño original.
+    final header = Appearance.instance.liquidGlass
+        ? GestureDetector(
+            behavior: HitTestBehavior.opaque,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(height: topPad),
               MediaQuery.removePadding(context: context, removeTop: true, child: bar),
@@ -377,44 +379,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
             topInset: feedChromeHidden.value ? topPad : topPad + 52,
             itemBuilder: _itemBuilder(feed),
             header: [
-              SliverToBoxAdapter(
-                child: ValueListenableBuilder<double?>(
-                  valueListenable: postUploadProgress,
-                  builder: (context, progress, _) {
-                    if (progress == null) return const SizedBox.shrink();
-                    final pct = (progress.clamp(0, 1) * 100).round();
-                    return Material(
-                      color: Tx.surface1,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          Row(children: [
-                            Icon(CupertinoIcons.cloud_upload_fill, size: 16, color: Tx.accent),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                tr('Subiendo publicación… {percent} %', {'percent': '$pct'}),
-                                style: Tx.body(13.5, weight: FontWeight.w600),
-                              ),
-                            ),
-                            Text('$pct %', style: Tx.body(13, color: Tx.muted)),
-                          ]),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(99),
-                            child: LinearProgressIndicator(
-                              value: progress < 0.02 ? null : progress,
-                              minHeight: 4,
-                              backgroundColor: Tx.surface4,
-                              color: Tx.accent,
-                            ),
-                          ),
-                        ]),
-                      ),
-                    );
-                  },
-                ),
-              ),
+              SliverToBoxAdapter(child: UploadProgressList(userId: me.user.id)),
               SliverToBoxAdapter(child: StoriesBar(controller: _stories)),
               FeedRecommendedRail(
                 enabled: _tab == 'foryou' && !Appearance.instance.hideCommunityFeed,

@@ -29,9 +29,9 @@ class EditProfileScreen extends StatefulWidget {
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
   late final Me _me = context.read<AppState>().me!;
-  late final _name = TextEditingController(text: _me.user.displayName);
+  late final _name = EmojiEditingController(text: _me.user.displayName);
   late final _username = TextEditingController(text: _me.user.username);
-  late final _bio = TextEditingController(text: _me.user.bio);
+  late final _bio = EmojiEditingController(text: _me.user.bio);
   late final _website = TextEditingController(text: _me.user.website ?? '');
   late String? _country = _me.user.country;
   late String _accountType = _me.user.accountType;

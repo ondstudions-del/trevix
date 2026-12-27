@@ -21,9 +21,11 @@ import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
+import '../../core/appearance.dart';
+import '../../widgets/chat_glass.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/common.dart';
 import '../../widgets/emoji_text.dart';
-import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/message_receipt.dart';
 import '../../widgets/skeleton.dart';
@@ -326,7 +328,10 @@ class _InboxScreenState extends State<InboxScreen> {
     Widget item(IconData icon, String label, String action, {bool danger = false}) => Expanded(
           child: InboxBarAction(icon: icon, label: label, danger: danger, onTap: enabled ? () => _bulk(action) : null),
         );
-    return GlassStrip(
+    return ChatGlass(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      refraction: true,
+      original: (child) => GlassStrip(child: child),
       child: SafeArea(
         top: false,
         child: Padding(
@@ -378,8 +383,11 @@ class _InboxScreenState extends State<InboxScreen> {
         if (!didPop) setState(_selected.clear);
       },
       child: Scaffold(
+        extendBodyBehindAppBar: Appearance.instance.liquidGlass,
         appBar: _selecting
             ? GlassBar(
+                liquid: true,
+                liquidTitle: true,
                 leading: CupertinoButton(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   onPressed: () => setState(_selected.clear),
@@ -401,27 +409,49 @@ class _InboxScreenState extends State<InboxScreen> {
                 ],
               )
             : GlassBar(
-                titleWidget: Text(tr('Chats'), style: Tx.display(26, weight: FontWeight.w800)),
+                liquid: true,
+                titleWidget: Appearance.instance.liquidGlass
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: ChatGlass(
+                          radius: 22,
+                          refraction: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                          child: Text(tr('Chats'), maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(24, weight: FontWeight.w800)),
+                        ),
+                      )
+                    : Text(tr('Chats'), style: Tx.display(26, weight: FontWeight.w800)),
                 actions: [
                   IconButton(onPressed: _newGroup, tooltip: tr('Nuevo grupo'), icon: Icon(CupertinoIcons.person_3_fill, color: Tx.text, size: 26)),
                   IconButton(onPressed: _composeMenu, tooltip: tr('Nuevo'), icon: Icon(CupertinoIcons.square_pencil, color: Tx.text)),
                 ],
               ),
         bottomNavigationBar: _selecting ? _selectionBar() : null,
-        body: TxRefresh(
+        body: ChatGlassBackground(
+          child: Builder(builder: (context) {
+          final top = Appearance.instance.liquidGlass ? MediaQuery.paddingOf(context).top : 0.0;
+          return TxRefresh(
           onRefresh: _refresh,
+          edgeOffset: top,
           child: CustomScrollView(slivers: [
+            SliverToBoxAdapter(child: SizedBox(height: top)),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                child: Container(
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: Tx.surface1,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: Tx.border.withAlpha(160)),
-                    boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 40 : 12), blurRadius: 12, offset: const Offset(0, 4))],
+                child: ChatGlass(
+                  radius: 22,
+                  refraction: true,
+                  original: (child) => Container(
+                    decoration: BoxDecoration(
+                      color: Tx.surface1,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Tx.border.withAlpha(160)),
+                      boxShadow: [BoxShadow(color: Tx.alpha(Colors.black, Tx.isDark ? 40 / 255 : 12 / 255), blurRadius: 12, offset: const Offset(0, 4))],
+                    ),
+                    child: child,
                   ),
+                  child: SizedBox(
+                  height: 44,
                   child: Row(children: [
                     const SizedBox(width: 12),
                     Icon(CupertinoIcons.search, color: Tx.subtle, size: 19),
@@ -452,6 +482,7 @@ class _InboxScreenState extends State<InboxScreen> {
                   ]),
                 ),
               ),
+              ),
             ),
             if (_term.isEmpty)
               SliverToBoxAdapter(
@@ -481,15 +512,22 @@ class _InboxScreenState extends State<InboxScreen> {
                       _ActiveItem(
                         label: tr('Nuevo grupo'),
                         onTap: _newGroup,
-                        avatar: Container(
-                          width: 58,
-                          height: 58,
-                          decoration: BoxDecoration(
-                            color: Tx.surface2,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Tx.border.withAlpha(140)),
+                        avatar: ChatGlass(
+                          radius: 29,
+                          refraction: true,
+                          original: (child) => Container(
+                            decoration: BoxDecoration(
+                              color: Tx.surface2,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Tx.border.withAlpha(140)),
+                            ),
+                            child: child,
                           ),
-                          child: Icon(CupertinoIcons.add, color: Tx.text, size: 26),
+                          child: SizedBox(
+                            width: 58,
+                            height: 58,
+                            child: Icon(CupertinoIcons.add, color: Tx.text, size: 26),
+                          ),
                         ),
                       ),
                       _ActiveItem(
@@ -572,10 +610,13 @@ class _InboxScreenState extends State<InboxScreen> {
                           return InkWell(
                             onTap: () => _open(c),
                             borderRadius: BorderRadius.circular(14),
-                            child: Container(
+                            child: ChatGlass(
+                              radius: 14,
+                              backdrop: false,
+                              child: Container(
                               width: 148,
                               padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
-                              decoration: BoxDecoration(
+                              decoration: Appearance.instance.liquidGlass ? null : BoxDecoration(
                                 color: Tx.surface2,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(color: Tx.alpha(Tx.warning, .35)),
@@ -596,6 +637,7 @@ class _InboxScreenState extends State<InboxScreen> {
                                   ]),
                                 ),
                               ]),
+                            ),
                             ),
                           );
                         },
@@ -667,6 +709,8 @@ class _InboxScreenState extends State<InboxScreen> {
               ),
             const SliverToBoxAdapter(child: SizedBox(height: 30)),
           ]),
+          );
+          }),
         ),
       ),
     );
@@ -738,15 +782,25 @@ class _FilterChip extends StatelessWidget {
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? Tx.alpha(Tx.accent, .16) : Tx.surface1,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: selected ? Tx.alpha(Tx.accent, .45) : Tx.border.withAlpha(130)),
+        child: LiquidGlassPress(
+        compress: true,
+        enabled: Appearance.instance.liquidGlass,
+        child: ChatGlass(
+          radius: 18,
+          tint: selected ? Tx.alpha(Tx.accent, .20) : null,
+          original: (child) => AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: selected ? Tx.alpha(Tx.accent, .16) : Tx.surface1,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: selected ? Tx.alpha(Tx.accent, .45) : Tx.border.withAlpha(130)),
+            ),
+            child: child,
           ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Tx.accent : Tx.muted)),
+        ),
         ),
       ),
     );
@@ -790,12 +844,15 @@ class ConversationTile extends StatelessWidget {
     final showReceipt = receipt != OutgoingReceipt.none && match == null && !c.typing;
     final canSeePresence = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
     final isIx = !c.isGroup && isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername);
-    final cardBg = selected ? Tx.alpha(Tx.accent, .14) : (unread ? Tx.alpha(accent, .09) : Colors.transparent);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Material(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(16),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: Appearance.instance.liquidGlass ? 4 : 2),
+      child: ChatGlass(
+        radius: 20,
+        backdrop: false,
+        tint: selected ? Tx.alpha(Tx.accent, .20) : (unread ? Tx.alpha(accent, .12) : null),
+        child: Material(
+        color: Appearance.instance.liquidGlass ? Colors.transparent : (selected ? Tx.alpha(Tx.accent, .14) : (unread ? Tx.alpha(accent, .09) : Colors.transparent)),
+        borderRadius: BorderRadius.circular(Appearance.instance.liquidGlass ? 20 : 16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -902,6 +959,7 @@ class ConversationTile extends StatelessWidget {
               ]),
             ]),
           ),
+        ),
         ),
       ),
     );

@@ -199,7 +199,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
   VideoPlayerController? _video;
   bool _paused = false;
   bool _holding = false;
-  final _reply = TextEditingController();
+  final _reply = EmojiEditingController();
   final _replyFocus = FocusNode();
   bool _sending = false;
   bool _downloading = false;

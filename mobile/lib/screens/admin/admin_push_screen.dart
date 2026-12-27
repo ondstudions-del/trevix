@@ -9,6 +9,7 @@ import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 
 class AdminPushScreen extends StatefulWidget {
   const AdminPushScreen({super.key});
@@ -20,8 +21,8 @@ class AdminPushScreen extends StatefulWidget {
 class _AdminPushScreenState extends State<AdminPushScreen> {
   Json? _data;
   Object? _error;
-  final _title = TextEditingController();
-  final _body = TextEditingController();
+  final _title = EmojiEditingController();
+  final _body = EmojiEditingController();
   final _link = TextEditingController();
   final _user = TextEditingController();
   String _audience = 'all';

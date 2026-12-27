@@ -228,7 +228,7 @@ class _ProfilePhotoViewerState extends State<ProfilePhotoViewer> {
   }
 
   Future<String?> _promptText(String title, String initial) async {
-    final ctrl = TextEditingController(text: initial);
+    final ctrl = EmojiEditingController(text: initial);
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -533,7 +533,7 @@ class _PhotoCommentsSheet extends StatefulWidget {
 class _PhotoCommentsSheetState extends State<_PhotoCommentsSheet> {
   final _items = <Comment>[];
   final _hidden = <int>{};
-  final _input = TextEditingController();
+  final _input = EmojiEditingController();
   final _focus = FocusNode();
   Comment? _replyTo;
   Gif? _gif;

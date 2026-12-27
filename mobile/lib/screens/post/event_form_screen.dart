@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -9,6 +10,7 @@ import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Datos de un evento antes de publicarlo; el servidor vuelve a validarlo todo.
 class EventDraft {
@@ -42,9 +44,9 @@ class EventFormScreen extends StatefulWidget {
 }
 
 class _EventFormScreenState extends State<EventFormScreen> {
-  late final _title = TextEditingController(text: widget.initial?.title ?? '');
-  late final _place = TextEditingController(text: widget.initial?.place ?? '');
-  late final _description = TextEditingController(text: widget.initial?.description ?? '');
+  late final _title = EmojiEditingController(text: widget.initial?.title ?? '');
+  late final _place = EmojiEditingController(text: widget.initial?.place ?? '');
+  late final _description = EmojiEditingController(text: widget.initial?.description ?? '');
   late DateTime? _starts = widget.initial?.startsAt;
   late DateTime? _ends = widget.initial?.endsAt;
   late XFile? _cover = widget.initial?.cover;
@@ -61,7 +63,11 @@ class _EventFormScreenState extends State<EventFormScreen> {
   Future<void> _pickCover() async {
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90, maxWidth: 2400);
-      if (file != null && mounted) setState(() => _cover = file);
+      if (file == null || !mounted) return;
+      final editedPath = await editImageBeforeUpload(context, file.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == file.path ? file : XFile(editedPath);
+      setState(() => _cover = editedFile);
     } catch (e) {
       if (mounted) toastError(context, e);
     }

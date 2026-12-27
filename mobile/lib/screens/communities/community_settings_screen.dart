@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/settings_tiles.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Configuración avanzada de la comunidad (estilo Facebook Groups): reglas, quién publica, formatos, etc.
 class CommunitySettingsScreen extends StatefulWidget {
@@ -541,8 +542,8 @@ class _AddRuleScreen extends StatefulWidget {
 }
 
 class _AddRuleScreenState extends State<_AddRuleScreen> {
-  late final _title = TextEditingController(text: widget.initialTitle);
-  late final _body = TextEditingController(text: widget.initialBody);
+  late final _title = EmojiEditingController(text: widget.initialTitle);
+  late final _body = EmojiEditingController(text: widget.initialBody);
 
   @override
   void dispose() {

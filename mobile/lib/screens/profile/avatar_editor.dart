@@ -16,6 +16,7 @@ import '../../models/models.dart';
 import '../../widgets/emoji_picker.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/story_layers.dart' show filtered, storyFilterNames;
+import '../../widgets/emoji_text.dart';
 
 /// Lado en píxeles de la foto de perfil exportada (el servidor la deja en 400 × 400).
 const _exportSide = 800.0;
@@ -83,7 +84,7 @@ class AvatarEditorScreen extends StatefulWidget {
 
 class _AvatarEditorScreenState extends State<AvatarEditorScreen> {
   final _boundary = GlobalKey();
-  final _textInput = TextEditingController();
+  final _textInput = EmojiEditingController();
   final List<_Layer> _layers = [];
 
   Size? _natural;

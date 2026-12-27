@@ -21,6 +21,7 @@ import 'pet_emote_model_view.dart';
 import 'pet_emote_thumb.dart';
 import '../models/pet_streak.dart';
 import 'common.dart';
+import 'emoji_text.dart';
 import 'twemoji_emoji.dart';
 
 /// Emotes de mascota / racha (se envían como texto emoji).
@@ -745,13 +746,23 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: Tx.border),
                 ),
-                child: Text(
-                  empty ? tr('Mensaje') : v.text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textDirection: TextDirection.ltr,
-                  style: Tx.body(15, color: empty ? Tx.subtle : Tx.text),
-                ),
+                child: empty
+                    ? Text(
+                        tr('Mensaje'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textDirection: TextDirection.ltr,
+                        style: Tx.body(15, color: Tx.subtle),
+                      )
+                    : Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: EmojiText(
+                          v.text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.body(15, color: Tx.text),
+                        ),
+                      ),
               ),
             ),
             const SizedBox(width: 6),

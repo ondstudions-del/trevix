@@ -1,0 +1,205 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+/// Marca las superficies que ya están dentro de otro cristal.
+class LiquidGlassScope extends InheritedWidget {
+  const LiquidGlassScope({super.key, required super.child});
+
+  static bool nested(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<LiquidGlassScope>() != null;
+
+  @override
+  bool updateShouldNotify(LiquidGlassScope oldWidget) => false;
+}
+
+/// Curva el contenido que pasa por detrás del cristal. Sin Impeller usa [fallback].
+class LiquidRefraction extends StatefulWidget {
+  const LiquidRefraction({
+    super.key,
+    required this.radius,
+    required this.fallback,
+    required this.child,
+    this.enabled = true,
+  });
+
+  final BorderRadius radius;
+  final ui.ImageFilter fallback;
+  final Widget child;
+  final bool enabled;
+
+  @override
+  State<LiquidRefraction> createState() => _LiquidRefractionState();
+}
+
+class _LiquidRefractionState extends State<LiquidRefraction> {
+  static ui.FragmentProgram? _program;
+  static Future<void>? _loading;
+  ui.FragmentShader? _shader;
+
+  static bool get _supported {
+    try {
+      return ui.ImageFilter.isShaderFilterSupported;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiquidRefraction oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.enabled && _shader == null) _load();
+  }
+
+  void _load() {
+    if (!_supported) return;
+    final ready = _program;
+    if (ready != null) {
+      _shader ??= ready.fragmentShader();
+      return;
+    }
+    _loading ??= () async {
+      try {
+        _program =
+            await ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag');
+      } catch (e) {
+        debugPrint('LiquidRefraction: $e');
+      }
+    }();
+    _loading!.then((_) {
+      final program = _program;
+      if (!mounted || program == null || _shader != null) return;
+      setState(() => _shader = program.fragmentShader());
+    });
+  }
+
+  @override
+  void dispose() {
+    _shader?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shader = _shader;
+    if (!widget.enabled || shader == null || LiquidGlassScope.nested(context)) {
+      return BackdropFilter(filter: widget.fallback, child: widget.child);
+    }
+    return _RefractionFilter(
+      shader: shader,
+      radius: widget.radius,
+      dpr: MediaQuery.devicePixelRatioOf(context),
+      child: widget.child,
+    );
+  }
+}
+
+class _RefractionFilter extends SingleChildRenderObjectWidget {
+  const _RefractionFilter({
+    required this.shader,
+    required this.radius,
+    required this.dpr,
+    required super.child,
+  });
+
+  final ui.FragmentShader shader;
+  final BorderRadius radius;
+  final double dpr;
+
+  @override
+  _RenderRefraction createRenderObject(BuildContext context) =>
+      _RenderRefraction(shader, radius, dpr);
+
+  @override
+  void updateRenderObject(
+      BuildContext context, _RenderRefraction renderObject) {
+    renderObject.update(shader, radius, dpr);
+  }
+}
+
+class _RefractionLayer extends ContainerLayer {
+  _RefractionLayer(this.render);
+
+  final _RenderRefraction render;
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    render.sync();
+    // El filtro copia los uniformes al crearse; se renueva para seguir la posición actual.
+    final filter = ui.ImageFilter.shader(render._shader,
+        filterQuality: FilterQuality.medium);
+    engineLayer = builder.pushBackdropFilter(
+      filter,
+      oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
+    );
+    addChildrenToScene(builder);
+    builder.pop();
+  }
+}
+
+class _RenderRefraction extends RenderProxyBox {
+  _RenderRefraction(this._shader, this._radius, this._dpr);
+
+  ui.FragmentShader _shader;
+  BorderRadius _radius;
+  double _dpr;
+
+  void update(ui.FragmentShader shader, BorderRadius radius, double dpr) {
+    _shader = shader;
+    _radius = radius;
+    _dpr = dpr;
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  void sync() {
+    if (!attached || !hasSize) return;
+    final rect =
+        MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
+    final scale = size.width > 0 ? rect.width / size.width : 1.0;
+    final k = _dpr * scale;
+    final half = math.min(rect.width, rect.height) * _dpr / 2;
+    double r(Radius value) => (value.x * k).clamp(0.0, half).toDouble();
+    final bezel = math.min(14.0 * k, half * .72);
+    final values = <double>[
+      rect.left * _dpr,
+      rect.top * _dpr,
+      rect.width * _dpr,
+      rect.height * _dpr,
+      r(_radius.topLeft),
+      r(_radius.topRight),
+      r(_radius.bottomRight),
+      r(_radius.bottomLeft),
+      bezel,
+      bezel * .85,
+      2.2 * _dpr,
+      _dpr,
+    ];
+    for (var i = 0; i < values.length; i++) {
+      _shader.setFloat(i + 2, values[i]);
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) {
+      layer = null;
+      return;
+    }
+    if (layer is! _RefractionLayer) layer = _RefractionLayer(this);
+    sync();
+    context.pushLayer(layer! as _RefractionLayer, super.paint, offset);
+  }
+}

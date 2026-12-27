@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/api.dart';
+import '../../core/appearance.dart';
 import '../../core/audio.dart';
 import '../../core/chat_media.dart';
 import '../../core/chat_translation.dart';
@@ -16,6 +17,7 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/emoji_text.dart';
@@ -490,9 +492,14 @@ class ChatBubble extends StatelessWidget {
         : (mine
             ? ChatPalette.outgoingBubble(palette)
             : (ixReply ? (Tx.isDark ? Tx.surface2 : Tx.surface1) : ChatPalette.incomingBubble(onWallpaper: onWallpaper)));
+    final liquid = Appearance.instance.liquidGlass && style != 'outline' && !highlight && !bare && !Appearance.instance.highContrast;
+    // Conserva el contraste del texto cuando el fondo del chat es distinto del tema.
+    final mismatched = onWallpaper != Tx.isDark;
+    final liquidAlpha = mismatched ? .78 : .64;
     final bubbleColor = switch (style) {
       'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
-      'glass' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Colors.white : Colors.white), mine ? .32 : (Tx.isDark ? .12 : .68)),
+      _ when liquid => Tx.alpha(baseBubbleColor, liquidAlpha),
+      'glass' when !highlight => Tx.alpha(mine ? palette.accent : Colors.white, mine ? .32 : (Tx.isDark ? .12 : .68)),
       _ => baseBubbleColor,
     };
     final bubbleBorder = ixReply
@@ -502,7 +509,7 @@ class ChatBubble extends StatelessWidget {
             'glass' => Border.all(color: Colors.white.withAlpha(Tx.isDark ? 45 : 150), width: 1),
             _ => null,
           };
-    final drawTail = style == 'classic' && tailed && !bare && !ixMine && !ixReply;
+    final drawTail = style == 'classic' && !liquid && tailed && !bare && !ixMine && !ixReply;
 
     Widget bubbleBox = AnimatedContainer(
       duration: const Duration(milliseconds: 280),
@@ -514,12 +521,22 @@ class ChatBubble extends StatelessWidget {
       decoration: bare
           ? BoxDecoration(color: highlight ? Tx.alpha(palette.accent, .2) : Colors.transparent, borderRadius: styledRadius)
           : BoxDecoration(
-              gradient: ixMine && !highlight ? Tx.brand : null,
+              gradient: ixMine && !highlight
+                  ? (liquid
+                      ? LinearGradient(
+                          begin: Tx.brand.begin,
+                          end: Tx.brand.end,
+                          colors: [for (final c in Tx.brand.colors) Tx.alpha(c, liquidAlpha)],
+                        )
+                      : Tx.brand)
+                  : null,
               color: ixMine && !highlight ? null : bubbleColor,
               borderRadius: styledRadius,
               border: bubbleBorder,
               boxShadow: [
-                if (ixMine)
+                if (liquid)
+                  ...const <BoxShadow>[]
+                else if (ixMine)
                   BoxShadow(color: Tx.alpha(Tx.brandColors.core, .32), blurRadius: 16, offset: const Offset(0, 6))
                 else if (ixReply)
                   BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 36 : 14), blurRadius: 14, offset: const Offset(0, 4))
@@ -529,6 +546,13 @@ class ChatBubble extends StatelessWidget {
             ),
       child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
     );
+    if (liquid) {
+      bubbleBox = LiquidGlassPane(
+        borderRadius: styledRadius,
+        backdrop: false,
+        child: bubbleBox,
+      );
+    }
     if (overlayMeta || drawTail) {
       bubbleBox = Stack(clipBehavior: Clip.none, children: [
         if (drawTail)

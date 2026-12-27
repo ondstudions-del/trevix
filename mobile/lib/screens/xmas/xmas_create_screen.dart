@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -14,6 +15,7 @@ import '../../core/xmas.dart';
 import '../../widgets/common.dart';
 import 'xmas_tree_screen.dart';
 import 'xmas_widgets.dart';
+import '../../widgets/emoji_text.dart';
 
 /// «Crear publicación de REGALOS DE NAVIDAD»: portada opcional, mensaje, a quién se muestra y vista previa.
 /// Crea el árbol de la temporada y su publicación; al terminar abre el árbol 3D.
@@ -27,7 +29,7 @@ class XmasCreateScreen extends StatefulWidget {
 }
 
 class _XmasCreateScreenState extends State<XmasCreateScreen> {
-  late final _message = TextEditingController(text: widget.initialMessage);
+  late final _message = EmojiEditingController(text: widget.initialMessage);
   XFile? _cover;
   String _visibility = 'public';
   bool _saving = false;
@@ -52,7 +54,11 @@ class _XmasCreateScreenState extends State<XmasCreateScreen> {
   Future<void> _pickCover() async {
     try {
       final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90, maxWidth: 2400);
-      if (f != null && mounted) setState(() => _cover = f);
+      if (f == null || !mounted) return;
+      final editedPath = await editImageBeforeUpload(context, f.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == f.path ? f : XFile(editedPath);
+      setState(() => _cover = editedFile);
     } catch (e) {
       if (mounted) toastError(context, e);
     }

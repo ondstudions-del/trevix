@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../screens/browser/browser_screen.dart';
+import '../widgets/emoji_text.dart';
 import '../widgets/liquid_glass.dart';
 import 'api.dart';
 import 'appearance.dart';
@@ -246,9 +247,10 @@ Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
     child: child,
   );
   if (!liquid) return surface;
-  return BackdropFilter(
-    filter: liquidGlassFilter(sigma: 32),
-    child: surface,
+  return LiquidGlassPane(
+    borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    sigma: 10,
+    child: Padding(padding: padding, child: child),
   );
 }
 
@@ -265,7 +267,7 @@ Future<String?> prompt(
   bool required = true,
   String? message,
 }) {
-  final controller = TextEditingController(text: initial);
+  final TextEditingController controller = obscure ? TextEditingController(text: initial) : EmojiEditingController(text: initial);
   return showModalBottomSheet<String>(
     context: context,
     backgroundColor: Colors.transparent,

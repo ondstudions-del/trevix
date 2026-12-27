@@ -74,7 +74,7 @@ class SendPostScreen extends StatefulWidget {
 
 class _SendPostScreenState extends State<SendPostScreen> {
   final _search = TextEditingController();
-  final _note = TextEditingController();
+  final _note = EmojiEditingController();
   Timer? _debounce;
   List<_Target>? _items;
   Object? _error;

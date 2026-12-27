@@ -24,6 +24,7 @@ import 'live_glass.dart';
 import 'live_obs_sheet.dart';
 import 'obs_copy_field.dart';
 import 'livekit_room_screen.dart';
+import '../../widgets/emoji_text.dart';
 
 const _liveCategories = ['Gaming', 'Música', 'Charla', 'Belleza', 'Deportes', 'Otro'];
 
@@ -39,8 +40,8 @@ class StreamStudioScreen extends StatefulWidget {
 typedef LiveSetupScreen = StreamStudioScreen;
 
 class _StreamStudioScreenState extends State<StreamStudioScreen> {
-  final _title = TextEditingController();
-  final _description = TextEditingController();
+  final _title = EmojiEditingController();
+  final _description = EmojiEditingController();
   final _hashtags = TextEditingController();
   String _category = _liveCategories.first;
   String _liveMode = 'camera';

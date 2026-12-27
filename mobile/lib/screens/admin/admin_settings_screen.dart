@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/settings_tiles.dart';
+import '../../widgets/emoji_text.dart';
 
 class AdminSettingsScreen extends StatefulWidget {
   const AdminSettingsScreen({super.key});
@@ -21,7 +22,7 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
   Json? _data;
   Object? _error;
   bool _busy = false;
-  final _announcement = TextEditingController();
+  final _announcement = EmojiEditingController();
 
   @override
   void initState() {

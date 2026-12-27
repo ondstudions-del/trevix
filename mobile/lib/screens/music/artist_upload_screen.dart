@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -14,6 +15,7 @@ import '../../core/nav.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Envío de una canción a revisión (POST me/music, multipart).
 class ArtistUploadScreen extends StatefulWidget {
@@ -24,9 +26,9 @@ class ArtistUploadScreen extends StatefulWidget {
 }
 
 class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
-  final _title = TextEditingController();
-  final _featuring = TextEditingController();
-  final _lyrics = TextEditingController();
+  final _title = EmojiEditingController();
+  final _featuring = EmojiEditingController();
+  final _lyrics = EmojiEditingController();
   String? _genre;
   bool _explicit = false;
   bool _rights = false;
@@ -75,7 +77,11 @@ class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
   Future<void> _pickCover() async {
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: 1400);
-      if (file != null && mounted) setState(() => _cover = file);
+      if (file == null || !mounted) return;
+      final editedPath = await editImageBeforeUpload(context, file.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == file.path ? file : XFile(editedPath);
+      setState(() => _cover = editedFile);
     } catch (_) {
       if (mounted) toast(context, tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'), error: true);
     }

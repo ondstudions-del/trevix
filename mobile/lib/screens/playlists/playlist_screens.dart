@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -268,7 +269,10 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
     try {
       final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1800);
       if (file == null || !mounted) return;
-      final res = await api.upload('playlists/${_playlist.id}/cover', files: [Upload('cover', file.path, filename: file.name)]);
+      final editedPath = await editImageBeforeUpload(context, file.path);
+      if (editedPath == null || !mounted) return;
+      final editedFile = editedPath == file.path ? file : XFile(editedPath);
+      final res = await api.upload('playlists/${_playlist.id}/cover', files: [Upload('cover', editedFile.path, filename: editedFile.name)]);
       if (mounted) setState(() => _playlist = Playlist.fromJson(res.map));
       if (mounted) toast(context, tr('Portada actualizada.'));
     } catch (e) {
@@ -440,8 +444,8 @@ class _PlaylistScreenState extends State<PlaylistScreen> {
 
 /// Crea una lista de reproducción o cambia su nombre y descripción. Devuelve la lista guardada o null.
 Future<Playlist?> editPlaylist(BuildContext context, {Playlist? existing}) {
-  final title = TextEditingController(text: existing?.title ?? '');
-  final description = TextEditingController(text: existing?.description ?? '');
+  final title = EmojiEditingController(text: existing?.title ?? '');
+  final description = EmojiEditingController(text: existing?.description ?? '');
   var busy = false;
   String? error;
   String? coverFile;
@@ -456,9 +460,11 @@ Future<Playlist?> editPlaylist(BuildContext context, {Playlist? existing}) {
         Future<void> pickCover() async {
           try {
             final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1800);
-            if (file == null) return;
+            if (file == null || !ctx.mounted) return;
+            final edited = await editImageBeforeUpload(ctx, file.path);
+            if (edited == null || !ctx.mounted) return;
             setSheet(() {
-              coverFile = file.path;
+              coverFile = edited;
               coverPreviewUrl = null;
             });
           } catch (_) {

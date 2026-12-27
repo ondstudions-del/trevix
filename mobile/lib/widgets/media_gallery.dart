@@ -48,7 +48,11 @@ class PhoneGallery extends StatefulWidget {
     this.maxSelect,
     this.onPickMany,
     this.confirmLabel,
+    this.exclusiveVideos = false,
   });
+
+  /// Un video se elige solo; las fotos pueden elegirse varias.
+  final bool exclusiveVideos;
 
   final ValueChanged<GalleryPick> onPick;
   final bool videosOnly;
@@ -196,6 +200,17 @@ class _PhoneGalleryState extends State<PhoneGallery> {
   Future<void> _pick(AssetEntity a) async {
     if (_resolving != null) return;
     if (_multi) {
+      if (widget.exclusiveVideos && !_chosen.contains(a)) {
+        if (_tooLong(a)) {
+          toast(context, tr('El video puede durar como mucho {length}.', {'length': clockText(widget.maxVideoSeconds!)}), error: true);
+          return;
+        }
+        final hasVideo = _chosen.any((x) => x.type == AssetType.video);
+        if (_chosen.isNotEmpty && (hasVideo || a.type == AssetType.video)) {
+          toast(context, tr('Un video va solo: quita las imágenes para añadirlo.'), error: true);
+          return;
+        }
+      }
       setState(() {
         if (!_chosen.remove(a)) {
           if (_chosen.length >= widget.maxSelect!) {
@@ -253,6 +268,22 @@ class _PhoneGalleryState extends State<PhoneGallery> {
   Future<void> _systemPicker() async {
     try {
       final picker = ImagePicker();
+      if (_multi && widget.exclusiveVideos) {
+        final files = await picker.pickMultipleMedia(maxWidth: 2048, imageQuality: 90);
+        if (files.isEmpty || !mounted) return;
+        final videos = files.where((f) => GalleryResolver.looksLikeVideo(f.path)).toList();
+        if (videos.isNotEmpty) {
+          if (files.length > 1) {
+            toast(context, tr('Un video va solo: quita las imágenes para añadirlo.'), error: true);
+            return;
+          }
+          final f = videos.first;
+          widget.onPickMany!([GalleryPick(path: f.path, isVideo: true, seconds: await VideoInfoReader.seconds(f.path))]);
+          return;
+        }
+        widget.onPickMany!([for (final f in files.take(widget.maxSelect!)) GalleryPick(path: f.path, isVideo: false)]);
+        return;
+      }
       if (_multi) {
         final files = await picker.pickMultiImage(maxWidth: 2048, imageQuality: 90, limit: widget.maxSelect! < 2 ? 2 : widget.maxSelect);
         if (files.isEmpty || !mounted) return;
@@ -366,7 +397,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
           padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.of(context).padding.bottom + 10),
           child: Row(children: [
             Expanded(
-              child: Text(tr('{count} de {max} fotos', {'count': '${_chosen.length}', 'max': '${widget.maxSelect}'}),
+              child: Text(tr(widget.exclusiveVideos ? '{count} de {max} archivos' : '{count} de {max} fotos', {'count': '${_chosen.length}', 'max': '${widget.maxSelect}'}),
                   style: TxDark.body(14, weight: FontWeight.w600)),
             ),
             FilledButton(
@@ -456,6 +487,21 @@ class _PhoneGalleryState extends State<PhoneGallery> {
             child: Text(tr('Elegir con el selector del sistema'), style: TxDark.body(14, weight: FontWeight.w600, color: Tx.purple300)),
           ),
           TextButton(onPressed: _start, child: Text(tr('Reintentar'), style: TxDark.body(14, color: Colors.white70))),
+          if (widget.leading.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tile in widget.leading)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(Tx.radiusMd),
+                    child: SizedBox(width: 100, height: 100, child: tile),
+                  ),
+              ],
+            ),
+          ],
         ]),
       ),
     );

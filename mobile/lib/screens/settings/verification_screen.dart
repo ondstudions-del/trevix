@@ -14,6 +14,7 @@ import '../../widgets/settings_tiles.dart';
 import '../wallet/wallet_screen.dart';
 import 'account_status_screen.dart';
 import 'permissions_screen.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Verificado: requisitos orgánicos o vía de pago anual (me/verification).
 class VerificationScreen extends StatefulWidget {
@@ -24,8 +25,8 @@ class VerificationScreen extends StatefulWidget {
 }
 
 class _VerificationScreenState extends State<VerificationScreen> {
-  final _name = TextEditingController();
-  final _note = TextEditingController();
+  final _name = EmojiEditingController();
+  final _note = EmojiEditingController();
   Json? _data;
   Object? _error;
   String? _category;

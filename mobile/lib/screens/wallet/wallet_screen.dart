@@ -23,6 +23,7 @@ import '../../widgets/paged_view.dart';
 import '../../widgets/settings_tiles.dart';
 import '../ads/ads_screen.dart';
 import 'gifts_screen.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Ajustes › Monedero: saldo en USD, recargas con comprobante, retiros de lo ganado y movimientos (me/wallet).
 class WalletScreen extends StatefulWidget {
@@ -349,7 +350,7 @@ class TopupScreen extends StatefulWidget {
 class _TopupScreenState extends State<TopupScreen> {
   final _amount = TextEditingController();
   final _reference = TextEditingController();
-  final _note = TextEditingController();
+  final _note = EmojiEditingController();
   late final List<Json> _methods = asList(widget.summary['methods'], (j) => j);
   late Json? _method = _methods.length == 1 ? _methods.first : null;
   XFile? _proof;

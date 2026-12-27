@@ -25,6 +25,21 @@ class TwemojiEmoji extends StatelessWidget {
             cacheHeight: px,
             filterQuality: FilterQuality.medium,
             gaplessPlayback: true,
+            frameBuilder: (_, image, frame, synchronous) {
+              if (synchronous || frame != null) return image;
+              return SizedBox(
+                width: size,
+                height: size,
+                child: FittedBox(
+                  child: Text(
+                    emoji,
+                    style: emojiGlyphStyle(fontSize: size).copyWith(
+                      fontFamilyFallback: const ['Apple Color Emoji', 'Noto Color Emoji', 'Segoe UI Emoji', 'Twemoji'],
+                    ),
+                  ),
+                ),
+              );
+            },
             errorBuilder: (_, __, ___) => Text(emoji, style: emojiGlyphStyle(fontSize: size), textAlign: TextAlign.center),
           );
     if (opacity >= 1) return child;

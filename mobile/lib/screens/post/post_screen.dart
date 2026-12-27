@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -28,6 +29,7 @@ import '../../widgets/post_translation.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/skeleton.dart';
+import '../../widgets/emoji_text.dart';
 
 class PostScreen extends StatefulWidget {
   const PostScreen({super.key, required this.postId, this.initial, this.focusComment = false});
@@ -45,7 +47,7 @@ class _PostScreenState extends State<PostScreen> {
   Object? _error;
   bool _deleted = false;
   late final Paged<Comment> _comments = Paged<Comment>('posts/${widget.postId}/comments', Comment.fromJson);
-  final _input = TextEditingController();
+  final _input = EmojiEditingController();
   final _focus = FocusNode();
   Comment? _replyTo;
   Gif? _gif;
@@ -89,11 +91,20 @@ class _PostScreenState extends State<PostScreen> {
   Future<void> _pickPhoto() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: 1600);
     if (file != null && mounted) {
+      final edited = await editImageBeforeUpload(context, file.path);
+      if (edited == null || !mounted) return;
       setState(() {
-        _photo = file;
+        _photo = edited == file.path ? file : XFile(edited);
         _gif = null;
       });
     }
+  }
+
+  Future<void> _reeditPhoto() async {
+    final photo = _photo;
+    if (photo == null) return;
+    final edited = await editImageBeforeUpload(context, photo.path);
+    if (edited != null && mounted) setState(() => _photo = XFile(edited));
   }
 
   Future<void> _send() async {
@@ -191,7 +202,7 @@ class _PostScreenState extends State<PostScreen> {
   }
 
   Future<void> _editComment(Comment c) async {
-    final controller = TextEditingController(text: c.body);
+    final controller = EmojiEditingController(text: c.body);
     final next = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -328,9 +339,12 @@ class _PostScreenState extends State<PostScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Stack(alignment: Alignment.topRight, children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(Tx.radiusSm),
-                child: Image.file(File(photo.path), width: 120, height: 120, fit: BoxFit.cover),
+              GestureDetector(
+                onTap: _reeditPhoto,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(Tx.radiusSm),
+                  child: Image.file(File(photo.path), width: 120, height: 120, fit: BoxFit.cover),
+                ),
               ),
               GestureDetector(
                 onTap: () => setState(() => _photo = null),

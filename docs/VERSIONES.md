@@ -9,6 +9,31 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.20 (compilación de Android 239)
+- Las partículas de las publicaciones ocultas se mueven suavemente.
+- Nueva pantalla para crear publicaciones, más ordenada, con una sola galería para fotos, videos, cámara y collage.
+- Editor común para fotos, videos, collages y fotos animadas antes de subirlos a publicaciones, historias, chats, Reels y comentarios.
+- Nueva barra de carga al publicar, con miniatura, etapa, porcentaje y acceso al borrador si falla.
+
+## UNIVERSE 6.0.19 (compilación de Android 238)
+- Animaciones más fluidas en el vidrio líquido, los botones y la barra inferior.
+- Texto de las publicaciones más legible y expansión suave de los textos largos.
+- Las publicaciones ocultas muestran partículas estáticas tomadas del propio contenido, que se dispersan al tocarlas.
+- Las publicaciones temporales del feed se muestran en una burbuja discontinua con el tiempo restante.
+
+## UNIVERSE 6.0.18 (compilación de Android 237)
+- Toda la app respeta el ajuste de Liquid glass de Apariencia y accesibilidad. Al desactivarlo, se muestra el diseño original.
+
+## UNIVERSE 6.0.17 (compilación de Android 236)
+- El feed se actualiza al tirar hacia abajo con el mismo indicador del perfil.
+- En las publicaciones, el @usuario va debajo del nombre. La comunidad, la hora y la marca de editado aparecen junto al nombre.
+- Vidrio líquido en la lista de chats y en las conversaciones.
+
+## UNIVERSE 6.0.16 (compilación de Android 235)
+- Al tocar un video del feed, Reels continúa con el mismo reproductor y activa el audio, aunque el video todavía estuviera cargando. Al volver al feed, el video sigue en silencio.
+- Los campos de escritura muestran los emojis insertados con las mismas imágenes del selector.
+- Vidrio líquido con refracción en los bordes para los botones de Reels, búsqueda y mensajes y para la barra inferior. El menú superior del inicio es transparente.
+
 ## UNIVERSE 6.0.15 (compilación de Android 234)
 - Liquid glass propio: cristal claro, el fondo se lee y el filo es fino, con un toque del degradado TREVIX. Sin brillo que recorra las barras.
 - Las sugerencias del feed siguen el formato de Threads: foto grande, seguidores, amigos en común y el botón Seguir.

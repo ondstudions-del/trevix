@@ -11,7 +11,11 @@ import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../core/appearance.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/media_gallery.dart';
+import '../../widgets/story_layers.dart' show storyFilter;
+import '../editor/media_editor_screen.dart' show mediaEditFilters;
 
 /// Diseños del collage: rectángulos en fracciones del lienzo 9:16 (izquierda, arriba, ancho, alto).
 const collageLayouts = <List<Rect>>[
@@ -35,7 +39,14 @@ const collageLayouts = <List<Rect>>[
 const _maxPhotos = 6;
 
 /// Bordes: separación (en fracción del ancho) y color.
-const _borders = <(double, Color)>[(0, Colors.black), (.008, Colors.white), (.02, Colors.white), (.012, Colors.black)];
+const _borders = <(double, Color)>[
+  (0, Colors.black),
+  (.008, Colors.white),
+  (.02, Colors.white),
+  (.012, Colors.black),
+  (.03, Colors.black),
+  (.02, Tx.purple),
+];
 
 /// Encuadre de una foto dentro de su casilla: acercamiento y desplazamiento (−1 a 1 de lo que sobra por lado).
 class _Frame {
@@ -47,7 +58,10 @@ class _Frame {
 /// o se quita tocándola y se encuadra arrastrando y pellizcando. «Siguiente» la convierte en una sola imagen
 /// 1080×1920 que sigue en el editor de historias (textos, stickers, música y filtros) como cualquier foto.
 class StoryCollageScreen extends StatefulWidget {
-  const StoryCollageScreen({super.key});
+  const StoryCollageScreen({super.key, this.initialAspect = 9 / 16, this.initialPhotos = const []});
+
+  final double initialAspect;
+  final List<String> initialPhotos;
 
   @override
   State<StoryCollageScreen> createState() => _StoryCollageScreenState();
@@ -64,12 +78,30 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
   int? _active;
   bool _exporting = false;
   double _startZoom = 1;
+  late double _aspect = widget.initialAspect;
+  int _filter = 0;
+  int? _swapFrom;
 
   List<Rect> get _cells => collageLayouts[_layout];
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialPhotos.take(_maxPhotos).toList();
+    if (initial.length >= 2) {
+      final fit = collageLayouts.indexWhere((l) => l.length == initial.length);
+      if (fit >= 0) _layout = fit;
+      for (var i = 0; i < initial.length; i++) {
+        _photos[i] = initial[i];
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        for (final p in initial) {
+          _measure(p);
+        }
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _addPhotos(initial: true));
   }
 
@@ -164,6 +196,22 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
       });
 
   void _onCellTap(int index) {
+    final from = _swapFrom;
+    if (from != null) {
+      setState(() {
+        if (from != index) {
+          final photo = _photos[from];
+          _photos[from] = _photos[index];
+          _photos[index] = photo;
+          final frame = _frames[from];
+          _frames[from] = _frames[index];
+          _frames[index] = frame;
+        }
+        _swapFrom = null;
+        _active = index;
+      });
+      return;
+    }
     if (_photos[index] == null) {
       _replace(index);
       return;
@@ -174,6 +222,7 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
     }
     actionSheet(context, [
       SheetAction(tr('Cambiar foto'), CupertinoIcons.photo, () => _replace(index)),
+      SheetAction(tr('Intercambiar con otra'), CupertinoIcons.arrow_right_arrow_left, () => setState(() => _swapFrom = index)),
       SheetAction(tr('Volver a encuadrar'), CupertinoIcons.arrow_counterclockwise, () => setState(() => _frames[index] = _Frame())),
       SheetAction(tr('Quitar foto'), CupertinoIcons.trash, () => _removeAt(index), destructive: true),
     ]);
@@ -222,7 +271,7 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return TxDark.scope(context, Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(children: [
@@ -243,14 +292,22 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                child: AspectRatio(aspectRatio: 9 / 16, child: RepaintBoundary(key: _canvas, child: _collage())),
+                child: AspectRatio(
+                  aspectRatio: _aspect,
+                  child: RepaintBoundary(
+                    key: _canvas,
+                    child: storyFilter(mediaEditFilters[_filter].$1) == null
+                        ? _collage()
+                        : ColorFiltered(colorFilter: storyFilter(mediaEditFilters[_filter].$1)!, child: _collage()),
+                  ),
+                ),
               ),
             ),
           ),
           _tools(),
         ]),
       ),
-    );
+    ));
   }
 
   Widget _collage() {
@@ -360,13 +417,40 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
             ]),
           ),
         );
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      if (_active != null && _photos[_active!] != null)
+    final content = Column(mainAxisSize: MainAxisSize.min, children: [
+      if (_swapFrom != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(tr('Toca la foto con la que quieres intercambiarla.'), textAlign: TextAlign.center,
+              style: TxDark.body(12, color: Colors.white)),
+        )
+      else if (_active != null && _photos[_active!] != null)
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(tr('Arrastra o pellizca para encuadrar. Toca otra vez para cambiarla o quitarla.'),
               textAlign: TextAlign.center, style: TxDark.body(12, color: Colors.white70)),
         ),
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (final f in const <(String, double)>[('9:16', 9 / 16), ('1:1', 1), ('4:5', .8)])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: GestureDetector(
+                onTap: () => setState(() => _aspect = f.$2),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                  decoration: BoxDecoration(
+                    gradient: (_aspect - f.$2).abs() < .001 ? Tx.brand : null,
+                    color: (_aspect - f.$2).abs() < .001 ? null : TxDark.surface3,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(f.$1, style: TxDark.body(13, weight: FontWeight.w600)),
+                ),
+              ),
+            ),
+        ]),
+      ),
       SizedBox(
         height: 64,
         child: ListView(
@@ -411,8 +495,21 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
           tool(CupertinoIcons.photo_on_rectangle, tr('Fotos'), () => _addPhotos()),
           tool(CupertinoIcons.square, tr('Bordes'), () => setState(() => _border = (_border + 1) % _borders.length), active: _border != 0),
           tool(CupertinoIcons.app, tr('Esquinas'), () => setState(() => _rounded = !_rounded), active: _rounded),
+          tool(
+            CupertinoIcons.circle_lefthalf_fill,
+            _filter == 0 ? tr('Filtros') : tr(mediaEditFilters[_filter].$2),
+            () => setState(() => _filter = (_filter + 1) % mediaEditFilters.length),
+            active: _filter != 0,
+          ),
         ]),
       ),
     ]);
+    if (Appearance.instance.liquidGlass) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: LiquidGlassPane(borderRadius: BorderRadius.circular(24), child: content),
+      );
+    }
+    return content;
   }
 }

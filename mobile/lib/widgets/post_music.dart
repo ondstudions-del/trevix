@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
@@ -288,12 +289,33 @@ class _CoverVinylState extends State<_CoverVinyl> with SingleTickerProviderState
 
 /// Nota corta de solo texto, con el marco discontinuo.
 class PostNoteBubble extends StatelessWidget {
-  const PostNoteBubble({super.key, required this.child});
+  const PostNoteBubble({super.key, required this.child, this.temporary = false});
 
   final Widget child;
+  final bool temporary;
 
   @override
   Widget build(BuildContext context) {
+    if (temporary) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(58, 6, 16, 0),
+        child: SizedBox(
+          width: double.infinity,
+          child: CustomPaint(
+            painter: _TemporaryBubblePainter(
+              fill: Appearance.instance.liquidGlass
+                  ? Tx.alpha(Tx.isDark ? Colors.white : Tx.text, Tx.isDark ? .07 : .045)
+                  : (Tx.isDark ? Tx.surface2 : Tx.surface3),
+              border: Tx.alpha(Tx.text, Appearance.instance.highContrast ? .8 : .42),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: CustomPaint(
@@ -305,6 +327,113 @@ class PostNoteBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TemporaryBubblePainter extends CustomPainter {
+  const _TemporaryBubblePainter({required this.fill, required this.border});
+
+  final Color fill;
+  final Color border;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final r = math.min(26.0, math.min(w, h) / 2);
+    final tailTop = math.min(7.0, r * .35);
+    final tailBottom = math.min(19.0, h * .5);
+    // Burbuja con una punta superior izquierda que señala al avatar.
+    final path = Path()
+      ..moveTo(r, 0)
+      ..lineTo(w - r, 0)
+      ..arcToPoint(Offset(w, r), radius: Radius.circular(r))
+      ..lineTo(w, h - r)
+      ..arcToPoint(Offset(w - r, h), radius: Radius.circular(r))
+      ..lineTo(r, h)
+      ..arcToPoint(Offset(0, h - r), radius: Radius.circular(r))
+      ..lineTo(0, math.max(r, tailBottom))
+      ..lineTo(0, tailBottom)
+      ..lineTo(-7, tailTop + 1)
+      ..lineTo(math.min(r, 10), tailTop * .25)
+      ..quadraticBezierTo(math.min(r, 16), 0, r, 0)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = fill);
+    final stroke = Paint()
+      ..color = border
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    for (final metric in path.computeMetrics()) {
+      final count = math.max(1, (metric.length / 11).round());
+      final step = metric.length / count;
+      for (var i = 0; i < count; i++) {
+        canvas.drawPath(metric.extractPath(i * step, i * step + step * .58), stroke);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TemporaryBubblePainter old) => old.fill != fill || old.border != border;
+}
+
+/// Icono de burbuja discontinua para el tiempo restante de una publicación temporal.
+class TemporaryPostIcon extends StatelessWidget {
+  const TemporaryPostIcon({super.key, this.size = 23});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        size: Size.square(size),
+        painter: _TemporaryIconPainter(Tx.muted),
+      );
+}
+
+class _TemporaryIconPainter extends CustomPainter {
+  const _TemporaryIconPainter(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 24, size.height / 24);
+    final path = Path()
+      ..moveTo(7, 3.5)
+      ..lineTo(16, 3.5)
+      ..quadraticBezierTo(21, 3.5, 21, 8.5)
+      ..lineTo(21, 13)
+      ..quadraticBezierTo(21, 18, 16, 18)
+      ..lineTo(10, 18)
+      ..lineTo(5, 21.5)
+      ..lineTo(5.5, 17.5)
+      ..quadraticBezierTo(3, 16.5, 3, 13)
+      ..lineTo(3, 8.5)
+      ..quadraticBezierTo(3, 3.5, 7, 3.5)
+      ..close();
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.8
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final m in path.computeMetrics()) {
+      const count = 9;
+      final step = m.length / count;
+      for (var i = 0; i < count; i++) {
+        canvas.drawPath(m.extractPath(i * step, i * step + step * .62), paint);
+      }
+    }
+    final dot = Paint()..color = color;
+    for (final x in [8.0, 12.0, 16.0]) {
+      canvas.drawCircle(Offset(x, 10.7), 1.15, dot);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TemporaryIconPainter old) => old.color != color;
 }
 
 class _DashPainter extends CustomPainter {

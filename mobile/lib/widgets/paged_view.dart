@@ -77,8 +77,9 @@ class _PagedViewState<T> extends State<PagedView<T>> {
         cacheExtent: 600,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
+          // El control debe ser el primer sliver para recibir el gesto de tirar.
+          TxSliverRefresh(onRefresh: _refresh, topOffset: widget.topInset),
           if (widget.topInset > 0) SliverToBoxAdapter(child: SizedBox(height: widget.topInset)),
-          TxSliverRefresh(onRefresh: _refresh),
           ...widget.header,
           ListenableBuilder(
             listenable: widget.paged,

@@ -19,8 +19,10 @@ import '../../core/theme.dart';
 import '../../core/video_render.dart';
 import '../../core/video_tools.dart';
 import '../../widgets/common.dart';
-import '../../widgets/media_gallery.dart';
+import '../../widgets/media_gallery.dart' show LiveBadge;
 import 'reel_draft.dart';
+import '../editor/media_editor_screen.dart';
+import '../editor/media_library_screen.dart';
 
 const reelMaxPhotos = 8;
 const _aspect = 9 / 16;
@@ -71,7 +73,42 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
       _measure(e.path);
     }
     _ticker.start();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncLivePreview());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _syncLivePreview();
+      if (mounted && _items.isNotEmpty) await _editPhotos(0);
+    });
+  }
+
+  ReelPhotoItem _reelPhoto(EditedMedia e) {
+    if (e.isVideo && e.poster != null) return ReelPhotoItem(path: e.poster!, livePath: e.path);
+    return ReelPhotoItem(path: e.path, livePath: e.livePath);
+  }
+
+  Future<void> _editPhotos(int index) async {
+    if (_busy || index < 0 || index >= _items.length) return;
+    _live?.pause();
+    final edited = await editMedia(
+      context,
+      [for (final e in _items) MediaEditItem(path: e.path, livePath: e.livePath)],
+      preserveLive: true,
+      initialIndex: index,
+    );
+    if (!mounted) return;
+    if (edited != null && edited.length == _items.length) {
+      setState(() {
+        var addedLive = false;
+        for (var i = 0; i < edited.length; i++) {
+          final next = _reelPhoto(edited[i]);
+          if (next.hasLive && next.livePath != _items[i].livePath) addedLive = true;
+          _items[i] = next;
+          _measure(_items[i].path);
+        }
+        if (addedLive && _mode == 'static') _mode = 'live';
+        if (!_items.any((e) => e.hasLive)) _mode = 'static';
+      });
+      _liveSlot = -1;
+      _restart();
+    }
   }
 
   @override
@@ -147,34 +184,24 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
       toast(context, tr('Puedes usar como mucho {max} fotos.', {'max': reelMaxPhotos}));
       return;
     }
-    final picked = await showModalBottomSheet<List<ReelPhotoItem>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.black,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * .88,
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
-            child: Row(children: [
-              Expanded(child: Text(tr('Elige más fotos'), style: TxDark.display(18))),
-              IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(CupertinoIcons.xmark, color: Colors.white)),
-            ]),
-          ),
-          Expanded(
-            child: PhoneGallery(
-              photosOnly: true,
-              maxSelect: room,
-              onPickMany: (picks) => Navigator.pop(ctx, [for (final p in picks) ReelPhotoItem.fromPick(p)]),
-              onPick: (p) => Navigator.pop(ctx, [ReelPhotoItem.fromPick(p)]),
-            ),
-          ),
-        ]),
-      ),
+    final library = await openMediaLibrary(
+      context,
+      maxSelect: room,
+      photosOnly: true,
+      collageAspect: 9 / 16,
+      title: tr('Elige más fotos'),
     );
-    if (picked == null || picked.isEmpty || !mounted) return;
+    if (library == null || library.items.isEmpty || !mounted) return;
+    final edited = await editMedia(
+      context,
+      [for (final p in library.items.take(room)) MediaEditItem.fromPick(p)],
+      preserveLive: true,
+      confirmLabel: tr('Añadir'),
+    );
+    if (edited == null || edited.isEmpty || !mounted) return;
+    final picked = [for (final e in edited) _reelPhoto(e)];
     setState(() {
+      if (picked.any((e) => e.hasLive) && _mode == 'static') _mode = 'live';
       for (final e in picked.take(reelMaxPhotos - _items.length)) {
         _items.add(e);
         _measure(e.path);
@@ -383,7 +410,11 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
                   ),
                 ]),
               ),
-              const SizedBox(width: 48),
+              IconButton(
+                onPressed: _busy || _items.isEmpty ? null : () => _editPhotos(_slot),
+                icon: const Icon(CupertinoIcons.slider_horizontal_3, color: Colors.white),
+                tooltip: tr('Editar fotos'),
+              ),
             ]),
           ),
           Expanded(
@@ -453,9 +484,12 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: Stack(clipBehavior: Clip.none, children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image(image: ResizeImage(FileImage(File(_items[i].path)), width: 160), width: 56, height: 70, fit: BoxFit.cover),
+                    GestureDetector(
+                      onTap: _busy ? null : () => _editPhotos(i),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image(image: ResizeImage(FileImage(File(_items[i].path)), width: 160), width: 56, height: 70, fit: BoxFit.cover),
+                      ),
                     ),
                     if (_items[i].hasLive)
                       const Positioned(left: 4, top: 4, child: LiveBadge(small: true)),

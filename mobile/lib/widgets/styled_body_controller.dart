@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/twemoji.dart';
+import 'emoji_text.dart';
 import 'rich_body.dart';
 
 /// Texto del compositor con negrita/cursiva en vivo (sin asteriscos visibles).
@@ -14,6 +16,15 @@ class StyledBodyController extends TextEditingController {
     _marks = List.of(marks);
     _prev = plain;
     addListener(_onEdit);
+    if (!TwemojiCatalog.loaded) {
+      TwemojiCatalog.ready.addListener(_catalogReady);
+      TwemojiCatalog.ensureLoaded();
+    }
+  }
+
+  void _catalogReady() {
+    TwemojiCatalog.ready.removeListener(_catalogReady);
+    notifyListeners();
   }
 
   List<TextMark> _marks = [];
@@ -194,6 +205,9 @@ class StyledBodyController extends TextEditingController {
     final base = style ?? const TextStyle();
     final t = text;
     if (t.isEmpty || _marks.isEmpty) {
+      if (t.isNotEmpty && emojiRun.hasMatch(t)) {
+        return TextSpan(style: base, children: editableEmojiSpans(t, style: base));
+      }
       return TextSpan(style: base, text: t);
     }
     final points = <int>{0, t.length};
@@ -209,19 +223,18 @@ class StyledBodyController extends TextEditingController {
       if (a >= b) continue;
       final bold = _marks.any((m) => m.bold && m.start <= a && m.end >= b);
       final italic = _marks.any((m) => !m.bold && m.start <= a && m.end >= b);
-      children.add(TextSpan(
-        text: t.substring(a, b),
-        style: base.copyWith(
-          fontWeight: bold ? FontWeight.w800 : null,
-          fontStyle: italic ? FontStyle.italic : null,
-        ),
-      ));
+      final segmentStyle = base.copyWith(
+        fontWeight: bold ? FontWeight.w800 : null,
+        fontStyle: italic ? FontStyle.italic : null,
+      );
+      children.addAll(editableEmojiSpans(t.substring(a, b), style: segmentStyle));
     }
     return TextSpan(style: base, children: children);
   }
 
   @override
   void dispose() {
+    TwemojiCatalog.ready.removeListener(_catalogReady);
     removeListener(_onEdit);
     super.dispose();
   }

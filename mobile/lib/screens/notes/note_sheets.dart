@@ -86,7 +86,7 @@ class _ComposerSheet extends StatefulWidget {
 }
 
 class _ComposerSheetState extends State<_ComposerSheet> {
-  late final _text = TextEditingController(text: widget.current?.body ?? '');
+  late final _text = EmojiEditingController(text: widget.current?.body ?? '');
   late String _audience = widget.current?.audience ?? 'followers';
   late Gif? _sticker = widget.current?.sticker;
   late PickedSong? _song = _currentSong();
@@ -360,7 +360,7 @@ class _NoteSheet extends StatefulWidget {
 }
 
 class _NoteSheetState extends State<_NoteSheet> {
-  final _reply = TextEditingController();
+  final _reply = EmojiEditingController();
   bool _sending = false;
   bool _liking = false;
   late int? _likes = n.likes;

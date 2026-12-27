@@ -14,6 +14,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../core/twemoji.dart';
 import 'emoji_text.dart';
+import 'chat_glass.dart';
 import 'liquid_glass.dart';
 import 'twemoji_emoji.dart';
 import 'tx_icon.dart';
@@ -411,7 +412,10 @@ class GradientButton extends StatelessWidget {
     final enabled = onPressed != null && !loading;
     final radius = BorderRadius.circular(height / 2.6);
     final liquid = Appearance.instance.liquidGlass;
-    return AnimatedOpacity(
+    return LiquidGlassPress(
+      compress: true,
+      enabled: enabled,
+      child: AnimatedOpacity(
       duration: const Duration(milliseconds: 180),
       opacity: enabled ? 1 : .55,
       child: Container(
@@ -446,6 +450,7 @@ class GradientButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -499,14 +504,17 @@ class SoftButton extends StatelessWidget {
         ),
       ),
     );
-    if (!liquid) return button;
-    return LiquidGlass(borderRadius: radius, child: button);
+    return LiquidGlassPress(
+      compress: true,
+      enabled: !loading && onPressed != null,
+      child: liquid ? LiquidGlass(borderRadius: radius, child: button) : button,
+    );
   }
 }
 
 /// Botón redondo de icono con contador opcional.
 class IconBadgeButton extends StatelessWidget {
-  const IconBadgeButton({super.key, this.icon, this.glyph, this.count = 0, this.onTap, this.size = 24})
+  const IconBadgeButton({super.key, this.icon, this.glyph, this.count = 0, this.onTap, this.size = 24, this.liquidGlass = false})
       : assert(icon != null || glyph != null);
 
   final IconData? icon;
@@ -514,6 +522,7 @@ class IconBadgeButton extends StatelessWidget {
   final int count;
   final VoidCallback? onTap;
   final double size;
+  final bool liquidGlass;
 
   @override
   Widget build(BuildContext context) {
@@ -531,20 +540,35 @@ class IconBadgeButton extends StatelessWidget {
         height: 40,
         margin: liquid ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 3),
         decoration: BoxDecoration(
-          color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .28) : Tx.alpha(Tx.text, .06),
+          color: liquid ? Colors.transparent : Tx.alpha(Tx.text, .06),
           shape: BoxShape.circle,
-          border: liquid ? Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .28 : .62), width: 0.8) : Border.all(color: Tx.border),
+          border: liquid ? null : Border.all(color: Tx.border),
         ),
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
           if (glyph != null) TxIcon(glyph!, size: size * .88, stroke: 2) else Icon(icon, size: size * .9, color: Tx.text),
-          if (count > 0) Positioned(right: -5, top: -5, child: CountBadge(count)),
+          if (count > 0 && !liquid) Positioned(right: -5, top: -5, child: CountBadge(count)),
         ]),
       ),
     );
-    if (!liquid) return button;
+    if (!liquid) return LiquidGlassPress(compress: true, enabled: onTap != null, child: button);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3),
-      child: LiquidGlass(borderRadius: BorderRadius.circular(20), child: button),
+      child: LiquidGlassPress(
+        enabled: onTap != null,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            LiquidGlass(refraction: liquidGlass, borderRadius: BorderRadius.circular(20), sigma: 5, child: button),
+            // El contador queda fuera del recorte circular para no cortarse.
+            if (count > 0)
+              Positioned(
+                right: -2,
+                top: -2,
+                child: IgnorePointer(child: CountBadge(count)),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -601,8 +625,10 @@ class PillChip extends StatelessWidget {
         ]),
       ),
     );
-    if (!liquid) return chip;
-    return LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip);
+    return LiquidGlassPress(
+      compress: true,
+      child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
+    );
   }
 }
 
@@ -646,7 +672,15 @@ class Panel extends StatelessWidget {
 
 /// Barra superior de vidrio para las pantallas internas.
 class GlassBar extends StatelessWidget implements PreferredSizeWidget {
-  const GlassBar({super.key, this.title, this.titleWidget, this.actions = const [], this.leading, this.bottom, this.showBack = true});
+  const GlassBar({super.key, this.title, this.titleWidget, this.actions = const [], this.leading, this.bottom, this.showBack = true, this.transparent = false, this.liquid = false, this.liquidTitle = false, this.liquidTint});
+
+  final Color? liquidTint;
+
+  final bool transparent;
+
+  /// Barra transparente con controles de vidrio líquido (chats y conversaciones).
+  final bool liquid;
+  final bool liquidTitle;
 
   final String? title;
   final Widget? titleWidget;
@@ -661,7 +695,7 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = showBack && Navigator.of(context).canPop();
-    final liquid = Appearance.instance.liquidGlass;
+    final liquid = this.liquid && Appearance.instance.liquidGlass;
     final bar = SafeArea(
       bottom: false,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -670,6 +704,25 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
           child: Row(children: [
             if (leading != null)
               leading!
+            else if (canPop && liquid)
+              Padding(
+                padding: const EdgeInsets.only(left: 10, right: 8),
+                child: LiquidGlassPress(
+                  child: ChatGlass(
+                    tint: liquidTint,
+                    radius: 20,
+                    refraction: true,
+                    child: SizedBox.square(
+                      dimension: 40,
+                      child: CupertinoButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        child: const TxIcon(TxGlyph.back, size: 24, stroke: 2.2),
+                      ),
+                    ),
+                  ),
+                ),
+              )
             else if (canPop)
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -679,24 +732,62 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
             else
               const SizedBox(width: 16),
             Expanded(
-              child: titleWidget ??
-                  EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
+              child: liquid && liquidTitle
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChatGlass(
+                    tint: liquidTint,
+                          radius: 23,
+                          refraction: true,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          child: titleWidget ??
+                              EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
+                        ),
+                      ),
+                    )
+                  : titleWidget ??
+                      EmojiText(title ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(18, weight: FontWeight.w600)),
             ),
-            ...actions,
+            if (liquid)
+              for (final action in actions)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: action is IconButton
+                      ? LiquidGlassPress(
+                          child: ChatGlass(
+                    tint: liquidTint,
+                            radius: 20,
+                            refraction: true,
+                            child: SizedBox.square(
+                              dimension: 40,
+                              child: IconButton(
+                                onPressed: action.onPressed,
+                                tooltip: action.tooltip,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                                icon: action.icon,
+                              ),
+                            ),
+                          ),
+                        )
+                      : ChatGlass(radius: 20, refraction: true, tint: liquidTint, child: action),
+                )
+            else
+              ...actions,
             const SizedBox(width: 6),
           ]),
         ),
         if (bottom != null) bottom!,
       ]),
     );
-    if (liquid) {
-      return RepaintBoundary(child: LiquidGlassPane(sigma: 34, rimTop: false, child: bar));
-    }
+    if (transparent || liquid) return bar;
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Tx.bg,
-          border: Border(bottom: BorderSide(color: Tx.border)),
+          border: Appearance.instance.liquidGlass ? null : Border(bottom: BorderSide(color: Tx.border)),
         ),
         child: bar,
       ),

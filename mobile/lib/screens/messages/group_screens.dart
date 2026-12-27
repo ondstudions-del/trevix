@@ -1,3 +1,4 @@
+import '../editor/media_editor_screen.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -169,7 +170,11 @@ class _PeoplePickerState extends State<_PeoplePicker> {
 
 Future<XFile?> _pickImage(BuildContext context) async {
   try {
-    return await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90, maxWidth: 2000);
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90, maxWidth: 2000);
+    if (file == null || !context.mounted) return null;
+    final edited = await editImageBeforeUpload(context, file.path);
+    if (edited == null) return null;
+    return edited == file.path ? file : XFile(edited);
   } catch (_) {
     if (context.mounted) toast(context, tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'), error: true);
     return null;
@@ -223,8 +228,8 @@ class CreateGroupScreen extends StatefulWidget {
 }
 
 class _CreateGroupScreenState extends State<CreateGroupScreen> {
-  final _title = TextEditingController();
-  final _description = TextEditingController();
+  final _title = EmojiEditingController();
+  final _description = EmojiEditingController();
   final List<User> _members = [];
   String _visibility = 'private';
   XFile? _avatar;
@@ -389,8 +394,8 @@ class GroupEditScreen extends StatefulWidget {
 
 class _GroupEditScreenState extends State<GroupEditScreen> {
   late Conversation _c = widget.conversation;
-  late final _title = TextEditingController(text: _c.group?.title ?? _c.title);
-  late final _description = TextEditingController(text: _c.group?.description ?? '');
+  late final _title = EmojiEditingController(text: _c.group?.title ?? _c.title);
+  late final _description = EmojiEditingController(text: _c.group?.description ?? '');
   late String _visibility = _c.group?.visibility ?? 'private';
   late String _sendPolicy = _c.group?.sendPolicy ?? 'all';
   late bool _historyVisible = _c.group?.historyVisible ?? false;

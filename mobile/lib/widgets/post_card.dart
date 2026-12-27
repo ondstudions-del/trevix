@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -33,6 +34,7 @@ import 'content_gate.dart';
 import 'event_card.dart';
 import 'gif_picker.dart';
 import 'media.dart';
+import 'liquid_glass.dart';
 import 'particle_reveal.dart';
 import 'post_translation.dart';
 import 'report_sheet.dart';
@@ -794,8 +796,9 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ...kids.take(start),
         Padding(
-          padding: const EdgeInsets.fromLTRB(48, 8, 16, 4),
+          padding: const EdgeInsets.only(bottom: 4),
           child: ParticleReveal(
+            revision: (p.id, body, p.media.length, Tx.isDark),
             onReveal: () => setState(() => _spoilerOpen = true),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids.sublist(start, kids.length - 1)),
           ),
@@ -853,18 +856,21 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   Widget _textBody(String body, String original, bool offerTranslate) {
     final text = YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body;
-    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && (text.length <= 220 || p.temporary);
+    final hidden = p.spoiler && !_spoilerOpen && !p.locked && !_needsAdultGate;
+    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && text.length <= 220;
+    final style = Tx.body(p.isThread || p.temporary ? 16.5 : 15.5, color: Tx.text, height: 1.45);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       widget.detail
-          ? RichBody(text, style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45))
+          ? RichBody(text, style: style)
           : ExpandableRichBody(
               text,
               collapsedLines: p.isThread ? 14 : 10,
-              style: p.isThread ? Tx.body(17, height: 1.5) : Tx.body(15.5, height: 1.45),
+              style: style,
             ),
       if (offerTranslate) _translationLink(original),
     ]);
-    if (note) return PostNoteBubble(child: content);
+    if (!hidden && p.temporary) return PostNoteBubble(temporary: true, child: content);
+    if (!hidden && note) return PostNoteBubble(child: content);
     return Padding(
       padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: content,
@@ -883,24 +889,39 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
             behavior: HitTestBehavior.opaque,
             onTap: () => openProfile(context, p.user.username),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(child: NameLine(user: p.user, size: 15, showUsername: true)),
-                const SizedBox(width: 6),
-                Text(timeAgo(p.createdAt), style: Tx.body(13, color: Tx.subtle)),
-                if (p.isEdited) Text(' · ${tr('editado')}', style: Tx.body(12, color: Tx.subtle)),
-              ]),
-              if (community != null)
+              _PostTitleLine(
+                name: NameLine(user: p.user, size: 15),
+                community: community == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: GestureDetector(
+                          onTap: () => openCommunity(context, community.slug),
+                          child: Text(
+                            '> ${community.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Tx.body(13.5, weight: FontWeight.w700, color: Tx.accent),
+                          ),
+                        ),
+                      ),
+                meta: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: community == null ? timeAgo(p.createdAt) : '· ${timeAgo(p.createdAt)}'),
+                      if (p.isEdited) TextSpan(text: ' · ${tr('editado')}', style: Tx.body(12, color: Tx.subtle)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Tx.body(13, color: Tx.subtle),
+                  ),
+                ),
+              ),
+              if (p.user.username.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
-                  child: GestureDetector(
-                    onTap: () => openCommunity(context, community.slug),
-                    child: Text(
-                      '> ${community.name}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Tx.body(13.5, weight: FontWeight.w700, color: Tx.accent),
-                    ),
-                  ),
+                  child: Text('@${p.user.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.subtle)),
                 ),
               if (p.place != null)
                 Padding(
@@ -984,11 +1005,18 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         if (!p.temporary) _Action(glyph: TxGlyph.repost, label: p.shares > 0 ? compact(p.shares) : '', onTap: _share),
         if (p.temporary) ...[
           const SizedBox(width: 4),
-          Icon(CupertinoIcons.time, size: 16, color: Tx.muted),
-          const SizedBox(width: 4),
-          Text(_temporaryLeft(), style: Tx.body(13, weight: FontWeight.w600, color: Tx.muted)),
-        ],
-        const Spacer(),
+          const TemporaryPostIcon(size: 23),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              _temporaryLeft(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Tx.body(14, weight: FontWeight.w500, color: Tx.muted),
+            ),
+          ),
+        ] else
+          const Spacer(),
         if (p.views != null)
           Tooltip(
             message: tr('Visualizaciones · solo tú lo ves'),
@@ -1053,7 +1081,9 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return LiquidGlassPress(
+      compress: true,
+      child: InkWell(
       borderRadius: BorderRadius.circular(20),
       onTap: onTap,
       child: Padding(
@@ -1072,6 +1102,7 @@ class _Action extends StatelessWidget {
             Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: color == Tx.muted ? Tx.muted : color)),
           ],
         ]),
+      ),
       ),
     );
   }
@@ -1126,9 +1157,36 @@ class _SharedEmbed extends StatelessWidget {
           Row(children: [
             Avatar(user: post.user, size: 26),
             const SizedBox(width: 8),
-            Flexible(child: NameLine(user: post.user, size: 13.5)),
-            const SizedBox(width: 6),
-            Text('· ${timeAgo(post.createdAt)}', style: Tx.body(12, color: Tx.subtle)),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _PostTitleLine(
+                  name: NameLine(user: post.user, size: 13.5),
+                  community: post.community == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: GestureDetector(
+                            onTap: () => openCommunity(context, post.community!.slug),
+                            child: Text('> ${post.community!.name}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accent)),
+                          ),
+                        ),
+                  meta: Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Text(
+                      '· ${timeAgo(post.createdAt)}${post.isEdited ? ' · ${tr('editado')}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Tx.body(12, color: Tx.subtle),
+                    ),
+                  ),
+                ),
+                if (post.user.username.isNotEmpty)
+                  Text('@${post.user.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: Tx.subtle)),
+              ]),
+            ),
           ]),
           if (post.body.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -1202,3 +1260,110 @@ class _AvatarFollow extends StatelessWidget {
 }
 
 String visibilityLabel(String v) => visibilities[v] ?? v;
+
+/// Nombre > Comunidad · hora · editado. El nombre y la comunidad se reparten el espacio disponible.
+class _PostTitleLine extends MultiChildRenderObjectWidget {
+  _PostTitleLine({required Widget name, Widget? community, required Widget meta})
+      : super(children: [name, if (community != null) community, meta]);
+
+  @override
+  _RenderPostTitleLine createRenderObject(BuildContext context) =>
+      _RenderPostTitleLine(Directionality.of(context));
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPostTitleLine renderObject) {
+    renderObject.textDirection = Directionality.of(context);
+  }
+}
+
+class _PostTitleParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderPostTitleLine extends RenderBox
+    with ContainerRenderObjectMixin<RenderBox, _PostTitleParentData>, RenderBoxContainerDefaultsMixin<RenderBox, _PostTitleParentData> {
+  _RenderPostTitleLine(this._textDirection);
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _PostTitleParentData) child.parentData = _PostTitleParentData();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      getChildrenAsList().fold(0.0, (sum, c) => sum + c.getMinIntrinsicWidth(height));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      getChildrenAsList().fold(0.0, (sum, c) => sum + c.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      getChildrenAsList().fold(0.0, (h, c) => math.max(h, c.getMinIntrinsicHeight(width)));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      getChildrenAsList().fold(0.0, (h, c) => math.max(h, c.getMaxIntrinsicHeight(width)));
+
+  @override
+  void performLayout() {
+    final children = getChildrenAsList();
+    final maxWidth = constraints.maxWidth;
+    final name = children.first;
+    final meta = children.last;
+    final community = children.length > 2 ? children[1] : null;
+
+    final metaMax = maxWidth.isFinite ? maxWidth * .6 : double.infinity;
+    meta.layout(BoxConstraints(maxWidth: metaMax), parentUsesSize: true);
+    final remaining = maxWidth.isFinite ? math.max(0.0, maxWidth - meta.size.width) : double.infinity;
+
+    if (community == null) {
+      name.layout(BoxConstraints(maxWidth: remaining), parentUsesSize: true);
+    } else {
+      final nameWanted = name.getMaxIntrinsicWidth(double.infinity);
+      final communityWanted = community.getMaxIntrinsicWidth(double.infinity);
+      var nameWidth = nameWanted;
+      var communityWidth = communityWanted;
+      if (nameWanted + communityWanted > remaining) {
+        final half = remaining / 2;
+        if (nameWanted <= half) {
+          communityWidth = remaining - nameWanted;
+        } else if (communityWanted <= half) {
+          nameWidth = remaining - communityWanted;
+        } else {
+          nameWidth = half;
+          communityWidth = half;
+        }
+      }
+      name.layout(BoxConstraints(maxWidth: nameWidth), parentUsesSize: true);
+      community.layout(BoxConstraints(maxWidth: communityWidth), parentUsesSize: true);
+    }
+
+    var width = 0.0;
+    var height = 0.0;
+    for (final c in children) {
+      width += c.size.width;
+      height = math.max(height, c.size.height);
+    }
+    size = constraints.constrain(Size(width, height));
+    var x = 0.0;
+    for (final c in children) {
+      final data = c.parentData! as _PostTitleParentData;
+      final left = _textDirection == TextDirection.rtl ? size.width - x - c.size.width : x;
+      data.offset = Offset(left, (size.height - c.size.height) / 2);
+      x += c.size.width;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+}

@@ -11,6 +11,7 @@ import '../../widgets/common.dart';
 import '../wallet/wallet_screen.dart';
 import 'xmas_preview.dart';
 import 'xmas_widgets.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Hoja «Dejar un regalo»: vista 3D en vivo, valor, papel, tamaño, textura, moño y nota; varios regalos y resumen antes de pagar.
 /// Devuelve la respuesta del servidor (con los regalos creados) o null si no se envió.
@@ -32,7 +33,7 @@ class _XmasSendSheet extends StatefulWidget {
 
 class _XmasSendSheetState extends State<_XmasSendSheet> {
   late final XmasSeason _s = widget.tree.season;
-  final _note = TextEditingController();
+  final _note = EmojiEditingController();
   late int _price;
   late String _color;
   late String _size;

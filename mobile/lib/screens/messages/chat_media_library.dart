@@ -5,7 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
+import '../../core/appearance.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/media_gallery.dart';
+import '../stories/story_collage.dart';
 /// Biblioteca de TREVIX para el chat (como en historias): fotos y videos del teléfono, cámara y grabar video.
 /// Devuelve el [GalleryPick] elegido.
 class ChatMediaLibrary extends StatelessWidget {
@@ -25,6 +28,13 @@ class ChatMediaLibrary extends StatelessWidget {
     }
     if (file == null || !context.mounted) return;
     Navigator.pop(context, GalleryPick(path: file.path, isVideo: video));
+  }
+
+  Future<void> _collage(BuildContext context) async {
+    final path = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const StoryCollageScreen(initialAspect: 1)),
+    );
+    if (path != null && context.mounted) Navigator.pop(context, GalleryPick(path: path, isVideo: false));
   }
 
   Widget _tile({required IconData icon, required String label, required Gradient gradient, required VoidCallback onTap}) {
@@ -53,10 +63,16 @@ class ChatMediaLibrary extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 4, 10, 6),
               child: Row(children: [
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 24),
-                ),
+                Builder(builder: (context) {
+                  final close = IconButton(
+                    tooltip: tr('Cerrar'),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 24),
+                  );
+                  return Appearance.instance.liquidGlass
+                      ? LiquidGlassPane(borderRadius: BorderRadius.circular(22), child: close)
+                      : close;
+                }),
               ]),
             ),
             Padding(
@@ -90,6 +106,12 @@ class ChatMediaLibrary extends StatelessWidget {
                       colors: [Tx.brandColors.secondary, Tx.brandColors.core],
                     ),
                     onTap: () => _capture(context, video: true),
+                  ),
+                  _tile(
+                    icon: CupertinoIcons.square_grid_2x2_fill,
+                    label: tr('Collage'),
+                    gradient: Tx.brand,
+                    onTap: () => _collage(context),
                   ),
                 ],
               ),

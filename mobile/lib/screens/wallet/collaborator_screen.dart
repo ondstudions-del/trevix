@@ -18,6 +18,7 @@ import '../../widgets/content_gate.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/settings_tiles.dart';
 import 'wallet_screen.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Compra (o extiende) la suscripción a [user] con el saldo del monedero. Devuelve hasta cuándo hay acceso.
 /// Sin saldo suficiente (402) ofrece ir al monedero. Tras el pago muestra bienvenida/agradecimiento.
@@ -63,7 +64,7 @@ class CollaboratorScreen extends StatefulWidget {
 class _CollaboratorScreenState extends State<CollaboratorScreen> {
   final _price = TextEditingController();
   final _days = TextEditingController(text: '30');
-  final _description = TextEditingController();
+  final _description = EmojiEditingController();
   Json? _data;
   Object? _error;
   bool _saving = false;

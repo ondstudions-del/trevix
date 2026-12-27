@@ -43,15 +43,25 @@ import 'reel_comments.dart';
 /// Abre Reels; con [start] empieza por ese video (el que se tocó en el inicio, Explorar o un perfil).
 /// Con [list] reproduce solo esos videos y en su orden (una lista de reproducción o los videos de un sonido),
 /// empezando por [start]; [title] reemplaza «Reels» arriba.
-Future<void> openReels(BuildContext context, {Post? start, Paged<Post>? list, String? title}) => Navigator.of(context).push(
-      CupertinoPageRoute<void>(builder: (_) => ReelsScreen(start: start, list: list, title: title)),
-    );
+Future<void> openReels(BuildContext context, {Post? start, Paged<Post>? list, String? title}) {
+  final handoff = FeedVideoHandoff.take(start);
+  if (handoff != null) _ReelsScreenState._muted = false;
+  final route = CupertinoPageRoute<void>(
+    builder: (_) => ReelsScreen(start: start, list: list, title: title, handoff: handoff),
+  );
+  final result = Navigator.of(context).push(route);
+  if (handoff != null) {
+    result.then((_) => handoff.muteForReturn());
+  }
+  return result;
+}
 
 /// Reels: todos los videos publicados en TREVIX a pantalla completa, uno tras otro al deslizar hacia arriba.
 class ReelsScreen extends StatefulWidget {
-  const ReelsScreen({super.key, this.start, this.list, this.title});
+  const ReelsScreen({super.key, this.start, this.list, this.title, this.handoff});
 
   final Post? start;
+  final FeedVideoHandoff? handoff;
 
   /// Lista ya cargada por la pantalla que abrió Reels (no se libera al salir).
   final Paged<Post>? list;
@@ -134,6 +144,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    widget.handoff?.giveBack();
     WidgetsBinding.instance.removeObserver(this);
     _paged.removeListener(_sync);
     if (!_listMode) _paged.dispose();
@@ -196,7 +207,9 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
       final media = _items[j].media.where((m) => m.isVideo).firstOrNull;
       if (media == null) continue;
       ReelVideoCache.prefetchPoster(media.posterUrl);
-      ReelVideoCache.prefetchVideo(media.url);
+      if (widget.handoff == null || widget.handoff!.url != media.url) {
+        ReelVideoCache.prefetchVideo(media.url);
+      }
       if (d == 1) songPlayer.prefetch(_items[j].song);
     }
   }
@@ -345,6 +358,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
             child: _ReelPage(
               key: ValueKey('reel-${post.id}'),
               post: post,
+              handoff: post.id == widget.start?.id ? widget.handoff : null,
               sponsorAd: sponsorAd,
               active: i == _index && _foreground,
               // Mantener ±2 listos evita recrear el controller al deslizar rápido.
@@ -368,6 +382,7 @@ class _ReelPage extends StatefulWidget {
   const _ReelPage({
     super.key,
     required this.post,
+    this.handoff,
     this.sponsorAd,
     required this.active,
     required this.near,
@@ -378,6 +393,7 @@ class _ReelPage extends StatefulWidget {
   });
 
   final Post post;
+  final FeedVideoHandoff? handoff;
   final Json? sponsorAd;
   final bool active;
   final bool near;
@@ -392,6 +408,7 @@ class _ReelPage extends StatefulWidget {
 
 class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixin {
   VideoPlayerController? _c;
+  FeedVideoHandoff? _borrowed;
   bool _failed = false;
   bool _pausedByUser = false;
   bool _expanded = false;
@@ -440,15 +457,48 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     final c = _c;
     _c = null;
     c?.removeListener(_tick);
-    releaseVideo(c);
+    _dropVideo(c);
     songPlayer.stop(_songKey);
     super.dispose();
+  }
+
+  void _dropVideo(VideoPlayerController? c) {
+    final borrowed = _borrowed;
+    if (borrowed != null && identical(borrowed.controller, c)) {
+      _borrowed = null;
+      borrowed.giveBack();
+    } else {
+      releaseVideo(c);
+    }
   }
 
   Future<void> _load() async {
     final url = _video.url;
     if (url.isEmpty) {
       if (mounted) setState(() => _failed = true);
+      return;
+    }
+    final handoff = widget.handoff;
+    final shared = handoff?.claim(url);
+    if (handoff != null && shared != null) {
+      _borrowed = handoff;
+      _c = shared;
+      final ready = handoff.ready;
+      if (!shared.value.isInitialized && ready != null) {
+        final ok = await ready;
+        if (!mounted || !identical(_c, shared)) return;
+        if (!ok || !shared.value.isInitialized || shared.value.hasError) {
+          _c = null;
+          _dropVideo(shared);
+          await _load();
+          return;
+        }
+        setState(() {});
+      }
+      shared.addListener(_tick);
+      final total = shared.value.duration.inMilliseconds;
+      if (total > 0) _progress.value = shared.value.position.inMilliseconds / total;
+      _applyPlayback();
       return;
     }
     // Preferir archivo en caché; si no, stream y seguir descargando en segundo plano.
@@ -494,7 +544,7 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     c?.removeListener(_tick);
     _progress.value = 0;
     _buffering.value = false;
-    releaseVideo(c);
+    _dropVideo(c);
     songPlayer.stop(_songKey);
   }
 

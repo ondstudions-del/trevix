@@ -11,6 +11,7 @@ import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/emoji_text.dart';
 
 /// Apps OAuth del desarrollador: claves, HTML de login y guía de integración.
 class DeveloperAppsScreen extends StatefulWidget {
@@ -454,8 +455,8 @@ class _CreateOAuthAppScreen extends StatefulWidget {
 }
 
 class _CreateOAuthAppScreenState extends State<_CreateOAuthAppScreen> {
-  final _name = TextEditingController();
-  final _description = TextEditingController();
+  final _name = EmojiEditingController();
+  final _description = EmojiEditingController();
   final _package = TextEditingController();
   final _website = TextEditingController();
   final _redirects = TextEditingController();

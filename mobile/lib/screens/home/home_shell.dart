@@ -19,6 +19,7 @@ import '../../core/theme.dart';
 import '../../core/xmas.dart';
 import '../../widgets/account_switcher.dart';
 import '../../widgets/common.dart';
+import '../../widgets/upload_progress.dart';
 import '../../widgets/liquid_glass.dart';
 import '../../widgets/live_alert.dart';
 import '../explore/explore_screen.dart';
@@ -256,7 +257,19 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         extendBody: true,
         body: LiveAlertHost(
           tab: _tab,
-          child: IndexedStack(index: _tab, children: pages),
+          child: Stack(children: [
+            Positioned.fill(child: IndexedStack(index: _tab, children: pages)),
+            if (_tab != 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: MediaQuery.paddingOf(context).top + 52,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: UploadProgressList(userId: me.user.id),
+                ),
+              ),
+          ]),
         ),
         bottomNavigationBar: ValueListenableBuilder<bool>(
           valueListenable: feedChromeHidden,
@@ -336,7 +349,10 @@ class _GlassNav extends StatelessWidget {
                       onProfileLongPress!();
                     }
                   : null,
-              child: SizedBox(height: _height, child: child),
+              child: SizedBox(
+                height: _height,
+                child: Appearance.instance.liquidGlass ? LiquidGlassPress(child: child) : child,
+              ),
             ),
           ),
         );
@@ -405,20 +421,61 @@ class _GlassNav extends StatelessWidget {
     final liquid = Appearance.instance.liquidGlass;
     final navFill = [Tx.surface2, Tx.surface1];
     final navBorder = Tx.border;
+    final reduced = Appearance.motionReduced(context);
+    // Una lente transparente se desliza hasta la pestaña seleccionada.
+    final liquidTabs = Stack(children: [
+      Positioned.fill(
+        child: IgnorePointer(
+          child: LayoutBuilder(builder: (context, constraints) {
+            final width = constraints.maxWidth / 5;
+            final selected = index.clamp(0, 4);
+            return Stack(children: [
+              AnimatedPositioned(
+                duration: reduced ? Duration.zero : const Duration(milliseconds: 340),
+                curve: Curves.easeOutCubic,
+                left: width * selected + 6,
+                top: 5,
+                bottom: 5,
+                width: (width - 12).clamp(0.0, double.infinity),
+                child: AnimatedOpacity(
+                  duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+                  opacity: selected == 2 ? 0 : 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(23),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Tx.alpha(Colors.white, Tx.isDark ? .16 : .48),
+                          Tx.alpha(Tx.purple500, Tx.isDark ? .10 : .08),
+                        ],
+                      ),
+                      border: Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .20 : .65), width: .8),
+                    ),
+                  ),
+                ),
+              ),
+            ]);
+          }),
+        ),
+      ),
+      tabs,
+    ]);
 
     // Botones de Android: barra pegada al borde que también queda detrás de los botones del sistema, para que no
     // floten sobre el contenido.
     if (docked) {
       const radius = BorderRadius.vertical(top: Radius.circular(24));
-      final body = Padding(padding: EdgeInsets.only(bottom: bottom), child: SizedBox(height: _height, child: tabs));
+      final body = Padding(padding: EdgeInsets.only(bottom: bottom), child: SizedBox(height: _height, child: liquid ? liquidTabs : tabs));
       return RepaintBoundary(
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: radius,
-            boxShadow: [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
+            boxShadow: liquid ? null : [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
           ),
           child: liquid
-              ? LiquidGlassPane(borderRadius: radius, sigma: 32, child: body)
+              ? LiquidGlassPane(borderRadius: radius, sigma: 32, refraction: true, child: body)
               : ClipRRect(
                   borderRadius: radius,
                   child: DecoratedBox(
@@ -443,15 +500,18 @@ class _GlassNav extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: radius,
             boxShadow: [
-              BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 140 : 34), blurRadius: 30, offset: const Offset(0, 12)),
-              if (!liquid) BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
+              if (!liquid) ...[
+                BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 140 : 34), blurRadius: 30, offset: const Offset(0, 12)),
+                BoxShadow(color: Tx.alpha(Tx.purple, .16), blurRadius: 40, spreadRadius: -6),
+              ],
             ],
           ),
           child: liquid
               ? LiquidGlassPane(
                   borderRadius: radius,
                   sigma: 32,
-                  child: SizedBox(height: _height, child: tabs),
+                  refraction: true,
+                  child: SizedBox(height: _height, child: liquidTabs),
                 )
               : ClipRRect(
                   borderRadius: radius,
@@ -568,8 +628,8 @@ class _CreateTile extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         borderRadius: radius,
-        color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .34) : null,
-        border: Border.all(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .28 : .7) : Tx.border),
+        color: liquid ? Colors.transparent : null,
+        border: liquid ? null : Border.all(color: Tx.border),
       ),
       child: compact
           ? Row(children: [icon, const SizedBox(width: 12), Expanded(child: text), Icon(CupertinoIcons.chevron_right, size: 15, color: Tx.subtle)])

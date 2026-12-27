@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
@@ -396,6 +397,79 @@ class FeedVideoFocus {
   }
 }
 
+/// Préstamo del reproductor del feed a Reels: el mismo video continúa sin volver a cargar.
+class FeedVideoHandoff {
+  FeedVideoHandoff._(this._feed, this.controller, this.url, {this.ready}) : _source = _feed;
+
+  _FeedAutoVideoState? _feed;
+  _FeedAutoVideoState? _source;
+  final VideoPlayerController controller;
+  final String url;
+
+  /// Carga que el feed ya había empezado. Devuelve false si esa carga falla.
+  final Future<bool>? ready;
+  bool _claimed = false;
+  bool _finished = false;
+
+  static FeedVideoHandoff? _pending;
+
+  static FeedVideoHandoff? take(Post? start) {
+    final h = _pending;
+    if (h == null || start == null) return null;
+    final video = start.media.where((m) => m.isVideo).firstOrNull;
+    if (video == null || video.url != h.url) return null;
+    _pending = null;
+    return h;
+  }
+
+  VideoPlayerController? claim(String url) {
+    if (url != this.url) return null;
+    if (_finished) {
+      // Volver al mismo reel: se toma otra vez el reproductor del feed si sigue ahí.
+      final feed = _source;
+      final c = feed?._c;
+      if (feed == null || !feed.mounted || feed._loan != null || c == null ||
+          !identical(c, controller) || !c.value.isInitialized || c.value.hasError) {
+        return null;
+      }
+      _finished = false;
+      _claimed = true;
+      _feed = feed;
+      feed._loan = this;
+      return c;
+    }
+    if (_claimed) return null;
+    _claimed = true;
+    return controller;
+  }
+
+  void muteForReturn() {
+    if (_finished || !controller.value.isInitialized) return;
+    controller.setVolume(0);
+  }
+
+  void giveBack() {
+    if (_finished) return;
+    _finished = true;
+    final feed = _feed;
+    _feed = null;
+    if (feed == null || !feed.mounted) {
+      releaseVideo(controller);
+      return;
+    }
+    // El reel puede devolverlo mientras se desmonta el árbol.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!identical(feed._loan, this)) return;
+      if (!feed.mounted) {
+        releaseVideo(controller);
+        return;
+      }
+      feed._receive(this);
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+}
+
 /// Video del feed: póster hasta que la tarjeta pasa por pantalla; entonces se reproduce sin sonido.
 class FeedAutoVideo extends StatefulWidget {
   const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap});
@@ -414,6 +488,11 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
   bool _active = false;
   bool _starting = false;
   double visibility = 0;
+  FeedVideoHandoff? _loan;
+  VideoPlayerController? _loading;
+  Completer<bool>? _loadingDone;
+  VideoPlayerController? _releasedLoading;
+  FeedVideoHandoff? _loadingHandoff;
 
   @override
   void initState() {
@@ -438,8 +517,72 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
     FeedVideoFocus.forget(this);
     final c = _c;
     _c = null;
-    releaseVideo(c);
+    final loan = _loan;
+    if (loan != null) {
+      loan._feed = null;
+      loan._source = null;
+      _loan = null;
+      // Si Reels ya lo había devuelto, nadie más lo va a liberar.
+      if (loan._finished) {
+        if (identical(c, _loading)) _releasedLoading = c;
+        releaseVideo(c);
+      }
+    } else {
+      if (c != null && identical(c, _loading)) _releasedLoading = c;
+      releaseVideo(c);
+    }
     super.dispose();
+  }
+
+  void _tap() {
+    if (_loan != null) return;
+    var c = _c;
+    Future<bool>? ready;
+    if (c == null && _loading != null && _loadingDone != null) {
+      c = _loading;
+      ready = _loadingDone!.future;
+      _c = c;
+    }
+    FeedVideoHandoff? h;
+    if (c != null && (c.value.isInitialized || ready != null) && !c.value.hasError) {
+      h = FeedVideoHandoff._(this, c, widget.media.url, ready: ready);
+      _loan = h;
+      if (ready != null) _loadingHandoff = h;
+      FeedVideoHandoff._pending = h;
+    }
+    try {
+      widget.onTap();
+    } finally {
+      if (h != null && identical(FeedVideoHandoff._pending, h)) {
+        FeedVideoHandoff._pending = null;
+        h.giveBack();
+      }
+    }
+  }
+
+  void _receive(FeedVideoHandoff h) {
+    _loan = null;
+    final c = h.controller;
+    if (identical(c, _loading) && _loadingDone != null && !_loadingDone!.isCompleted) {
+      // El feed termina la carga y decide si reproduce, siempre en silencio.
+      _c = c;
+      setState(() {});
+      return;
+    }
+    if (c.value.hasError || !c.value.isInitialized) {
+      _c = null;
+      releaseVideo(c);
+    } else {
+      _c = c;
+      c.setVolume(0);
+      if (_active) {
+        if (!c.value.isPlaying) c.play();
+      } else {
+        c.pause();
+      }
+    }
+    setState(() {});
+    _measure();
   }
 
   void _measure() {
@@ -457,6 +600,7 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
   void setActive(bool active) {
     if (_active == active) return;
     _active = active;
+    if (_loan != null) return;
     if (active) {
       _start();
     } else {
@@ -466,9 +610,11 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
   }
 
   Future<void> _start() async {
+    if (_loan != null) return;
     final existing = _c;
     if (existing != null && existing.value.isInitialized) {
       await existing.setVolume(0);
+      if (!mounted || _loan != null || !_active || _c != existing) return;
       await existing.play();
       if (mounted) setState(() {});
       return;
@@ -476,20 +622,64 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
     if (_starting || widget.media.url.isEmpty) return;
     _starting = true;
     final c = VideoPlayerController.networkUrl(Uri.parse(widget.media.url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    final done = Completer<bool>();
+    _loading = c;
+    _loadingDone = done;
+    _loadingHandoff = null;
+    void finishLoading(bool ok) {
+      if (!done.isCompleted) done.complete(ok);
+      if (identical(_loading, c)) {
+        _loading = null;
+        _loadingDone = null;
+      }
+    }
+
     try {
       await c.initialize();
       await c.setLooping(true);
       await c.setVolume(0);
+      final loan = _loan;
+      if (loan != null && identical(loan.controller, c)) {
+        // Reels ya está esperando este mismo reproductor.
+        finishLoading(true);
+        if (mounted) setState(() {});
+        return;
+      }
+      final previous = _loadingHandoff;
+      if (!mounted && previous != null && identical(previous.controller, c) && !identical(_releasedLoading, c)) {
+        // El feed desapareció mientras Reels tenía el reproductor: Reels se encarga de liberarlo.
+        finishLoading(true);
+        return;
+      }
+      if (identical(_releasedLoading, c)) {
+        finishLoading(false);
+        return;
+      }
       if (!mounted || !_active) {
+        if (_c == c) _c = null;
+        finishLoading(false);
         releaseVideo(c);
         return;
       }
       _c = c;
+      finishLoading(true);
       await c.play();
       if (mounted) setState(() {});
     } catch (_) {
-      releaseVideo(c);
+      final loan = _loan;
+      final previous = _loadingHandoff;
+      if (loan != null && identical(loan.controller, c)) {
+        // Reels recibe el fallo y devuelve o libera el reproductor.
+        finishLoading(false);
+      } else if (!mounted && previous != null && identical(previous.controller, c) && !identical(_releasedLoading, c)) {
+        finishLoading(false);
+      } else {
+        finishLoading(false);
+        if (_c == c) _c = null;
+        if (!identical(_releasedLoading, c)) releaseVideo(c);
+      }
     } finally {
+      finishLoading(false);
       _starting = false;
     }
   }
@@ -497,9 +687,9 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
   @override
   Widget build(BuildContext context) {
     final c = _c;
-    final playing = _active && c != null && c.value.isInitialized;
+    final playing = (_active || _loan != null) && c != null && c.value.isInitialized;
     return GestureDetector(
-      onTap: widget.onTap,
+      onTap: _tap,
       onDoubleTap: widget.onDoubleTap,
       child: Stack(fit: StackFit.expand, children: [
         const ColoredBox(color: Colors.black),
