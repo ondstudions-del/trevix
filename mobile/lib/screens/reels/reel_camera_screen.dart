@@ -29,6 +29,7 @@ import 'reel_draft.dart';
 import 'reel_editor_screen.dart';
 import 'reel_photos_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 const _songKey = 'reel-camera';
 const _durations = [15, 30, 60];
 
@@ -997,10 +998,10 @@ class _EffectStrip extends StatelessWidget {
                   ),
                   child: e == null
                       ? const Icon(CupertinoIcons.nosign, color: Colors.white, size: 24)
-                      : Text(e.emoji, style: const TextStyle(fontSize: 26)),
+                      : TxEmojiText(e.emoji, style: const TextStyle(fontSize: 26)),
                 ),
                 const SizedBox(height: 5),
-                Text(
+                TxEmojiText(
                   e == null ? tr('Ninguno') : e.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

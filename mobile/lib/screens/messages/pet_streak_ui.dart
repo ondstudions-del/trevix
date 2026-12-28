@@ -20,6 +20,7 @@ import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import '../pet_game/pet_dragon_game_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Chip de racha: 🔥 solo (huevo incubando) o 🔥×N tras eclosionar (≥3 días / baby).
 class PetStreakChip extends StatelessWidget {
   const PetStreakChip({
@@ -63,7 +64,7 @@ class PetStreakChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Opacity(
           opacity: lit ? 1 : 0.55,
-          child: Text('🔥', style: TextStyle(fontSize: compact ? 12 : 13, height: 1)),
+          child: TxEmojiText('🔥', style: TextStyle(fontSize: compact ? 12 : 13, height: 1)),
         ),
         if (count) ...[
           const SizedBox(width: 2),
@@ -696,13 +697,13 @@ Future<void> openPetStreakSheet(
                               border: Border.all(color: Tx.border),
                             ),
                             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(tip.emoji, style: const TextStyle(fontSize: 22)),
+                              TxEmojiText(tip.emoji, style: const TextStyle(fontSize: 22)),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Text(tip.title, style: Tx.body(14, weight: FontWeight.w700)),
                                   const SizedBox(height: 2),
-                                  Text(tip.body, style: Tx.body(12.5, color: Tx.muted, height: 1.3)),
+                                  TxEmojiText(tip.body, style: Tx.body(12.5, color: Tx.muted, height: 1.3)),
                                 ]),
                               ),
                             ]),
@@ -934,7 +935,7 @@ class PetAttentionTipsBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
           decoration: BoxDecoration(border: Border(top: BorderSide(color: Tx.border))),
           child: Row(children: [
-            Text(tip.emoji, style: const TextStyle(fontSize: 18)),
+            TxEmojiText(tip.emoji, style: const TextStyle(fontSize: 18)),
             const SizedBox(width: 8),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -944,7 +945,7 @@ class PetAttentionTipsBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text(tip.body, style: Tx.body(11.5, color: Tx.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                TxEmojiText(tip.body, style: Tx.body(11.5, color: Tx.muted), maxLines: 1, overflow: TextOverflow.ellipsis),
               ]),
             ),
             IconButton(
@@ -996,7 +997,7 @@ class _PetStreakCelebrationState extends State<PetStreakCelebration> {
     return IgnorePointer(
       child: Center(
         child: path == null
-            ? Text('🔥', style: TextStyle(fontSize: 96, color: Tx.purple500, shadows: [
+            ? TxEmojiText('🔥', style: TextStyle(fontSize: 96, color: Tx.purple500, shadows: [
                 Shadow(color: Tx.alpha(Tx.purple, .7), blurRadius: 28),
               ]))
             : ColorFiltered(

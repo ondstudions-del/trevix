@@ -8,6 +8,7 @@ import '../core/i18n.dart';
 import '../core/nav.dart';
 import '../core/theme.dart';
 
+import 'emoji_text.dart';
 /// Menú de mensaje al mantener pulsado (estilo WhatsApp iOS): fondo borroso, reacciones arriba,
 /// la burbuja destacada y un menú contextual compacto alineado al lado del mensaje.
 Future<void> showMessageFocusSheet(
@@ -100,7 +101,7 @@ Future<void> showMessageFocusSheet(
                                   crossAxisAlignment: WrapCrossAlignment.end,
                                   spacing: 8,
                                   children: [
-                                    Text(
+                                    TxEmojiText(
                                       previewBody.isEmpty ? tr('Adjunto') : previewBody,
                                       maxLines: 10,
                                       overflow: TextOverflow.ellipsis,

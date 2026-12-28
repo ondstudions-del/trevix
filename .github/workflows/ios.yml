@@ -278,6 +278,27 @@ jobs:
           zip -qry TREVIX.ipa Payload
           ls -lh TREVIX.ipa
 
+          python3 - <<'PY'
+          import json, zipfile
+          with zipfile.ZipFile('TREVIX.ipa') as z:
+              names = set(z.namelist())
+              base = 'Payload/Runner.app/Frameworks/App.framework/flutter_assets/'
+              catalog = json.loads(z.read(base + 'assets/emoji/catalog.json'))
+              missing = []
+              total = 0
+              for block in catalog.get('data', {}).values():
+                  for code in block.get('u', []):
+                      if not code:
+                          continue
+                      total += 1
+                      path = base + 'assets/emoji/png/' + code + '.png'
+                      if path not in names:
+                          missing.append(code)
+              if total == 0 or missing:
+                  raise SystemExit(f'::error::Faltan emojis de TREVIX en el IPA: {len(missing)} de {total}. {missing[:10]}')
+              print(f'Emojis de TREVIX incluidos: {total}')
+          PY
+
       - uses: actions/upload-artifact@v4
         if: steps.compile.outcome == 'success' && steps.verify_icons.outcome == 'success'
         with:

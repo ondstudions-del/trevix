@@ -19,6 +19,7 @@ import '../../widgets/paged_view.dart';
 import '../../widgets/user_tile.dart';
 import '../auth/device_link_screens.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Cambiar el usuario o el correo (pide la contraseña actual).
 class AccountPage extends StatefulWidget {
   const AccountPage({super.key});
@@ -332,7 +333,7 @@ class _SessionsPageState extends State<SessionsPage> {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Row(children: [
-                                Flexible(child: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w600))),
+                                Flexible(child: TxEmojiText(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w600))),
                                 if (s.current) ...[
                                   const SizedBox(width: 6),
                                   Text('· ${tr('Este dispositivo')}', style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.accent)),

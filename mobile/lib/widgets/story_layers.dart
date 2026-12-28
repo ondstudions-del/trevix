@@ -12,6 +12,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
 
+import 'emoji_text.dart';
 /// Filtros de color de las historias (mismas claves y efecto aproximado que la web).
 Map<String, String> get storyFilterNames => {
       'vivid': tr('Vívido'),
@@ -345,7 +346,7 @@ class LayerContent extends StatelessWidget {
               effect: layer.style,
               color: color,
               size: size,
-              child: Text(layer.text, textAlign: TextAlign.center, style: storyTextStyle(font: layer.font, effect: layer.style, color: color, size: size)),
+              child: TxEmojiText(layer.text, textAlign: TextAlign.center, style: storyTextStyle(font: layer.font, effect: layer.style, color: color, size: size)),
             ),
           ),
         );

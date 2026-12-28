@@ -447,7 +447,7 @@ class _GlassNav extends StatelessWidget {
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
-                          Tx.alpha(Colors.white, Tx.isDark ? .16 : .48),
+                          Tx.alpha(Colors.white, (Tx.isDark ? .16 : .48) * (Appearance.instance.highContrast ? 1 : .75)),
                           Tx.alpha(Tx.purple500, Tx.isDark ? .10 : .08),
                         ],
                       ),

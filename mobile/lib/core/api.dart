@@ -84,7 +84,13 @@ class Api {
 
   static final Api instance = Api._();
 
-  final http.Client _client = http.Client();
+  http.Client _client = http.Client();
+
+  http.Client replaceClientForTesting(http.Client client) {
+    final previous = _client;
+    _client = client;
+    return previous;
+  }
   String? token;
 
   /// Desbloqueo vigente de los chats privados (ver PrivateChats).

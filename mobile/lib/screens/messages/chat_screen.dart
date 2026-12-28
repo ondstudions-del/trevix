@@ -2991,7 +2991,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       curve: Curves.easeOutCubic,
                       constraints: const BoxConstraints(minHeight: 38),
                       decoration: BoxDecoration(
-                        color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .06 : .35) : (Tx.isDark ? const Color(0xFF232328) : Colors.white),
+                        color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Appearance.instance.highContrast ? (Tx.isDark ? .06 : .35) : (Tx.isDark ? .045 : .26)) : (Tx.isDark ? const Color(0xFF232328) : Colors.white),
                         borderRadius: BorderRadius.circular(19),
                         border: Border.all(
                           width: .8,

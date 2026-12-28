@@ -11,6 +11,7 @@ import '../../core/api.dart';
 import '../../widgets/common.dart';
 import '../livekit/livekit_room_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Abre el visor vertical de lives (estilo reels).
 Future<void> openExploreLives(
   BuildContext context, {
@@ -182,7 +183,7 @@ class _ExploreLivePageState extends State<_ExploreLivePage> {
                   Avatar(user: _host(), size: 40),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
+                    child: TxEmojiText(
                       widget.session.title ?? _host().displayName,
                       style: Tx.body(16, weight: FontWeight.w800, color: Colors.white),
                       maxLines: 2,

@@ -12,6 +12,7 @@ import '../../widgets/media.dart' show VideoFrame;
 import '../../widgets/story_layers.dart' show filtered;
 import '../stories/story_viewer.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Categorías de Perfil › Guardado: lo guardado, lo propio en «Solo yo» y lo que le gustó.
 const savedCategories = ['saved', 'private', 'liked'];
 
@@ -180,7 +181,7 @@ class _PrivateStoriesSliverState extends State<PrivateStoriesSliver> {
                       decoration: BoxDecoration(gradient: Tx.storyBackground(s.background)),
                       padding: const EdgeInsets.all(8),
                       alignment: Alignment.center,
-                      child: Text(s.body, maxLines: 6, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TxDark.body(12, weight: FontWeight.w700, color: Colors.white)),
+                      child: TxEmojiText(s.body, maxLines: 6, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TxDark.body(12, weight: FontWeight.w700, color: Colors.white)),
                     )
                   else if (s.isVideo && s.mediaUrl != null)
                     filtered(s.filter, VideoFrame(url: s.mediaUrl!))

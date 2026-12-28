@@ -15,6 +15,7 @@ import '../../widgets/common.dart';
 import '../../widgets/logo.dart';
 import 'pet_game_ui.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Abre THE BATTLE DRAGONS (minijuego oficial) a pantalla completa.
 Future<void> openPetDragonGame(BuildContext context) {
   return Navigator.of(context, rootNavigator: true).push(
@@ -392,7 +393,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: glass(BoxShape.rectangle),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🏆', style: TextStyle(fontSize: 15)),
+            TxEmojiText('🏆', style: TextStyle(fontSize: 15)),
             const SizedBox(width: 6),
             Text('${tr('Récord')} ${grouped(_profile.bestScore)}', style: TxDark.body(13, weight: FontWeight.w800)),
           ]),
@@ -493,7 +494,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                       decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(99)),
-                      child: Text('🏆 ${tr('¡Nuevo récord personal!')}', style: TxDark.body(12.5, weight: FontWeight.w800, color: Colors.white)),
+                      child: TxEmojiText('🏆 ${tr('¡Nuevo récord personal!')}', style: TxDark.body(12.5, weight: FontWeight.w800, color: Colors.white)),
                     ),
                   ),
                 ],
@@ -537,7 +538,7 @@ class _PetDragonGameScreenState extends State<PetDragonGameScreen> with WidgetsB
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.alpha(Tx.purple500, .4))),
-                    child: Text(
+                    child: TxEmojiText(
                       '🐉 ${tr('¡Tu dragón subió de nivel!')}\n${tr(after.levelName)}',
                       textAlign: TextAlign.center,
                       style: TxDark.body(14, weight: FontWeight.w800, height: 1.35),

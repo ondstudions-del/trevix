@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 
+import '../../widgets/emoji_text.dart';
 class CommunityAvatar extends StatelessWidget {
   const CommunityAvatar({super.key, required this.community, this.size = 48});
 
@@ -47,7 +48,7 @@ class CommunityTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600))),
+                Flexible(child: TxEmojiText(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600))),
                 if (c.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                 if (c.isPrivate) ...[const SizedBox(width: 5), Icon(CupertinoIcons.lock_fill, size: 12, color: Tx.subtle)],
               ]),
@@ -109,7 +110,7 @@ class CommunityCard extends StatelessWidget {
                 offset: const Offset(0, -12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Flexible(child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700))),
+                    Flexible(child: TxEmojiText(c.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700))),
                     if (c.isVerified) ...[const SizedBox(width: 4), const VerifiedBadge(size: 14)],
                   ]),
                   const SizedBox(height: 2),

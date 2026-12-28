@@ -8,7 +8,9 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/emoji_picker.dart';
+import '../../widgets/twemoji_emoji.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Reacciones rápidas del chat (las mismas en todas las conversaciones, en la web y en la app).
 /// La primera es la del doble toque. Devuelve la lista guardada o null si no hubo cambios.
 Future<List<String>?> editQuickReactions(BuildContext context, ChatOptions options) {
@@ -105,7 +107,7 @@ class _QuickReactionsSheetState extends State<_QuickReactionsSheet> {
                     border: Border.all(color: i == _selected ? Tx.purple500 : Tx.border, width: i == _selected ? 2 : 1),
                   ),
                   child: i < _list.length
-                      ? Text(_list[i], style: const TextStyle(fontSize: 26))
+                      ? TwemojiEmoji(_list[i], size: 26)
                       : Icon(CupertinoIcons.add, color: Tx.muted, size: 22),
                 ),
               ),
@@ -115,7 +117,7 @@ class _QuickReactionsSheetState extends State<_QuickReactionsSheet> {
           const SizedBox(height: 6),
           TextButton(
             onPressed: _saving ? null : () => _save(const []),
-            child: Text(tr('Restablecer ({emoji} primero)', {'emoji': widget.options.defaultReactions.first}), style: Tx.body(14, color: Tx.muted)),
+            child: TxEmojiText(tr('Restablecer ({emoji} primero)', {'emoji': widget.options.defaultReactions.first}), style: Tx.body(14, color: Tx.muted)),
           ),
         ]),
       ),

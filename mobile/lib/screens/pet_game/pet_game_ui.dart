@@ -7,6 +7,7 @@ import '../../core/pet_game.dart';
 import '../../core/theme.dart';
 import '../../widgets/logo.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Nombre visible del minijuego.
 const kBattleDragonsName = 'THE BATTLE DRAGONS';
 
@@ -220,7 +221,7 @@ class GameLevelCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(99)),
-                child: Text('👑 ${tr('MÁX')}', style: TxDark.body(10, weight: FontWeight.w800)),
+                child: TxEmojiText('👑 ${tr('MÁX')}', style: TxDark.body(10, weight: FontWeight.w800)),
               )
             else
               Text('${p.level}/$total', style: TxDark.body(11, weight: FontWeight.w800, color: TxDark.muted)),
@@ -452,7 +453,7 @@ class GameQuickTips extends StatelessWidget {
         ),
       ]),
       if (compact)
-        Text(tr('👆 Desliza para volar · 🔥 Doble toque: fuego'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(12, color: TxDark.muted))
+        TxEmojiText(tr('👆 Desliza para volar · 🔥 Doble toque: fuego'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(12, color: TxDark.muted))
       else ...[
         const SizedBox(height: 8),
         Row(children: [

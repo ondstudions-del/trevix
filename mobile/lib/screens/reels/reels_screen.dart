@@ -1242,8 +1242,8 @@ class _MarqueeState extends State<_Marquee> with SingleTickerProviderStateMixin 
       _overflows = box.hasBoundedWidth && width > box.maxWidth;
       final cycle = width + _gap;
       _sync(cycle);
-      if (!_overflows) return Text(widget.text, maxLines: 1, style: widget.style);
-      final line = Text(widget.text, maxLines: 1, softWrap: false, style: widget.style);
+      if (!_overflows) return TxEmojiText(widget.text, maxLines: 1, style: widget.style);
+      final line = TxEmojiText(widget.text, maxLines: 1, softWrap: false, style: widget.style);
       return SizedBox(
         width: box.maxWidth,
         height: height,

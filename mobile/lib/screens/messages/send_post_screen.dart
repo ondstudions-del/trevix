@@ -225,7 +225,7 @@ class _SendPostScreenState extends State<SendPostScreen> {
                   EmojiText(card.isReel ? tr('Reel de {name}', {'name': card.user?.displayName ?? ''}) : (card.user?.displayName ?? ''),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
                   if (card.body.isNotEmpty)
-                    Text(card.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+                    TxEmojiText(card.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
                 ] else ...[
                   Text(headline, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
                   if (link != null)
@@ -262,7 +262,7 @@ class _SendPostScreenState extends State<SendPostScreen> {
                             return ListTile(
                               onTap: () => _toggle(t),
                               leading: Avatar(user: t.user, size: 44),
-                              title: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600)),
+                              title: TxEmojiText(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15.5, weight: FontWeight.w600)),
                               subtitle: Text(t.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
                               trailing: Icon(on ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle, color: on ? Tx.accent : Tx.subtle, size: 24),
                             );

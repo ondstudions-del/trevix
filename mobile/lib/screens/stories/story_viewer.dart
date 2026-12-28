@@ -688,7 +688,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                       const Icon(CupertinoIcons.music_note, size: 12, color: Colors.white),
                       const SizedBox(width: 4),
                       Flexible(
-                        child: Text('${current.song!.title} · ${current.song!.artist?.displayName ?? ''}',
+                        child: TxEmojiText('${current.song!.title} · ${current.song!.artist?.displayName ?? ''}',
                             maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(12, color: Colors.white.withAlpha(220))),
                       ),
                     ]),
@@ -788,7 +788,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
         decoration: BoxDecoration(gradient: Tx.storyBackground(current.background)),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Text(
+        child: TxEmojiText(
           current.body,
           textAlign: TextAlign.center,
           style: TxDark.display(current.body.length > 120 ? 24 : 32, color: Colors.white, height: 1.25),
@@ -848,7 +848,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
               const SizedBox(width: 10),
               const Icon(CupertinoIcons.heart_fill, color: Tx.like, size: 16),
               const SizedBox(width: 5),
-              Text(compact(current.reactions!), style: TxDark.body(14, weight: FontWeight.w600, color: Colors.white)),
+              TxEmojiText(compact(current.reactions!), style: TxDark.body(14, weight: FontWeight.w600, color: Colors.white)),
             ],
           ]),
         ),
@@ -1051,7 +1051,7 @@ class _ViewersSheetState extends State<_ViewersSheet> {
                         ? tr('Reaccionó · vista {time}', {'time': timeAgo(users[i].extraDate)})
                         : tr('Vista {time}', {'time': timeAgo(users[i].extraDate)}),
                     showFollow: false,
-                    trailing: reaction != null ? Text(reaction, style: const TextStyle(fontSize: 24)) : null,
+                    trailing: reaction != null ? TxEmojiText(reaction, style: const TextStyle(fontSize: 24)) : null,
                   );
                 },
               ),

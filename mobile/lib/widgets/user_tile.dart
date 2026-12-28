@@ -7,6 +7,7 @@ import '../models/models.dart';
 import 'common.dart';
 import 'follow_button.dart';
 
+import 'emoji_text.dart';
 /// Fila de persona con botón de seguir (o un widget propio al final).
 class UserTile extends StatelessWidget {
   const UserTile({super.key, required this.user, this.subtitle, this.trailing, this.onTap, this.showFollow = true});
@@ -37,7 +38,7 @@ class UserTile extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               NameLine(user: user),
               const SizedBox(height: 2),
-              Text(
+              TxEmojiText(
                 user.reason != null || user.bio.isNotEmpty ? '@${user.username} · $sub' : sub,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

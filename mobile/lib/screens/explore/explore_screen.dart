@@ -31,6 +31,7 @@ import 'explore_lives_viewer.dart';
 import 'post_list_screens.dart';
 import 'suggestions_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
 
@@ -434,7 +435,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(
+                          TxEmojiText(
                             host.displayName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

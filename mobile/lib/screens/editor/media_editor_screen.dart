@@ -948,7 +948,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
       default:
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 300),
-          child: Text(
+          child: TxEmojiText(
             l.text,
             textAlign: TextAlign.center,
             style: TxDark.display(28, color: l.color).copyWith(

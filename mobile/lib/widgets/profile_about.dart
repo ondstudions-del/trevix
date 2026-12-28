@@ -59,8 +59,8 @@ class ProfileSongPill extends StatelessWidget {
                 Flexible(
                   child: Text.rich(
                     TextSpan(children: [
-                      TextSpan(text: song.title, style: Tx.body(13.5, weight: FontWeight.w600)),
-                      TextSpan(text: ' · ${song.artist?.displayName ?? ''}', style: Tx.body(13, color: Tx.muted)),
+                      ...emojiSpans(song.title, style: Tx.body(13.5, weight: FontWeight.w600)),
+                      ...emojiSpans(' · ${song.artist?.displayName ?? ''}', style: Tx.body(13, color: Tx.muted)),
                     ]),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

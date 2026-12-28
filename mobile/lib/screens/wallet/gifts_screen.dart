@@ -16,6 +16,7 @@ import '../../widgets/gif_picker.dart';
 import '../../widgets/paged_view.dart';
 import 'wallet_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Hoja para enviarle un regalo a [to]: lo guardado en «Mis regalos» y el catálogo (se paga con el monedero).
 /// [where] es desde dónde se envía (profile, message, post o story) y [refId] la publicación o la historia.
 /// Devuelve la respuesta de gifts/{id}/send (con conversation_id en el chat) o null si no se envió.
@@ -221,7 +222,7 @@ class GiftGrid extends StatelessWidget {
                   child: Column(children: [
                     SizedBox(height: width * .62, child: Center(child: GifView(gif: g.media, maxWidth: width * .7, maxHeight: width * .62))),
                     const SizedBox(height: 6),
-                    Text(g.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(12.5, weight: FontWeight.w600)),
+                    TxEmojiText(g.name, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(12.5, weight: FontWeight.w600)),
                     Text(caption(g), maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(11.5, weight: FontWeight.w700, color: Tx.accent)),
                   ]),
                 ),
@@ -503,7 +504,7 @@ class _SendTile extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(gift.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600)),
+              TxEmojiText(gift.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600)),
               const SizedBox(height: 2),
               Text(
                 '${received ? tr('De {name}', {'name': who}) : tr('Para {name}', {'name': who})} · $where · ${timeAgo(asDate(send['created_at']))}',
@@ -554,7 +555,7 @@ class _BuySheetState extends State<_BuySheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(child: GifView(gif: widget.gift.media, maxWidth: 120, maxHeight: 120)),
         const SizedBox(height: 10),
-        Text(widget.gift.name, textAlign: TextAlign.center, style: Tx.display(18)),
+        TxEmojiText(widget.gift.name, textAlign: TextAlign.center, style: Tx.display(18)),
         Text(tr('{price} cada uno', {'price': price.formatted}), textAlign: TextAlign.center, style: Tx.body(13.5, color: Tx.muted)),
         const SizedBox(height: 16),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [

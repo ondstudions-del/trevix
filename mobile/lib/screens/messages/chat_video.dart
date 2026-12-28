@@ -510,7 +510,7 @@ class _SendVideoScreenState extends State<SendVideoScreen> {
                                         borderRadius: BorderRadius.circular(14),
                                       )
                                     : null,
-                                child: Text(
+                                child: TxEmojiText(
                                   layer.text,
                                   textAlign: TextAlign.center,
                                   style: TxDark.body(17, weight: FontWeight.w800, color: layer.color).copyWith(

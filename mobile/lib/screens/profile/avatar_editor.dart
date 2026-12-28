@@ -227,14 +227,14 @@ class _AvatarEditorScreenState extends State<AvatarEditorScreen> {
   Widget _layerView(_Layer l) {
     switch (l.kind) {
       case 'emoji':
-        return Text(l.text, style: const TextStyle(fontSize: 56));
+        return TxEmojiText(l.text, style: const TextStyle(fontSize: 56));
       case 'sticker':
         final g = l.gif!;
         return SizedBox(width: 120, height: 120 / g.aspect, child: Image.network(g.url, fit: BoxFit.contain, gaplessPlayback: true));
       default:
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 240),
-          child: Text(
+          child: TxEmojiText(
             l.text,
             textAlign: TextAlign.center,
             style: _font(l.font, 28, l.color).copyWith(shadows: const [Shadow(blurRadius: 6, color: Colors.black45)]),

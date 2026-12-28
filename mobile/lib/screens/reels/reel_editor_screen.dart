@@ -30,6 +30,7 @@ import 'reel_camera_screen.dart' show FilterStrip;
 import 'reel_draft.dart';
 import '../editor/media_editor_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 const _songKey = 'reel-camera';
 const _limits = {'text': 5, 'sticker': 5, 'emoji': 8};
 const _maxLayers = 12;
@@ -821,7 +822,7 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
   Widget _layerView(_ReelLayer layer, double w) {
     final s = layer.s;
     final Widget body = s.type == 'emoji'
-        ? Text(s.text, style: TextStyle(fontSize: w * .16, height: 1.1))
+        ? TxEmojiText(s.text, style: TextStyle(fontSize: w * .16, height: 1.1))
         : LayerContent(layer: s, w: w);
     Widget content = RepaintBoundary(key: layer.key, child: body);
     if (layer == _selected && !_capturing && _dragging != layer) {

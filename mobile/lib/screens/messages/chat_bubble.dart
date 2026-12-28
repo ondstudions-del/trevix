@@ -21,6 +21,7 @@ import '../../widgets/liquid_glass.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/emoji_text.dart';
+import '../../widgets/twemoji_emoji.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/link_preview.dart';
 import '../../widgets/media.dart';
@@ -193,10 +194,10 @@ class ChatBubble extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(8, 6, 10, 7),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    Text(replyName?.call(reply) ?? (reply.isMine ? tr('Tú') : reply.senderName),
+                    TxEmojiText(replyName?.call(reply) ?? (reply.isMine ? tr('Tú') : reply.senderName),
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, weight: FontWeight.w700, color: bar)),
                     const SizedBox(height: 1),
-                    Text(reply.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: soft, height: 1.25)),
+                    TxEmojiText(reply.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: soft, height: 1.25)),
                   ]),
                 ),
               ),
@@ -248,7 +249,7 @@ class ChatBubble extends StatelessWidget {
           Icon(CupertinoIcons.heart_fill, size: 16, color: Tx.like),
           const SizedBox(width: 8),
           Flexible(
-            child: Text(
+            child: TxEmojiText(
               (m.body != null && m.body!.trim().isNotEmpty) ? m.body! : tr('¡Gracias por el regalo!'),
               style: Tx.body(14.5, weight: FontWeight.w700, color: fg),
             ),
@@ -315,7 +316,7 @@ class ChatBubble extends StatelessWidget {
                         colors: [Colors.transparent, Tx.alpha(const Color(0xFF000000), .7)],
                       ),
                     ),
-                    child: Text(
+                    child: TxEmojiText(
                       emote.title.isNotEmpty ? emote.title : tr('Emote'),
                       textAlign: TextAlign.center,
                       maxLines: 1,
@@ -425,7 +426,7 @@ class ChatBubble extends StatelessWidget {
         if (emojiOnly) {
           content.add(ChatBigEmoji(text: caption));
         } else if (m.isStoryReaction) {
-          content.add(Text(caption, style: const TextStyle(fontSize: 44, height: 1.1)));
+          content.add(TxEmojiText(caption, style: const TextStyle(fontSize: 44, height: 1.1)));
         } else {
           metaInline = true;
           content.add(Wrap(
@@ -495,7 +496,7 @@ class ChatBubble extends StatelessWidget {
     final liquid = Appearance.instance.liquidGlass && style != 'outline' && !highlight && !bare && !Appearance.instance.highContrast;
     // Conserva el contraste del texto cuando el fondo del chat es distinto del tema.
     final mismatched = onWallpaper != Tx.isDark;
-    final liquidAlpha = mismatched ? .78 : .64;
+    final liquidAlpha = mismatched ? .70 : .54;
     final bubbleColor = switch (style) {
       'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
       _ when liquid => Tx.alpha(baseBubbleColor, liquidAlpha),
@@ -722,7 +723,7 @@ class _ChatPollCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(children: [
-                      Expanded(child: Text(o.text, style: Tx.body(14, weight: FontWeight.w600, color: fg))),
+                      Expanded(child: TxEmojiText(o.text, style: Tx.body(14, weight: FontWeight.w600, color: fg))),
                       if (voted) ...[
                         if (poll.viewerVote == o.index) Icon(CupertinoIcons.checkmark_alt, size: 14, color: soft),
                         const SizedBox(width: 6),
@@ -770,7 +771,7 @@ class _StoryRefRow extends StatelessWidget {
           ),
         const SizedBox(width: 8),
         Flexible(
-          child: Text(
+          child: TxEmojiText(
             story.expired
                 ? tr('Historia no disponible')
                 : message.isStoryReaction
@@ -898,7 +899,7 @@ class _WiggleEmojiState extends State<_WiggleEmoji> with SingleTickerProviderSta
   Widget build(BuildContext context) {
     return RotationTransition(
       turns: _tilt,
-      child: Text(widget.emoji, style: TextStyle(fontSize: widget.selected ? 15 : 13, height: 1)),
+      child: TwemojiEmoji(widget.emoji, size: widget.selected ? 17 : 15),
     );
   }
 }
@@ -1385,7 +1386,7 @@ class _SharedPostCardState extends State<_SharedPostCard> {
                       child: Center(
                         child: Padding(
                           padding: const EdgeInsets.all(14),
-                          child: Text(card.body, maxLines: 5, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                          child: TxEmojiText(card.body, maxLines: 5, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
                               style: Tx.body(15, weight: FontWeight.w700, color: Colors.white)),
                         ),
                       ),
@@ -1413,7 +1414,7 @@ class _SharedPostCardState extends State<_SharedPostCard> {
           if (card.body.isNotEmpty && !(card.isThread && !showThumb))
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(card.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: fg, height: 1.3)),
+              child: TxEmojiText(card.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: fg, height: 1.3)),
             ),
           if (!showThumb && !card.isThread && card.body.isEmpty)
             Text(card.isReel ? tr('Ver reel') : tr('Ver publicación'), style: Tx.body(13, weight: FontWeight.w600, color: mine ? Colors.white : Tx.accent)),
@@ -1451,7 +1452,7 @@ class _LocationCard extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 8),
-          Text(location.name ?? tr('Ubicación'), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600, color: fg)),
+          TxEmojiText(location.name ?? tr('Ubicación'), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14.5, weight: FontWeight.w600, color: fg)),
           const SizedBox(height: 2),
           Text('${location.lat.toStringAsFixed(5)}, ${location.lng.toStringAsFixed(5)}',
               style: Tx.body(12, color: mine ? Colors.white.withAlpha(200) : Tx.muted)),
@@ -1609,7 +1610,7 @@ class _ReactionOptionState extends State<ReactionOption> with SingleTickerProvid
               shape: BoxShape.circle,
               color: widget.selected ? Tx.alpha(Tx.isDark ? Colors.white : Colors.black, .1) : (widget.emoji == null ? Tx.alpha(Tx.isDark ? Colors.white : Colors.black, .06) : Colors.transparent),
             ),
-            child: widget.emoji != null ? Text(widget.emoji!, style: const TextStyle(fontSize: 28)) : Icon(widget.icon, color: Tx.muted, size: 20),
+            child: widget.emoji != null ? TwemojiEmoji(widget.emoji!, size: 28) : Icon(widget.icon, color: Tx.muted, size: 20),
           ),
         ),
       ),

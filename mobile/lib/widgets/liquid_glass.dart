@@ -11,7 +11,7 @@ import 'liquid_refraction.dart';
 /// Vidrio líquido TREVIX: el contenido de detrás sigue reconociéndose a través del cristal.
 ImageFilter liquidGlassFilter({double sigma = 10}) {
   // Un desenfoque muy alto aplana el fondo y hace que el cristal parezca sólido.
-  final clear = math.min(sigma, 10.0);
+  final clear = math.min(sigma, 10.0) * (Appearance.instance.highContrast ? 1.0 : .8);
   return ImageFilter.compose(
     outer: ImageFilter.blur(sigmaX: clear, sigmaY: clear, tileMode: TileMode.mirror),
     inner: const ColorFilter.matrix(<double>[
@@ -100,11 +100,11 @@ class _GlassLensPainter extends CustomPainter {
           end: Alignment.bottomRight,
           stops: const [0, .28, .55, .82, 1],
           colors: [
-            Tx.alpha(Colors.white, dark ? .13 : .30),
-            Tx.alpha(Colors.white, dark ? .025 : .06),
-            Tx.alpha(Colors.white, 0),
-            Tx.alpha(Colors.white, dark ? .015 : .04),
             Tx.alpha(Colors.white, dark ? .09 : .22),
+            Tx.alpha(Colors.white, dark ? .015 : .04),
+            Tx.alpha(Colors.white, 0),
+            Tx.alpha(Colors.white, dark ? .01 : .025),
+            Tx.alpha(Colors.white, dark ? .06 : .16),
           ],
         ).createShader(rect),
     );

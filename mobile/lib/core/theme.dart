@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -211,7 +212,10 @@ class Tx {
   static Color alpha(Color c, double opacity) => c.withAlpha((opacity * 255).round().clamp(0, 255));
 
   /// Emojis TREVIX primero; si la fuente Twemoji no pinta el glifo, entra el emoji del sistema.
-  static const emojiFallback = ['Twemoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'NotoColorEmoji'];
+  /// En iOS la fuente COLR deja emojis invisibles o negros; los emojis de TREVIX se dibujan con PNG.
+  static List<String> get emojiFallback => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+      ? const ['Apple Color Emoji', 'Noto Color Emoji', 'NotoColorEmoji']
+      : const ['Twemoji', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'NotoColorEmoji'];
 
   static final Map<FontWeight, TextStyle> _displayBase = {};
   static final Map<FontWeight, TextStyle> _bodyBase = {};
@@ -363,27 +367,27 @@ class Tx {
       ),
       pageTransitionsTheme: reduceMotion ? still : transitions,
       cardTheme: CardThemeData(
-        color: liquidGlass ? alpha(Colors.white, dark ? .06 : .14) : surface2,
+        color: liquidGlass ? alpha(Colors.white, (dark ? .06 : .14) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2,
+        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .06 : .14) : surface2,
+        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .06 : .14) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2,
+        color: liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, dark ? .1 : .18) : surface3,
+        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .1 : .18) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface3,
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(Colors.white, dark ? .08 : .16) : surface2),
+          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         ),
       ),

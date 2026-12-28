@@ -1,22 +1,37 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../core/appearance.dart';
 import '../core/haptics.dart';
 import '../core/i18n.dart';
+import '../core/theme.dart';
 
 /// Contenido oculto convertido en pequeñas partículas tomadas del propio contenido.
 /// Cada partícula flota suavemente; al tocarlo se dispersan y muestran el contenido.
 class ParticleReveal extends StatefulWidget {
-  const ParticleReveal({super.key, required this.child, required this.onReveal, this.revision});
+  const ParticleReveal({
+    super.key,
+    required this.child,
+    required this.onReveal,
+    this.revision,
+    this.fallbackText = '',
+    this.fallbackImages = const [],
+  });
 
   final Widget child;
   final VoidCallback onReveal;
   final Object? revision;
+
+  /// Datos para generar las partículas si no se puede capturar el contenido.
+  final String fallbackText;
+  final List<String> fallbackImages;
 
   @override
   State<ParticleReveal> createState() => _ParticleRevealState();
@@ -47,6 +62,16 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
   bool _pending = false;
   bool _revealing = false;
   final List<Timer> _timers = [];
+  int _generation = 0;
+  bool _wasVisible = false;
+  bool _usingFallback = false;
+  int _retries = 0;
+  int _tick = 0;
+  int? _images;
+  bool _captureScheduled = false;
+
+  /// Las capturas de varias publicaciones se hacen una detrás de otra.
+  static Future<void>? _queue;
 
   @override
   void initState() {
@@ -90,8 +115,52 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
     return rect.overlaps(screen);
   }
 
+  int _imageState() {
+    var count = 0;
+    var hash = 0;
+    void visit(RenderObject r) {
+      if (r is RenderImage) {
+        count++;
+        hash = Object.hash(hash, r.image == null ? 0 : 1);
+      }
+      r.visitChildren(visit);
+    }
+    final root = _shot.currentContext?.findRenderObject();
+    if (root != null) visit(root);
+    return Object.hash(count, hash);
+  }
+
+  void _checkCapture() {
+    if (!mounted || _revealing || !_foreground) return;
+    final visible = _visible();
+    if (!visible) {
+      _wasVisible = false;
+      return;
+    }
+    final entered = !_wasVisible;
+    _wasVisible = true;
+    if (entered) _retries = 0;
+    _tick++;
+    if (_capturing) return;
+    final images = _imageState();
+    final changed = _images != null && images != _images;
+    if ((entered && (_particles.isEmpty || _usingFallback)) || changed) {
+      if (_captureScheduled) return;
+      _captureScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _captureScheduled = false;
+        _capture();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    } else if ((_particles.isEmpty || _usingFallback) && _retries < 6 && _tick % 3 == 0) {
+      _retries++;
+      _capture();
+    }
+  }
+
   void _syncMotion() {
     if (!mounted) return;
+    _checkCapture();
     final route = ModalRoute.of(context);
     final run = !_reduced &&
         _foreground &&
@@ -123,7 +192,12 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
   void didUpdateWidget(covariant ParticleReveal old) {
     super.didUpdateWidget(old);
     if (old.revision != widget.revision) {
+      _generation++;
       _particles = const [];
+      _capturedSize = Size.zero;
+      _usingFallback = false;
+      _retries = 0;
+      _images = null;
       _schedule();
     }
   }
@@ -143,29 +217,279 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
     super.dispose();
   }
 
+  Future<ui.Image?> _loadImage(String url) async {
+    if (url.isEmpty) return null;
+    final completer = Completer<ui.Image?>();
+    ImageStream? stream;
+    ImageStreamListener? listener;
+    try {
+      final local = url.startsWith('file:') || url.startsWith('/') || (url.length > 2 && url[1] == ':');
+      final ImageProvider provider = local
+          ? FileImage(File(url.startsWith('file:') ? Uri.parse(url).toFilePath(windows: Platform.isWindows) : url))
+          : CachedNetworkImageProvider(url);
+      stream = ResizeImage(provider, width: 400).resolve(ImageConfiguration.empty);
+      listener = ImageStreamListener(
+        (info, _) {
+          if (!completer.isCompleted) {
+            completer.complete(info.image.clone());
+          }
+          info.dispose();
+        },
+        onError: (_, __) {
+          if (!completer.isCompleted) completer.complete(null);
+        },
+      );
+      stream.addListener(listener);
+      return await completer.future.timeout(const Duration(seconds: 3), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    } finally {
+      if (stream != null && listener != null) stream.removeListener(listener);
+    }
+  }
+
+  InlineSpan _plainSpan(InlineSpan span) {
+    if (span is WidgetSpan) return const TextSpan(text: ' ');
+    if (span is TextSpan) {
+      return TextSpan(
+        text: span.text,
+        style: span.style,
+        children: span.children?.map(_plainSpan).toList(),
+      );
+    }
+    return span;
+  }
+
+  /// Dibuja el texto y las imágenes fuera de pantalla, sin mostrar el contenido original.
+  Future<ui.Image?> _fallbackImage(RenderBox root, Size size, double ratio) async {
+    final entries = <_FallbackEntry>[];
+    final owned = <ui.Image>[];
+    ui.Picture? picture;
+
+    Rect? rectOf(RenderObject? r) {
+      if (r is! RenderBox || !r.attached || !r.hasSize || r.size.isEmpty) return null;
+      try {
+        return MatrixUtils.transformRect(r.getTransformTo(root), Offset.zero & r.size);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    try {
+      final pending = <(Element, int)>[];
+      final context = _shot.currentContext;
+      if (context is Element) pending.add((context, -1));
+
+      void collect(Element e) {
+        final r = e is RenderObjectElement ? e.renderObject : null;
+        if (r is RenderParagraph) {
+          final rect = rectOf(r);
+          if (rect != null) entries.add(_FallbackEntry(rect, text: _plainSpan(r.text), align: r.textAlign, maxLines: r.maxLines));
+          e.visitChildElements(collect);
+          return;
+        }
+        if (r is RenderImage) {
+          final rect = rectOf(r);
+          final img = r.image;
+          if (rect != null && img != null) {
+            final clone = img.clone();
+            owned.add(clone);
+            entries.add(_FallbackEntry(rect, image: clone, fit: r.fit ?? BoxFit.cover));
+            return;
+          }
+        }
+        if (e.widget.runtimeType.toString() == 'NetImage') {
+          final rect = rectOf(e.findRenderObject());
+          RenderImage? loaded;
+          void find(RenderObject o) {
+            if (o is RenderImage && o.image != null) loaded ??= o;
+            o.visitChildren(find);
+          }
+          final ro = e.findRenderObject();
+          if (ro != null) find(ro);
+          if (loaded != null && rect != null) {
+            final clone = loaded!.image!.clone();
+            owned.add(clone);
+            entries.add(_FallbackEntry(rect, image: clone, fit: loaded!.fit ?? BoxFit.cover));
+            return;
+          }
+          if (rect != null) {
+            final url = (e.widget as dynamic).url as String?;
+            entries.add(_FallbackEntry(rect, url: url));
+            return;
+          }
+        }
+        if (r is RenderDecoratedBox) {
+          final d = r.decoration;
+          final rect = rectOf(r);
+          if (rect != null && d is BoxDecoration && (d.color != null || d.gradient != null)) {
+            entries.add(_FallbackEntry(rect, decoration: d));
+          }
+        }
+        e.visitChildElements(collect);
+      }
+
+      if (pending.isNotEmpty) collect(pending.first.$1);
+
+      final hasContent = entries.any((e) => e.text != null || e.image != null || e.url != null);
+      if (!hasContent) {
+        final left = size.width > 120 ? 60.0 : 0.0;
+        final width = math.max(1.0, size.width - left - (left > 0 ? 16 : 0));
+        var top = 8.0;
+        if (widget.fallbackText.trim().isNotEmpty) {
+          entries.add(_FallbackEntry(
+            Rect.fromLTWH(left, top, width, math.max(1.0, size.height - top)),
+            text: TextSpan(text: widget.fallbackText, style: Tx.body(16, color: Tx.text, height: 1.4)),
+          ));
+          final tp = TextPainter(
+            text: entries.last.text,
+            textDirection: TextDirection.ltr,
+            maxLines: 10,
+          )..layout(maxWidth: width);
+          top += tp.height + 10;
+          tp.dispose();
+        }
+        if (widget.fallbackImages.isNotEmpty && top < size.height) {
+          final n = widget.fallbackImages.length;
+          final h = (size.height - top) / n;
+          for (var i = 0; i < n; i++) {
+            entries.add(_FallbackEntry(Rect.fromLTWH(left, top + h * i, width, h), url: widget.fallbackImages[i]));
+          }
+        }
+      }
+
+      for (final e in entries) {
+        if (e.url != null && e.image == null) {
+          final img = await _loadImage(e.url!);
+          if (img != null) {
+            owned.add(img);
+            e.image = img;
+          }
+        }
+      }
+      if (!mounted) return null;
+
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.scale(ratio);
+      canvas.clipRect(Offset.zero & size);
+      for (final e in entries) {
+        canvas.save();
+        canvas.clipRect(e.rect);
+        if (e.decoration != null) {
+          final painter = e.decoration!.createBoxPainter();
+          painter.paint(canvas, e.rect.topLeft, ImageConfiguration(size: e.rect.size));
+          painter.dispose();
+        } else if (e.image != null) {
+          paintImage(
+            canvas: canvas,
+            rect: e.rect,
+            image: e.image!,
+            fit: e.fit,
+          );
+          canvas.restore();
+          canvas.save();
+        } else if (e.url != null) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(e.rect, const Radius.circular(18)),
+            Paint()..color = Tx.subtle,
+          );
+        } else if (e.text != null) {
+          final tp = TextPainter(
+            text: e.text,
+            textAlign: e.align,
+            textDirection: TextDirection.ltr,
+            maxLines: e.maxLines,
+          );
+          try {
+            tp.layout(maxWidth: math.max(1, e.rect.width));
+            tp.paint(canvas, e.rect.topLeft);
+          } finally {
+            tp.dispose();
+          }
+        }
+        canvas.restore();
+      }
+      picture = recorder.endRecording();
+      return await picture.toImage(
+        math.max(1, (size.width * ratio).ceil()),
+        math.max(1, (size.height * ratio).ceil()),
+      );
+    } catch (_) {
+      return null;
+    } finally {
+      picture?.dispose();
+      for (final img in owned) {
+        img.dispose();
+      }
+    }
+  }
+
+  Future<(ByteData?, List<int>)> _pixels(ui.Image? image) async {
+    if (image == null) return (null, <int>[]);
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    if (data == null) return (null, <int>[]);
+    final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    final candidates = <int>[];
+    for (var i = 0; i < image.width * image.height; i++) {
+      if (bytes[i * 4 + 3] > 70) candidates.add(i);
+    }
+    return (data, candidates);
+  }
+
   Future<void> _capture() async {
     if (!mounted || _revealing) return;
     if (_capturing) {
       _pending = true;
       return;
     }
-    final box = _shot.currentContext?.findRenderObject();
-    if (box is! RenderRepaintBoundary || !box.attached || !box.hasSize || box.size.isEmpty) return;
     _capturing = true;
+    final previous = _queue;
+    final done = Completer<void>();
+    _queue = done.future;
     ui.Image? image;
     try {
+      if (previous != null) await previous;
+      if (!mounted || _revealing) return;
+      final box = _shot.currentContext?.findRenderObject();
+      if (box is! RenderRepaintBoundary || !box.attached || !box.hasSize || box.size.isEmpty) return;
+      final generation = _generation;
       final size = box.size;
       final ratio = math.min(1.0, 700 / math.max(size.width, size.height));
-      image = await box.toImage(pixelRatio: ratio);
-      final data = await image.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
-      if (!mounted || data == null || _revealing) return;
+      _images = _imageState();
+      ByteData? data;
+      var candidates = <int>[];
+      var fallback = false;
+      try {
+        image = await box.toImage(pixelRatio: ratio).timeout(const Duration(seconds: 3));
+        (data, candidates) = await _pixels(image);
+      } catch (_) {
+        image?.dispose();
+        image = null;
+      }
+      if (!mounted || _revealing) return;
+      if (generation != _generation) {
+        _pending = true;
+        return;
+      }
+      if (candidates.isEmpty) {
+        // Conserva las partículas válidas de una captura anterior.
+        if (_particles.isNotEmpty && !_usingFallback && _capturedSize == size) return;
+        image?.dispose();
+        image = null;
+        image = await _fallbackImage(box, size, ratio);
+        (data, candidates) = await _pixels(image);
+        fallback = true;
+      }
+      if (!mounted || _revealing) return;
+      if (generation != _generation) {
+        _pending = true;
+        return;
+      }
+      if (image == null || data == null || candidates.isEmpty) return;
       final w = image.width;
       final h = image.height;
       final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-      final candidates = <int>[];
-      for (var i = 0; i < w * h; i++) {
-        if (bytes[i * 4 + 3] > 70) candidates.add(i);
-      }
 
       final random = math.Random(17 + w * 31 + h);
       final limit = math.min(2200, math.max(180, (size.width * size.height / 18).round()));
@@ -204,6 +528,7 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
       setState(() {
         _particles = particles;
         _capturedSize = size;
+        _usingFallback = fallback;
       });
       _syncMotion();
     } catch (_) {
@@ -211,6 +536,8 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
     } finally {
       image?.dispose();
       _capturing = false;
+      if (identical(_queue, done.future)) _queue = null;
+      done.complete();
       if (_pending && mounted) {
         _pending = false;
         WidgetsBinding.instance.addPostFrameCallback((_) => _capture());
@@ -270,6 +597,28 @@ class _ParticleRevealState extends State<ParticleReveal> with TickerProviderStat
       ),
     );
   }
+}
+
+class _FallbackEntry {
+  _FallbackEntry(
+    this.rect, {
+    this.text,
+    this.image,
+    this.url,
+    this.decoration,
+    this.fit = BoxFit.cover,
+    this.align = TextAlign.start,
+    this.maxLines,
+  });
+
+  final Rect rect;
+  final InlineSpan? text;
+  ui.Image? image;
+  final String? url;
+  final BoxDecoration? decoration;
+  final BoxFit fit;
+  final TextAlign align;
+  final int? maxLines;
 }
 
 /// Conserva el contenido pintado para poder capturarlo, sin mostrarlo.

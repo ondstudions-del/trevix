@@ -958,7 +958,7 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
                     colors: [Colors.transparent, Tx.alpha(const Color(0xFF000000), .72)],
                   ),
                 ),
-                child: Text(
+                child: TxEmojiText(
                   e.name,
                   style: Tx.body(10.5, weight: FontWeight.w700, color: Colors.white, height: 1.15),
                   maxLines: 1,
@@ -1060,7 +1060,7 @@ class _ChatKeyboardSheetState extends State<_ChatKeyboardSheet> {
             ),
           ]),
           const SizedBox(height: 4),
-          Text(pet.displayName, style: Tx.body(13.5, color: Tx.muted)),
+          TxEmojiText(pet.displayName, style: Tx.body(13.5, color: Tx.muted)),
           const SizedBox(height: 14),
           if (_petCatalogLoading && catalog == null)
             const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Loading())
@@ -1149,7 +1149,7 @@ class _PetEmoteMotionSheetState extends State<_PetEmoteMotionSheet> {
             decoration: BoxDecoration(color: Tx.borderStrong, borderRadius: BorderRadius.circular(99)),
           ),
           const SizedBox(height: 14),
-          Text(e.name, style: Tx.display(18, weight: FontWeight.w700)),
+          TxEmojiText(e.name, style: Tx.display(18, weight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(tr('Elige un movimiento'), style: Tx.body(13.5, color: Tx.muted)),
           const SizedBox(height: 14),
@@ -1189,7 +1189,7 @@ class _PetEmoteMotionSheetState extends State<_PetEmoteMotionSheet> {
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(color: _selected.id == m.id ? Colors.transparent : Tx.border),
                     ),
-                    child: Text(
+                    child: TxEmojiText(
                       '${m.emoji} ${m.label}',
                       style: Tx.body(
                         13,

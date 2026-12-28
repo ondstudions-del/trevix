@@ -234,13 +234,13 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
   Widget _layerView(_Layer l) {
     switch (l.kind) {
       case 'emoji':
-        return Text(l.text, style: const TextStyle(fontSize: 64));
+        return TxEmojiText(l.text, style: const TextStyle(fontSize: 64));
       case 'sticker':
         final g = l.gif!;
         return SizedBox(width: 140, height: 140 / g.aspect, child: Image.network(g.url, fit: BoxFit.contain, gaplessPlayback: true));
       default:
         final style = _font(l.font, 30, l.box ? (l.color == Colors.white ? Colors.black : Colors.white) : l.color);
-        final text = Text(l.text, textAlign: TextAlign.center, style: l.box ? style : style.copyWith(shadows: const [Shadow(blurRadius: 6, color: Colors.black45)]));
+        final text = TxEmojiText(l.text, textAlign: TextAlign.center, style: l.box ? style : style.copyWith(shadows: const [Shadow(blurRadius: 6, color: Colors.black45)]));
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 280),
           child: l.box

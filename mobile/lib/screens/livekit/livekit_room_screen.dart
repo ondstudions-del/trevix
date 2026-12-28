@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:provider/provider.dart';
+import '../../widgets/emoji_text.dart';
 
 import '../../core/api.dart';
 import '../../core/config.dart';
@@ -1278,13 +1279,13 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
   List<InlineSpan> _liveChatSpans(String name, String body) {
     final spans = <InlineSpan>[];
     if (name.isNotEmpty) {
-      spans.add(TextSpan(text: '$name ', style: Tx.body(12.5, weight: FontWeight.w800, color: const Color(0xFFFBBF24))));
+      spans.addAll(emojiSpans('$name ', style: Tx.body(12.5, weight: FontWeight.w800, color: const Color(0xFFFBBF24))));
     }
     final re = RegExp(r'@([A-Za-z0-9_]{2,30})');
     var start = 0;
     for (final m in re.allMatches(body)) {
       if (m.start > start) {
-        spans.add(TextSpan(text: body.substring(start, m.start), style: Tx.body(12.5, color: Colors.white.withAlpha(235))));
+        spans.addAll(emojiSpans(body.substring(start, m.start), style: Tx.body(12.5, color: Colors.white.withAlpha(235))));
       }
       spans.add(TextSpan(
         text: m.group(0),
@@ -1293,7 +1294,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       start = m.end;
     }
     if (start < body.length) {
-      spans.add(TextSpan(text: body.substring(start), style: Tx.body(12.5, color: Colors.white.withAlpha(235))));
+      spans.addAll(emojiSpans(body.substring(start), style: Tx.body(12.5, color: Colors.white.withAlpha(235))));
     }
     return spans;
   }

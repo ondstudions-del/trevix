@@ -23,6 +23,7 @@ import 'community_members_screen.dart';
 import 'community_settings_screen.dart';
 import 'community_widgets.dart';
 
+import '../../widgets/emoji_text.dart';
 class CommunityScreen extends StatefulWidget {
   const CommunityScreen({super.key, required this.slugOrId});
 
@@ -338,7 +339,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                     child: Opacity(
                       opacity: t,
                       child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                        Flexible(child: Text(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17))),
+                        Flexible(child: TxEmojiText(c.name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.display(17))),
                         if (c.isVerified) ...[const SizedBox(width: 5), const VerifiedBadge(size: 16)],
                       ]),
                     ),
@@ -416,7 +417,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           offset: const Offset(0, -16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Flexible(child: Text(c.name, style: Tx.display(24))),
+              Flexible(child: TxEmojiText(c.name, style: Tx.display(24))),
               if (c.isVerified) ...[const SizedBox(width: 6), const VerifiedBadge(size: 20)],
             ]),
             const SizedBox(height: 6),

@@ -16,6 +16,7 @@ import '../../widgets/story_layers.dart' show filtered;
 import '../post/composer_screen.dart';
 import '../stories/story_create_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Perfil › Borradores: publicaciones, reels e historias guardados en este teléfono. Al tocar uno se retoma en su
 /// pantalla; al publicarlo se borra.
 class DraftsSliver extends StatefulWidget {
@@ -126,7 +127,7 @@ class _DraftTile extends StatelessWidget {
                 decoration: BoxDecoration(gradient: draft.kind == 'story' ? Tx.storyBackground(asStr(draft.data['background'], 'violet')) : null, color: Tx.surface2),
                 padding: const EdgeInsets.all(10),
                 alignment: Alignment.center,
-                child: Text(
+                child: TxEmojiText(
                   draft.text.trim().isEmpty ? label : draft.text.trim(),
                   maxLines: 5,
                   overflow: TextOverflow.ellipsis,

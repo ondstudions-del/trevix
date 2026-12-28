@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import 'gif_picker.dart';
 
+import 'emoji_text.dart';
 /// Banner elegante al enviar o recibir un regalo (overlay centrado con animación).
 Future<void> showGiftBanner(
   BuildContext context, {
@@ -186,7 +187,7 @@ class _GiftBannerOverlayState extends State<_GiftBannerOverlay> with TickerProvi
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Text(widget.gift.name, textAlign: TextAlign.center, style: Tx.display(20, color: Colors.white)),
+                            TxEmojiText(widget.gift.name, textAlign: TextAlign.center, style: Tx.display(20, color: Colors.white)),
                             if (widget.priceLabel != null && widget.priceLabel!.isNotEmpty) ...[
                               const SizedBox(height: 6),
                               Text(widget.priceLabel!, style: Tx.body(13.5, weight: FontWeight.w700, color: const Color(0xFFFBBF24))),
@@ -255,7 +256,7 @@ class GiftMediaCard extends StatelessWidget {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         GifView(gif: gift.media, maxWidth: compact ? 110 : 140, maxHeight: compact ? 110 : 140),
         const SizedBox(height: 6),
-        Text(gift.name, textAlign: TextAlign.center, style: Tx.body(compact ? 13 : 14.5, weight: FontWeight.w700)),
+        TxEmojiText(gift.name, textAlign: TextAlign.center, style: Tx.body(compact ? 13 : 14.5, weight: FontWeight.w700)),
         if (label != null && label.isNotEmpty) ...[
           const SizedBox(height: 4),
           Text(label, style: Tx.body(12, weight: FontWeight.w600, color: Tx.accent)),

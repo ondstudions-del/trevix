@@ -11,12 +11,8 @@ TextStyle emojiGlyphStyle({double fontSize = 28, Color? color, double height = 1
       fontSize: fontSize,
       height: height,
       color: color ?? const Color(0xFF000000),
-      fontFamilyFallback: const [
-        'Twemoji',
-        'Apple Color Emoji',
-        'Segoe UI Emoji',
-        'Noto Color Emoji',
-        'NotoColorEmoji',
+      fontFamilyFallback: [
+        ...Tx.emojiFallback,
         'Android Emoji',
         'sans-serif',
       ],
@@ -339,11 +335,77 @@ class ShadowText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(
-      TextSpan(style: style, children: emojiSpans(text)),
-      maxLines: maxLines,
-      overflow: overflow,
-      textAlign: textAlign,
+    return ListenableBuilder(
+      listenable: TwemojiCatalog.ready,
+      builder: (context, _) => Text.rich(
+        TextSpan(style: style, children: emojiSpans(text, style: style)),
+        maxLines: maxLines,
+        overflow: overflow,
+        textAlign: textAlign,
+      ),
+    );
+  }
+}
+
+/// Sustituto directo de [Text] que dibuja los emojis con las imágenes de TREVIX.
+class TxEmojiText extends StatelessWidget {
+  const TxEmojiText(
+    this.data, {
+    super.key,
+    this.style,
+    this.strutStyle,
+    this.textAlign,
+    this.textDirection,
+    this.softWrap,
+    this.overflow,
+    this.textScaler,
+    this.maxLines,
+    this.semanticsLabel,
+  });
+
+  final String data;
+  final TextStyle? style;
+  final StrutStyle? strutStyle;
+  final TextAlign? textAlign;
+  final TextDirection? textDirection;
+  final bool? softWrap;
+  final TextOverflow? overflow;
+  final TextScaler? textScaler;
+  final int? maxLines;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget plain() => Text(
+          data,
+          style: style,
+          strutStyle: strutStyle,
+          textAlign: textAlign,
+          textDirection: textDirection,
+          softWrap: softWrap,
+          overflow: overflow,
+          textScaler: textScaler,
+          maxLines: maxLines,
+          semanticsLabel: semanticsLabel,
+        );
+    if (data.isEmpty || !emojiRun.hasMatch(data)) return plain();
+    return ListenableBuilder(
+      listenable: TwemojiCatalog.ready,
+      builder: (context, _) {
+        if (!TwemojiCatalog.loaded) return plain();
+        final effective = DefaultTextStyle.of(context).style.merge(style);
+        return Text.rich(
+          TextSpan(style: style, children: emojiSpans(data, style: effective)),
+          strutStyle: strutStyle,
+          textAlign: textAlign,
+          textDirection: textDirection,
+          softWrap: softWrap,
+          overflow: overflow,
+          textScaler: textScaler,
+          maxLines: maxLines,
+          semanticsLabel: semanticsLabel ?? data,
+        );
+      },
     );
   }
 }

@@ -44,6 +44,7 @@ import 'post_music.dart';
 import 'link_preview.dart';
 import 'youtube_card.dart';
 
+import 'emoji_text.dart';
 /// Tarjeta de publicación o hilo, con me gusta y guardado optimistas y el menú de acciones.
 class PostCard extends StatefulWidget {
   const PostCard({super.key, required this.post, this.onRemoved, this.onReplaced, this.detail = false, this.onComment});
@@ -238,6 +239,15 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
   /// «No me importa»: la tarjeta queda como un aviso con «Deshacer» y la publicación sale del feed y de los reels.
   bool _dismissed = false;
   bool _spoilerOpen = false;
+
+  @override
+  void didUpdateWidget(covariant PostCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.post.id != widget.post.id) {
+      _spoilerOpen = false;
+      _adultRevealed = false;
+    }
+  }
   bool _followBusy = false;
   bool _dismissBusy = false;
 
@@ -798,7 +808,13 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         Padding(
           padding: const EdgeInsets.only(bottom: 4),
           child: ParticleReveal(
+            key: ValueKey('particles-${p.id}'),
             revision: (p.id, body, p.media.length, Tx.isDark),
+            fallbackText: body,
+            fallbackImages: [
+              for (final m in p.media)
+                if (!m.isVideo) m.url else if ((m.posterUrl ?? '').isNotEmpty) m.posterUrl!,
+            ],
             onReveal: () => setState(() => _spoilerOpen = true),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids.sublist(start, kids.length - 1)),
           ),
@@ -897,7 +913,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                         padding: const EdgeInsets.only(left: 6),
                         child: GestureDetector(
                           onTap: () => openCommunity(context, community.slug),
-                          child: Text(
+                          child: TxEmojiText(
                             '> ${community.name}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -934,7 +950,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                     child: Row(children: [
                       Icon(CupertinoIcons.location_solid, size: 12, color: Tx.muted),
                       const SizedBox(width: 3),
-                      Flexible(child: Text(p.place!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted))),
+                      Flexible(child: TxEmojiText(p.place!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted))),
                     ]),
                   ),
                 ),
@@ -1167,7 +1183,7 @@ class _SharedEmbed extends StatelessWidget {
                           padding: const EdgeInsets.only(left: 6),
                           child: GestureDetector(
                             onTap: () => openCommunity(context, post.community!.slug),
-                            child: Text('> ${post.community!.name}',
+                            child: TxEmojiText('> ${post.community!.name}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accent)),

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
+import '../../widgets/emoji_text.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -286,8 +287,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
     if (n.type == 'live_started') {
       final sid = asIntOrNull(target['ref_id']) ?? asIntOrNull(target['session_id']) ?? n.refId ?? 0;
-      if (sid > 0) {
-        await openLiveSession(context, sid, title: n.actor?.displayName);
+      final host = n.actor?.username ?? asStrOrNull(target['username']);
+      if (sid > 0 || (host ?? '').isNotEmpty) {
+        await openLiveSession(context, sid, title: n.actor?.displayName, hostUsername: host);
         return;
       }
     }
@@ -646,16 +648,16 @@ class _NotificationTile extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text.rich(
                   TextSpan(style: Tx.body(14.5, height: 1.35), children: [
-                    if (actor != null) TextSpan(text: actor.displayName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (actor != null) TextSpan(style: const TextStyle(fontWeight: FontWeight.w700), children: emojiSpans(actor.displayName, style: Tx.body(14.5, weight: FontWeight.w700, height: 1.35))),
                     if (system) const TextSpan(text: 'TREVIX', style: TextStyle(fontWeight: FontWeight.w700)),
                     if (actor != null || system) const TextSpan(text: ' '),
-                    TextSpan(text: item.text),
+                    ...emojiSpans(item.text, style: Tx.body(14.5, height: 1.35)),
                     TextSpan(text: '  ${timeAgo(item.createdAt)}', style: Tx.body(12.5, color: Tx.subtle)),
                   ]),
                 ),
                 if (item.excerpt != null && item.excerpt!.trim().isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(plainText(item.excerpt!), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.muted, height: 1.35)),
+                  TxEmojiText(plainText(item.excerpt!), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.muted, height: 1.35)),
                 ],
                 if ((item.type == 'follow' || item.type == 'suggest_user') && actor != null) ...[
                   const SizedBox(height: 8),

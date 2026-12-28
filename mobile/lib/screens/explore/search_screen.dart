@@ -24,6 +24,7 @@ import '../messages/group_screens.dart';
 import 'explore_lives_viewer.dart';
 import 'suggestions_screen.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Buscar personas, grupos públicos o comunidades (botón de búsqueda del inicio).
 /// Sin texto: hub de descubrimiento (sugerencias, lives, grupos y comunidades).
 class SearchScreen extends StatefulWidget {
@@ -346,7 +347,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: Column(children: [
                         Avatar(user: u, size: 56),
                         const SizedBox(height: 6),
-                        Text(
+                        TxEmojiText(
                           u.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -415,7 +416,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Text(
+                  TxEmojiText(
                     host.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

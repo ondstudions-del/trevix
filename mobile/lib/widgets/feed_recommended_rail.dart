@@ -138,7 +138,7 @@ class _CommunityRecoCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(community.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, weight: FontWeight.w800)),
+                      TxEmojiText(community.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, weight: FontWeight.w800)),
                       Text(tr('Comunidad'), style: Tx.body(11, color: Tx.muted)),
                     ]),
                   ),
@@ -174,7 +174,7 @@ class _CommunityRecoCard extends StatelessWidget {
                         ),
                       ]),
                       const SizedBox(height: 6),
-                      Text(
+                      TxEmojiText(
                         preview,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,

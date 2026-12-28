@@ -15,6 +15,7 @@ import '../../core/theme.dart';
 import '../../widgets/logo.dart';
 import '../../widgets/tx_icon.dart';
 
+import '../../widgets/emoji_text.dart';
 /// Bienvenida animada que se muestra una sola vez, la primera vez que se abre la app (o desde Ajustes).
 /// Suena su música mientras está en pantalla; al omitirla o terminarla se pausa.
 class IntroScreen extends StatefulWidget {
@@ -411,7 +412,7 @@ class _Texts extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           _stagger(
-            Text(tr(slide.text), textAlign: TextAlign.center, style: TxDark.body(16, color: Tx.alpha(Colors.white, .74), height: 1.55)),
+            TxEmojiText(tr(slide.text), textAlign: TextAlign.center, style: TxDark.body(16, color: Tx.alpha(Colors.white, .74), height: 1.55)),
             .26,
           ),
           if (first) ...[

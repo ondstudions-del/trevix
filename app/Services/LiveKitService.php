@@ -406,6 +406,11 @@ final class LiveKitService
     /** @return array{token: string, url: string, session: array} */
     public static function token(array $user, int $sessionId): array
     {
+        $current = LiveSession::find($sessionId);
+        if (self::isEndedLive($current)) {
+            self::endedLiveHost($user, $current);
+            throw new ActionError('Esta sesión ya terminó.', 410, ['reason' => 'live_ended']);
+        }
         $session = self::sessionForParticipant($user, $sessionId, true);
         if (in_array($session['status'], ['ended', 'declined', 'missed'], true)) {
             throw new ActionError('Esta sesión ya terminó.', 410);
@@ -619,7 +624,51 @@ final class LiveKitService
         if ($session['kind'] === 'live' && $session['status'] === 'active') {
             return self::present($session, $user);
         }
+        if (self::isEndedLive($session)) {
+            $host = self::endedLiveHost($user, $session);
+            if ((int) $session['host_user_id'] !== $uid) {
+                return [
+                    'id'      => (int) $session['id'],
+                    'kind'    => 'live',
+                    'status'  => 'ended',
+                    'host'    => [
+                        'id'           => (int) $host['id'],
+                        'username'     => (string) $host['username'],
+                        'display_name' => (string) $host['display_name'],
+                        'avatar_url'   => Present::user($host)['avatar_url'],
+                    ],
+                    'is_host' => false,
+                ];
+            }
+        }
         return self::present(self::sessionForParticipant($user, $sessionId), $user);
+    }
+
+    private static function isEndedLive(?array $session): bool
+    {
+        return $session !== null
+            && ($session['kind'] ?? '') === 'live'
+            && in_array((string) ($session['status'] ?? ''), ['ended', 'declined', 'missed'], true);
+    }
+
+    /** Anfitrión de un live terminado, si quien mira puede ver su perfil. */
+    private static function endedLiveHost(array $user, array $session): array
+    {
+        $uid = (int) $user['id'];
+        $hostId = (int) $session['host_user_id'];
+        $host = User::findActiveById($hostId);
+        if ($host === null) {
+            throw new ActionError('No tienes acceso a esta sesión.', 403);
+        }
+        if ($uid !== $hostId) {
+            if (\Trevix\Models\Block::exists($hostId, $uid) || \Trevix\Models\Block::exists($uid, $hostId)) {
+                throw new ActionError('No tienes acceso a esta sesión.', 403);
+            }
+            if (!empty($session['is_adult']) && !Post::viewerIsAdult($uid)) {
+                throw new ActionError('Este live es solo para mayores de edad.', 403);
+            }
+        }
+        return $host;
     }
 
     /** @return array{likes:int} */

@@ -9,6 +9,12 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.21 (compilación de Android 240)
+- Las publicaciones ocultas consecutivas muestran sus partículas al aparecer en el feed.
+- Las notificaciones abren los lives activos o muestran un aviso con el perfil del anfitrión si el live terminó.
+- Los emojis de TREVIX se muestran como imágenes en iOS, incluidas las reacciones de los mensajes.
+- El vidrio líquido es un poco más transparente.
+
 ## UNIVERSE 6.0.20 (compilación de Android 239)
 - Las partículas de las publicaciones ocultas se mueven suavemente.
 - Nueva pantalla para crear publicaciones, más ordenada, con una sola galería para fotos, videos, cámara y collage.

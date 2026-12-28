@@ -164,7 +164,7 @@ class DeepLinks with WidgetsBindingObserver {
           LiveKitIncoming.instance.hint(id);
         }
       case 'livekit-live.php' when id > 0:
-        openLiveSession(context, id).catchError((e) {
+        openLiveSession(context, id, hostUsername: q['u']).catchError((e) {
           if (context.mounted) toastError(context, e);
         });
       case 'notifications.php':

@@ -46,7 +46,8 @@ Timer? _toastTimer;
 
 /// Aviso breve flotante en la parte superior.
 void toast(BuildContext context, String message, {bool error = false}) {
-  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  final overlay = Overlay.maybeOf(context, rootOverlay: true) ??
+      (context is StatefulElement && context.state is OverlayState ? context.state as OverlayState : null);
   if (overlay == null) return;
   _toastTimer?.cancel();
   _toastEntry?.remove();
@@ -100,11 +101,16 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: Appearance.instance.liquidGlass ? 36 : 18, sigmaY: Appearance.instance.liquidGlass ? 36 : 18),
+                  filter: ImageFilter.blur(
+                    sigmaX: Appearance.instance.liquidGlass ? (Appearance.instance.highContrast ? 36 : 24) : 18,
+                    sigmaY: Appearance.instance.liquidGlass ? (Appearance.instance.highContrast ? 36 : 24) : 18,
+                  ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     decoration: BoxDecoration(
-                      color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .08 : .18) : Tx.alpha(Tx.surface3, .86),
+                      color: Appearance.instance.liquidGlass
+                          ? Tx.alpha(Colors.white, Appearance.instance.highContrast ? (Tx.isDark ? .08 : .18) : (Tx.isDark ? .06 : .13))
+                          : Tx.alpha(Tx.surface3, .86),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: widget.error ? Tx.alpha(Tx.danger, .5) : (Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .4 : .7) : Tx.borderStrong)),
                     ),
@@ -321,7 +327,7 @@ InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Wid
       hintStyle: Tx.body(15, color: Tx.subtle),
       labelStyle: Tx.body(15, color: Tx.muted),
       filled: true,
-      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .05 : .16) : Tx.surface3,
+      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, (Tx.isDark ? .05 : .16) * (Appearance.instance.highContrast ? 1 : .75)) : Tx.surface3,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),

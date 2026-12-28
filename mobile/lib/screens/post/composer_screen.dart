@@ -1804,7 +1804,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 ])
               : GestureDetector(
                   onTap: _chooseLocation,
-                  child: Text(_place!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent)),
+                  child: TxEmojiText(_place!.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent)),
                 ),
         ),
         if (!_locating && _place != null)
@@ -2054,7 +2054,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           OutlinedButton.icon(
             onPressed: _locating ? null : _chooseLocation,
             icon: Icon(_place != null ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.location_solid, size: 18, color: Tx.accent),
-            label: Text(
+            label: TxEmojiText(
               _place?.name.isNotEmpty == true ? _place!.name : tr('Ubicación precisa (GPS)'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -2331,7 +2331,7 @@ class _SharePreview extends StatelessWidget {
             NameLine(user: post.user, size: 14),
             if (post.body.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(plainText(post.body), maxLines: 4, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.muted)),
+              TxEmojiText(plainText(post.body), maxLines: 4, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.muted)),
             ],
           ]),
         ),
@@ -2409,7 +2409,7 @@ class _CommunityPickerState extends State<_CommunityPicker> {
                             decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(12)),
                             child: const Icon(CupertinoIcons.person_3_fill, color: Colors.white, size: 20),
                           ),
-                    title: Text(c.name, style: Tx.body(15, weight: FontWeight.w600)),
+                    title: TxEmojiText(c.name, style: Tx.body(15, weight: FontWeight.w600)),
                     subtitle: Text(tr(c.category), style: Tx.body(12.5, color: Tx.muted)),
                     onTap: () => Navigator.pop(context, c),
                   ),

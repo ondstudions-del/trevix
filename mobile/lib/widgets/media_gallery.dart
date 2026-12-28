@@ -17,6 +17,7 @@ import '../core/theme.dart';
 import '../core/video_tools.dart';
 import 'media.dart';
 
+import 'emoji_text.dart';
 /// Foto o video elegido de la galería, listo para subir.
 class GalleryPick {
   GalleryPick({required this.path, required this.isVideo, this.livePath, this.seconds});
@@ -320,7 +321,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
         child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
           for (final album in _albums)
             ListTile(
-              title: Text(album.isAll ? tr('Recientes') : album.name, style: TxDark.body(15, weight: FontWeight.w600)),
+              title: TxEmojiText(album.isAll ? tr('Recientes') : album.name, style: TxDark.body(15, weight: FontWeight.w600)),
               trailing: album == _album ? const Icon(CupertinoIcons.checkmark_alt, color: Colors.white) : null,
               onTap: () {
                 Navigator.pop(ctx);
@@ -347,7 +348,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
           GestureDetector(
             onTap: _chooseAlbum,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text(album == null || album.isAll ? tr('Recientes') : album.name, style: TxDark.body(16, weight: FontWeight.w700)),
+              TxEmojiText(album == null || album.isAll ? tr('Recientes') : album.name, style: TxDark.body(16, weight: FontWeight.w700)),
               if (_albums.length > 1) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(CupertinoIcons.chevron_down, color: Colors.white, size: 16)),
             ]),
           ),

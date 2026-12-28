@@ -914,7 +914,7 @@ class ConversationTile extends StatelessWidget {
                       ],
                       if (c.disappearSeconds > 0) ...[Icon(CupertinoIcons.timer, size: 12, color: textColor), const SizedBox(width: 4)],
                       Expanded(
-                        child: Text(
+                        child: TxEmojiText(
                           preview,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,

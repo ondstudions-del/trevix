@@ -191,7 +191,7 @@ class _ArtistUploadScreenState extends State<ArtistUploadScreen> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(_audio != null ? CupertinoIcons.waveform : CupertinoIcons.cloud_upload, color: Tx.accent, size: 26),
                   const SizedBox(height: 6),
-                  Text(_audio?.name ?? tr('Elegir archivo de audio'), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
+                  TxEmojiText(_audio?.name ?? tr('Elegir archivo de audio'), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(14, weight: FontWeight.w600)),
                   Text(
                     _audio != null ? fileSize(_audio!.size) : tr('{formats} · hasta {max}', {'formats': _extensions.map((e) => e.toUpperCase()).join(', '), 'max': fileSize(maxBytes)}),
                     style: Tx.body(12, color: Tx.subtle),
