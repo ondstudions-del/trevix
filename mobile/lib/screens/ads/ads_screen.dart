@@ -12,12 +12,14 @@ import '../../core/nav.dart';
 import '../../core/paged.dart';
 import '../../core/routes.dart';
 import '../../core/theme.dart';
+import '../../core/video_tools.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/emoji_text.dart';
 import '../../widgets/ond_ad_chrome.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/settings_tiles.dart';
+import '../post/video_trim_screen.dart';
 import '../wallet/wallet_screen.dart';
 
 const _kinds = {
@@ -162,8 +164,15 @@ class _CreateFormState extends State<_CreateForm> {
     try {
       final file = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 60));
       if (file == null || !mounted) return;
-      final edited = await editOneMedia(context, MediaEditItem(path: file.path, isVideo: true), maxSeconds: 60);
-      if (edited != null && mounted) setState(() => (_video = XFile(edited.path), _errors.remove('video')));
+      var picked = file;
+      final seconds = (await VideoTools.info(file.path)).seconds;
+      if (!mounted) return;
+      if (seconds != null && seconds > 60.5) {
+        final trimmed = await trimVideoForPublish(context, file.path, seconds: seconds, maxSeconds: 60);
+        if (trimmed == null || !mounted) return;
+        picked = XFile(trimmed.path);
+      }
+      setState(() => (_video = picked, _errors.remove('video')));
     } catch (e) {
       if (mounted) toastError(context, e);
     }

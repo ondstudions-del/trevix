@@ -242,21 +242,24 @@ class SheetFrame extends StatelessWidget {
 
 Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
   final liquid = Appearance.instance.liquidGlass;
-  final surface = Container(
-    decoration: BoxDecoration(
-      color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .045 : .14) : Tx.surface2,
-      border: Border(
-        top: BorderSide(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .4 : .74) : Tx.borderStrong),
+  if (!liquid) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Tx.surface2,
+        border: Border(top: BorderSide(color: Tx.borderStrong)),
       ),
-    ),
-    padding: padding,
-    child: child,
-  );
-  if (!liquid) return surface;
+      padding: padding,
+      child: child,
+    );
+  }
+  // El centro del vidrio es casi transparente: un relleno de superficie deja leer el texto de la hoja.
   return LiquidGlassPane(
     borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     sigma: 10,
-    child: Padding(padding: padding, child: child),
+    child: ColoredBox(
+      color: Tx.alpha(Tx.surface1, Tx.isDark ? .82 : .88),
+      child: Padding(padding: padding, child: child),
+    ),
   );
 }
 

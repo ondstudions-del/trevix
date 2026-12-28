@@ -692,8 +692,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
           child: GifView(
             gif: p.gif!,
-            maxWidth: p.gif!.isSticker ? 260 : 280,
-            maxHeight: p.gif!.isSticker ? 260 : 280,
+            maxWidth: p.gif!.isSticker ? 148 : 280,
+            maxHeight: p.gif!.isSticker ? 148 : 280,
           ),
         ),
       if (YouTubeCard.extractId(body) case final ytId?)

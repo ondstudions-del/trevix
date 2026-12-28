@@ -598,7 +598,7 @@ class _ReelCameraScreenState extends State<ReelCameraScreen> with WidgetsBinding
     if (pick is List<ReelPhotoItem>) {
       final draft = await push<ReelDraft>(context, ReelPhotosScreen(items: pick));
       if (draft == null || !mounted) return;
-      await _openPreview(ReelDraft(path: draft.path, seconds: draft.seconds, filter: _filter, song: _song));
+      await _openPreview(ReelDraft(path: draft.path, seconds: draft.seconds, filter: _filter, song: _song, songSync: _song != null));
       return;
     }
     if (pick is! GalleryPick) return;
@@ -607,7 +607,7 @@ class _ReelCameraScreenState extends State<ReelCameraScreen> with WidgetsBinding
       if (mounted) toast(context, tr('No se pudo abrir ese video. Prueba con otro archivo.'), error: true);
       return;
     }
-    await _openPreview(ReelDraft(path: path, seconds: pick.seconds ?? await VideoInfoReader.seconds(path), filter: _filter, song: _song));
+    await _openPreview(ReelDraft(path: path, seconds: pick.seconds ?? await VideoInfoReader.seconds(path), filter: _filter, song: _song, songSync: _song != null));
   }
 
   Future<void> _openPreview(ReelDraft draft) async {

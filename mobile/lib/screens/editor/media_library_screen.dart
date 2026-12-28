@@ -23,6 +23,8 @@ Future<MediaLibraryResult?> openMediaLibrary(
   bool photosOnly = false,
   bool videosOnly = false,
   bool allowCollage = true,
+  bool gifsOnly = false,
+  bool keepGifs = false,
   int? maxVideoSeconds,
   double collageAspect = .8,
   String? title,
@@ -35,6 +37,8 @@ Future<MediaLibraryResult?> openMediaLibrary(
         photosOnly: photosOnly,
         videosOnly: videosOnly,
         allowCollage: allowCollage,
+        gifsOnly: gifsOnly,
+        keepGifs: keepGifs,
         maxVideoSeconds: maxVideoSeconds,
         collageAspect: collageAspect,
         title: title,
@@ -51,6 +55,8 @@ class MediaLibraryScreen extends StatelessWidget {
     this.photosOnly = false,
     this.videosOnly = false,
     this.allowCollage = true,
+    this.gifsOnly = false,
+    this.keepGifs = false,
     this.maxVideoSeconds,
     this.collageAspect = .8,
     this.title,
@@ -60,6 +66,8 @@ class MediaLibraryScreen extends StatelessWidget {
   final bool photosOnly;
   final bool videosOnly;
   final bool allowCollage;
+  final bool gifsOnly;
+  final bool keepGifs;
   final int? maxVideoSeconds;
   final double collageAspect;
   final String? title;
@@ -146,16 +154,18 @@ class MediaLibraryScreen extends StatelessWidget {
             ),
             Expanded(
               child: PhoneGallery(
-                photosOnly: photosOnly,
+                photosOnly: photosOnly || gifsOnly,
                 videosOnly: videosOnly,
+                gifsOnly: gifsOnly,
+                keepGifs: keepGifs,
                 maxVideoSeconds: maxVideoSeconds,
                 maxSelect: videosOnly ? null : (maxSelect < 1 ? 1 : maxSelect),
                 exclusiveVideos: !photosOnly && !videosOnly,
                 onPick: (p) => Navigator.pop(context, MediaLibraryResult([p])),
                 onPickMany: videosOnly ? null : (picks) => Navigator.pop(context, MediaLibraryResult(picks)),
                 leading: [
-                  _tile(CupertinoIcons.camera_fill, tr('Cámara'), Tx.brand, () => _capture(context)),
-                  if (allowCollage && !videosOnly)
+                  if (!gifsOnly) _tile(CupertinoIcons.camera_fill, tr('Cámara'), Tx.brand, () => _capture(context)),
+                  if (allowCollage && !videosOnly && !gifsOnly)
                     _tile(
                       CupertinoIcons.square_grid_2x2_fill,
                       tr('Collage'),

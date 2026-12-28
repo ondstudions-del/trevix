@@ -195,7 +195,7 @@
         }
         const gifPicked = $('[data-gif-field] [data-gif-id]', dialog);
         if (gifPicked && gifPicked.value !== '') {
-            showError(t('Un GIF se publica sin fotos ni videos: quita el GIF para adjuntar archivos.'));
+            showError(t('Un sticker se publica sin fotos ni videos: quita el sticker para adjuntar archivos.'));
             return;
         }
         const errors = [];

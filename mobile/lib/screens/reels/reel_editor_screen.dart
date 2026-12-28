@@ -25,6 +25,7 @@ import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/story_layers.dart';
 import '../post/composer_screen.dart';
+import '../music/music_picker.dart';
 import '../stories/story_editor_tools.dart';
 import 'reel_camera_screen.dart' show FilterStrip;
 import 'reel_draft.dart';
@@ -98,6 +99,33 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
 
   late ReelDraft _draft = widget.draft;
   bool _customCover = false;
+
+  Future<void> _chooseSong() async {
+    if (_next) return;
+    await _pause();
+    if (!mounted) return;
+    final clip = math.max(30, (_draft.seconds ?? 30).ceil());
+    final picked = await pickSong(context, clipSeconds: clip, current: _draft.song);
+    if (!mounted) return;
+    if (picked == null) {
+      await _play();
+      return;
+    }
+    setState(() {
+      _draft = ReelDraft(
+        path: _draft.path,
+        seconds: _draft.seconds,
+        poster: _draft.poster ?? _poster,
+        filter: _filter,
+        song: picked,
+        songSync: true,
+      );
+    });
+    await songPlayer.stop(_songKey);
+    await _v?.setVolume(0);
+    if (!mounted) return;
+    await _play();
+  }
 
   Future<void> _editBase() async {
     if (_next) return;
@@ -469,6 +497,9 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
         if (_customCover) _poster,
         _filter,
         _effect,
+        _draft.song?.song.id,
+        _draft.song?.start,
+        _draft.songSync,
         for (final l in _layers)
           '${l.s.type}|${l.s.text}|${l.s.color}|${l.s.style}|${l.s.font}|${l.s.url}|${l.s.x}|${l.s.y}|${l.s.scale}|${l.s.rotation}|${l.startMs}|${l.endMs}',
       ].join('§');
@@ -762,16 +793,19 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
     final song = _draft.song;
     if (!_draft.songSync || song == null) return const SizedBox.shrink();
     return Center(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(20)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(CupertinoIcons.music_note_2, color: Colors.white, size: 15),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(song.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(13, weight: FontWeight.w700, color: Colors.white)),
-          ),
-        ]),
+      child: GestureDetector(
+        onTap: _chooseSong,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(color: Colors.white.withAlpha(30), borderRadius: BorderRadius.circular(20)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(CupertinoIcons.music_note_2, color: Colors.white, size: 15),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(song.song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TxDark.body(13, weight: FontWeight.w700, color: Colors.white)),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -842,6 +876,12 @@ class _ReelEditorScreenState extends State<ReelEditorScreen> {
   Widget _tools() {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       _Tool(icon: CupertinoIcons.scissors, label: tr('Editar'), onTap: _editBase),
+      _Tool(
+        icon: CupertinoIcons.music_note_2,
+        label: tr('Música'),
+        active: _draft.songSync && _draft.song != null,
+        onTap: _chooseSong,
+      ),
       _Tool(icon: CupertinoIcons.textformat, label: tr('Texto'), onTap: _addText),
       _Tool(icon: CupertinoIcons.smiley, label: tr('Stickers'), onTap: _addSticker),
       _Tool(icon: CupertinoIcons.heart, label: tr('Emojis'), onTap: _addEmoji),

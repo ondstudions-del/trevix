@@ -100,13 +100,6 @@ class _PostScreenState extends State<PostScreen> {
     }
   }
 
-  Future<void> _reeditPhoto() async {
-    final photo = _photo;
-    if (photo == null) return;
-    final edited = await editImageBeforeUpload(context, photo.path);
-    if (edited != null && mounted) setState(() => _photo = XFile(edited));
-  }
-
   Future<void> _send() async {
     final raw = _input.text.trim();
     final cleaned = TwemojiCatalog.sanitize(raw);
@@ -339,12 +332,9 @@ class _PostScreenState extends State<PostScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Stack(alignment: Alignment.topRight, children: [
-              GestureDetector(
-                onTap: _reeditPhoto,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(Tx.radiusSm),
-                  child: Image.file(File(photo.path), width: 120, height: 120, fit: BoxFit.cover),
-                ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(Tx.radiusSm),
+                child: Image.file(File(photo.path), width: 120, height: 120, fit: BoxFit.cover),
               ),
               GestureDetector(
                 onTap: () => setState(() => _photo = null),

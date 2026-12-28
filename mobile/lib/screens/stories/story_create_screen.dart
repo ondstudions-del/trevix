@@ -28,7 +28,7 @@ import '../../widgets/media_gallery.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/story_layers.dart';
 import '../music/music_picker.dart';
-import '../editor/media_editor_screen.dart';
+import '../post/video_trim_screen.dart';
 import '../../widgets/upload_progress.dart';
 import '../../core/video_tools.dart';
 import 'story_collage.dart';
@@ -129,7 +129,7 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
     _layers.addAll(asList(data['overlays'], StoryLayer.fromJson));
     final media = d.files['media'];
     if (!_textMode && media != null) {
-      await _useMedia(media, video: asStr(data['type']) == 'video', livePath: d.files['live'], edit: false);
+      await _useMedia(media, video: asStr(data['type']) == 'video', livePath: d.files['live']);
       if (mounted && d.files['live'] != null) setState(() => _live = asBool(data['live']));
     }
     final picked = await draftSong(data);
@@ -233,35 +233,20 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
 
   bool _editingMedia = false;
 
-  Future<void> _useMedia(String path, {required bool video, String? livePath, bool edit = true}) async {
+  Future<void> _useMedia(String path, {required bool video, String? livePath}) async {
     if (_editingMedia) return;
     _editingMedia = true;
     try {
-      if (edit) {
-        _video?.pause();
-        final edited = await editOneMedia(
-          context,
-          MediaEditItem(path: path, isVideo: video, livePath: livePath),
-          maxSeconds: _maxVideoSeconds,
-          preserveLive: true,
-        );
-        if (!mounted) return;
-        if (edited == null) {
-          if (_isVideo || _live) _video?.play();
-          return;
-        }
-        if (!video && edited.isVideo && edited.poster != null) {
-          // La animación creada a partir de una foto se publica como historia LIVE.
-          path = edited.poster!;
-          livePath = edited.path;
-        } else {
-          path = edited.path;
-          video = edited.isVideo;
-          livePath = edited.livePath;
-        }
-      }
       VideoPlayerController? controller;
       if (video) {
+        final seconds = (await VideoTools.info(path)).seconds;
+        if (!mounted) return;
+        if (seconds != null && seconds > _maxVideoSeconds + .5) {
+          // Las historias duran como mucho 30 s: solo se elige el tramo.
+          final trimmed = await trimVideoForPublish(context, path, seconds: seconds, maxSeconds: _maxVideoSeconds);
+          if (trimmed == null || !mounted) return;
+          path = trimmed.path;
+        }
         controller = await _player(path, muted: _song != null);
         if (controller == null) {
           if (mounted) toast(context, tr('No se pudo abrir el archivo. Revisa los permisos de Fotos y Cámara.'), error: true);
@@ -285,18 +270,6 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
       });
     } finally {
       _editingMedia = false;
-    }
-  }
-
-  /// Vuelve a abrir el editor del contenido de la historia, también en los borradores.
-  Future<void> _retrimVideo() async {
-    final file = _file;
-    if (file == null) return;
-    final wasDisabled = _livePath != null && !_live;
-    await _useMedia(file.path, video: _isVideo, livePath: _livePath);
-    if (mounted && wasDisabled && _file?.path == file.path && _livePath != null) {
-      setState(() => _live = false);
-      _video?.pause();
     }
   }
 
@@ -1118,8 +1091,6 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         _SideTool(icon: CupertinoIcons.textformat, label: tr('Texto'), onTap: _addText),
         _SideTool(icon: CupertinoIcons.smiley, label: tr('Stickers'), onTap: _openStickers),
-        if (_file != null)
-          _SideTool(icon: CupertinoIcons.crop, label: tr('Editar'), onTap: _retrimVideo),
         _SideTool(icon: CupertinoIcons.music_note_2, label: _song == null ? tr('Música') : tr('Cambiar'), onTap: _chooseSong),
         _SideTool(
           icon: CupertinoIcons.wand_stars,
@@ -1232,7 +1203,7 @@ class _StoryCreateScreenState extends State<StoryCreateScreen> {
           ),
           Expanded(
             child: PhoneGallery(
-              // Sin tope aquí: videos largos se recortan en el editor (máx. 30 s).
+              // Sin tope aquí: los videos largos se recortan al elegirlos (máx. 30 s).
               onPick: (p) => _useMedia(p.path, video: p.isVideo, livePath: p.livePath),
               leading: [
                 GestureDetector(

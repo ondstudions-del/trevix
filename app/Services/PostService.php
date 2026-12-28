@@ -410,10 +410,13 @@ final class PostService
 
         $gifId = trim((string) ($input['gif_id'] ?? ''));
         if ($gifId !== '') {
-            if ($files !== [] || $isShare) {
-                $errors['gif'] = 'Un GIF se publica sin fotos ni videos.';
+            $gifKind = (string) ($input['gif_kind'] ?? 'gif');
+            if ($gifKind !== 'sticker') {
+                $errors['gif'] = 'Los GIF se publican desde la galería del teléfono.';
+            } elseif ($files !== [] || $isShare) {
+                $errors['gif'] = 'Un sticker se publica sin fotos ni videos.';
             } else {
-                $out['gif'] = Giphy::resolve($gifId, (string) ($input['gif_kind'] ?? 'gif'));
+                $out['gif'] = Giphy::resolve($gifId, 'sticker');
             }
         }
 

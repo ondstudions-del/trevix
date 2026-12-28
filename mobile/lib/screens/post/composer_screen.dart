@@ -49,8 +49,8 @@ import '../reels/reel_draft.dart';
 import '../xmas/xmas_create_screen.dart';
 import '../xmas/xmas_tree_screen.dart';
 import 'event_form_screen.dart';
-import '../editor/media_editor_screen.dart';
 import '../editor/media_library_screen.dart';
+import '../../widgets/media_gallery.dart';
 import '../stories/story_collage.dart';
 import '../../core/appearance.dart';
 import '../../widgets/emoji_text.dart';
@@ -188,7 +188,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   /// Motivo por el que no se pueden adjuntar fotos o videos ahora mismo (o null si se puede).
   String? get _filesBlocked {
     if (_poll != null) return tr('Una encuesta se publica solo con su pregunta. Quita la encuesta primero.');
-    if (_gif != null) return tr('Un GIF o sticker se publica sin fotos ni videos. Quita el GIF o sticker primero.');
+    if (_gif != null) return tr('Un sticker se publica sin fotos ni videos. Quita el sticker primero.');
     if (_event != null) return tr('Un evento solo lleva su portada. Quita el evento primero.');
     if (_background != null) return tr('Una publicación con fondo de color no lleva fotos ni videos.');
     return null;
@@ -223,11 +223,6 @@ class _ComposerScreenState extends State<ComposerScreen> {
       _format = 'post';
       _images.addAll(widget.sharedImages.take(_maxFiles).map(XFile.new));
       if (widget.sharedText != null) _body.loadMarkdown(widget.sharedText!);
-      if (_images.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _editImages(0);
-        });
-      }
     } else if (widget.startWithEvent && !_editing && !_sharing) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _editEvent();
@@ -449,7 +444,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   Future<void> _chooseSticker() async {
     if (_blockByPoll()) return;
     if (_hasFiles) {
-      toast(context, tr('Un GIF o sticker se publica sin fotos ni videos. Quítalos primero.'), error: true);
+      toast(context, tr('Un sticker se publica sin fotos ni videos. Quítalos primero.'), error: true);
       return;
     }
     final gif = await pickGif(context, kind: 'sticker', stickersOnly: true);
@@ -464,18 +459,39 @@ class _ComposerScreenState extends State<ComposerScreen> {
 
   Future<void> _chooseGif() async {
     if (_blockByPoll()) return;
-    if (_hasFiles) {
-      toast(context, tr('Un GIF o sticker se publica sin fotos ni videos. Quítalos primero.'), error: true);
+    if (_gif != null) {
+      toast(context, tr('Un sticker se publica sin fotos ni videos. Quita el sticker primero.'), error: true);
       return;
     }
-    final gif = await pickGif(context, kind: 'gif');
-    if (gif != null && mounted) {
-      setState(() {
-        _gif = gif;
-        _event = null;
-        _background = null;
-      });
+    if (_video != null || _hasExistingVideo) {
+      toast(context, tr('Un GIF no se publica junto a un video.'), error: true);
+      return;
     }
+    if (_blockFiles()) return;
+    final remaining = _maxFiles - _mediaSlotsUsed;
+    if (remaining <= 0) {
+      toast(context, tr('Puedes adjuntar hasta {max} archivos.', {'max': _maxFiles}), error: true);
+      return;
+    }
+    final result = await openMediaLibrary(
+      context,
+      maxSelect: remaining,
+      photosOnly: true,
+      allowCollage: false,
+      gifsOnly: true,
+      title: tr('Elige un GIF'),
+    );
+    if (result == null || result.items.isEmpty || !mounted) return;
+    final gifs = result.items.where((e) => e.path.toLowerCase().endsWith('.gif')).toList();
+    if (gifs.isEmpty) {
+      toast(context, tr('Elige un GIF de la galería.'), error: true);
+      return;
+    }
+    setState(() {
+      _event = null;
+      _background = null;
+    });
+    await _addPicks(gifs);
   }
 
   Future<void> _chooseLocation() async {
@@ -550,7 +566,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     FocusScope.of(context).unfocus();
     if (_preparingVideo) return;
     if (_video != null) {
-      await _editVideo();
+      await _previewVideo(_video!.path);
       return;
     }
     if (_blockFiles()) return;
@@ -571,93 +587,71 @@ class _ComposerScreenState extends State<ComposerScreen> {
       photosOnly: photosOnly && !videosOnly,
       videosOnly: videosOnly,
       allowCollage: !videosOnly,
+      keepGifs: true,
       maxVideoSeconds: app.limit('video_max_seconds', 300),
     );
     if (result == null || result.items.isEmpty || !mounted) return;
-    await _editAndAdd([for (final p in result.items) MediaEditItem.fromPick(p)]);
+    await _addPicks(result.items);
   }
 
-  Future<void> _editAndAdd(List<MediaEditItem> items) async {
-    final app = context.read<AppState>();
-    final maxBytes = app.limit('video_max_bytes', 300 * 1024 * 1024);
-    final maxSeconds = app.limit('video_max_seconds', 300);
-    final motion = _videosAllowed && _mediaSlotsUsed == 0 && items.length == 1;
-    final edited = await editMedia(
-      context,
-      items,
-      maxSeconds: maxSeconds,
-      allowMotion: motion,
-      allowCover: true,
-      confirmLabel: tr('Añadir'),
-    );
-    if (edited == null || edited.isEmpty || !mounted) return;
-    final videos = edited.where((e) => e.isVideo).toList();
-    if (videos.isEmpty) {
-      setState(() => _images.addAll(edited.map((e) => XFile(e.path))));
+  /// Adjunta lo elegido en la galería. El editor de contenido no se abre en las publicaciones.
+  Future<void> _addPicks(List<GalleryPick> items) async {
+    if (items.isEmpty || !mounted) return;
+    final maxSeconds = context.read<AppState>().limit('video_max_seconds', 300);
+    final videos = items.where((e) => e.isVideo).toList();
+    if (videos.isNotEmpty) {
+      final video = videos.first;
+      if (video.seconds != null && video.seconds! > maxSeconds + .5) {
+        toast(context, tr('El video puede durar como mucho {length}.', {'length': clockText(maxSeconds)}), error: true);
+        return;
+      }
+      await _setVideoPath(video.path, seconds: video.seconds);
       return;
     }
-    await _setVideo(videos.first, maxBytes: maxBytes);
+    final maxImage = context.read<AppState>().limit('image_max_bytes', 8 * 1024 * 1024);
+    final fitting = <GalleryPick>[];
+    for (final e in items) {
+      if (e.path.toLowerCase().endsWith('.gif') && await File(e.path).length() > maxImage) continue;
+      fitting.add(e);
+    }
+    if (!mounted) return;
+    if (fitting.length < items.length) {
+      toast(context, tr('El GIF puede pesar como mucho {mb} MB.', {'mb': '${maxImage ~/ (1024 * 1024)}'}), error: true);
+    }
+    items = fitting;
+    if (items.isEmpty) return;
+    final only = items.length == 1 ? items.first : null;
+    final live = only?.livePath;
+    if (live != null && _videosAllowed && _images.isEmpty && _keptMedia.isEmpty && _video == null) {
+      // Una foto live sola se publica con su movimiento; la foto queda de portada.
+      await _setVideoPath(live, poster: only!.path);
+      return;
+    }
+    setState(() => _images.addAll(items.map((e) => XFile(e.path))));
   }
 
-  Future<void> _setVideo(EditedMedia edited, {int? maxBytes}) async {
+  Future<void> _setVideoPath(String path, {String? poster, double? seconds, int? maxBytes}) async {
     final limit = maxBytes ?? context.read<AppState>().limit('video_max_bytes', 300 * 1024 * 1024);
     setState(() => _preparingVideo = true);
     try {
-      final size = await File(edited.path).length();
+      final size = await File(path).length();
       if (size > limit) {
         if (mounted) {
           toast(context, tr('El video pesa {size} MB y el máximo es {max} MB. Recórtalo o grábalo en menor calidad.', {'size': (size / 1048576).round(), 'max': (limit / 1048576).round()}), error: true);
         }
         return;
       }
-      final seconds = edited.seconds ?? await _videoLength(edited.path);
-      final poster = edited.poster ?? await _makePoster(edited.path, seconds);
+      final length = seconds ?? await _videoLength(path);
+      final cover = poster ?? await _makePoster(path, length);
       if (!mounted) return;
       setState(() {
-        _video = XFile(edited.path);
-        _poster = poster;
-        _videoSeconds = seconds?.round();
+        _video = XFile(path);
+        _poster = cover;
+        _videoSeconds = length?.round();
       });
     } finally {
       if (mounted) setState(() => _preparingVideo = false);
     }
-  }
-
-  Future<void> _editImages(int index) async {
-    if (_preparingVideo || index < 0 || index >= _images.length) return;
-    // Abre la foto tocada junto con las demás para poder revisarlas todas.
-    final motion = _videosAllowed && _images.length == 1 && _keptMedia.isEmpty;
-    final edited = await editMedia(
-      context,
-      [for (final image in _images) MediaEditItem(path: image.path)],
-      allowMotion: motion,
-      initialIndex: index,
-    );
-    if (edited == null || edited.isEmpty || !mounted) return;
-    if (edited.length == 1 && edited.first.isVideo) {
-      await _setVideo(edited.first);
-      if (mounted && _video != null) setState(() => _images.clear());
-      return;
-    }
-    setState(() {
-      for (var k = 0; k < edited.length && k < _images.length; k++) {
-        _images[k] = XFile(edited[k].path);
-      }
-    });
-  }
-
-  Future<void> _editVideo() async {
-    final video = _video;
-    if (video == null || _preparingVideo) return;
-    final edited = await editOneMedia(
-      context,
-      MediaEditItem(path: video.path, isVideo: true),
-      maxSeconds: context.read<AppState>().limit('video_max_seconds', 300),
-      allowCover: true,
-    );
-    if (edited == null || !mounted) return;
-    if (edited.path == video.path && edited.poster == null) return;
-    await _setVideo(edited);
   }
 
   Future<void> _collageFromImages() async {
@@ -666,13 +660,11 @@ class _ComposerScreenState extends State<ComposerScreen> {
       MaterialPageRoute(builder: (_) => StoryCollageScreen(initialAspect: .8, initialPhotos: [for (final i in _images.take(6)) i.path])),
     );
     if (path == null || !mounted) return;
-    final edited = await editOneMedia(context, MediaEditItem(path: path), allowMotion: false);
-    if (edited == null || !mounted) return;
     setState(() {
       final rest = _images.skip(6).toList();
       _images
         ..clear()
-        ..add(XFile(edited.path))
+        ..add(XFile(path))
         ..addAll(rest);
     });
   }
@@ -1262,7 +1254,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Stack(clipBehavior: Clip.none, children: [
-                  GifView(gif: _gif!, maxWidth: _gif!.isSticker ? 260 : 240, maxHeight: _gif!.isSticker ? 260 : 240),
+                  GifView(gif: _gif!, maxWidth: _gif!.isSticker ? 148 : 240, maxHeight: _gif!.isSticker ? 148 : 240),
                   Positioned(top: 6, right: 6, child: _RemoveButton(onTap: () => setState(() => _gif = null))),
                 ]),
               ),
@@ -1379,10 +1371,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     if (canMedia && (canAddPhotos || _video != null))
                       _MediaTool(onTap: () => _openLibrary(), active: _video != null),
                     if (canMedia && !_editing && !_isThread) ...[
-                      if (context.read<AppState>().feature('gifs')) ...[
-                        _Tool(label: 'GIF', onTap: _chooseGif, active: _gif != null && !_gif!.isSticker, tooltip: 'GIF'),
+                      _Tool(label: 'GIF', onTap: _chooseGif, active: _images.any((e) => e.path.toLowerCase().endsWith('.gif')), tooltip: 'GIF'),
+                      if (context.read<AppState>().feature('gifs'))
                         _Tool(icon: CupertinoIcons.smiley, onTap: _chooseSticker, active: _gif?.isSticker ?? false, tooltip: tr('Sticker')),
-                      ],
                     ],
                     if (canSong && !_isThread) _Tool(icon: CupertinoIcons.music_note_2, onTap: _chooseSong, active: _song != null, tooltip: tr('Música')),
                     if (!_isThread) _Tool(icon: CupertinoIcons.at, onTap: _insertMention, tooltip: tr('Mencionar')),
@@ -1879,22 +1870,15 @@ class _ComposerScreenState extends State<ComposerScreen> {
         ),
       for (var i = 0; i < _images.length; i++)
         _Thumb(
-          onTap: () => _editImages(i),
-          child: Stack(fit: StackFit.expand, children: [
-            Image.file(File(_images[i].path), fit: BoxFit.cover, gaplessPlayback: true),
-            Positioned(left: 8, bottom: 8, child: _EditBadge()),
-          ]),
+          child: Image.file(File(_images[i].path), fit: BoxFit.cover, gaplessPlayback: true),
           onRemove: () => setState(() => _images.removeAt(i)),
         ),
       if (_video != null)
         _Thumb(
-          onTap: () => actionSheet(context, [
-                SheetAction(tr('Editar video'), CupertinoIcons.slider_horizontal_3, _editVideo),
-                SheetAction(tr('Ver video'), CupertinoIcons.play_circle, () {
-                  final v = _video;
-                  if (v != null) _previewVideo(v.path);
-                }),
-              ]),
+          onTap: () {
+            final v = _video;
+            if (v != null) _previewVideo(v.path);
+          },
           child: Stack(fit: StackFit.expand, children: [
             ColoredBox(color: Tx.surface3),
             if (_poster != null) filtered(_reelFilter, Image.file(File(_poster!), fit: BoxFit.cover)),
@@ -2246,21 +2230,6 @@ class _MediaTool extends StatelessWidget {
       ),
     );
   }
-}
-
-class _EditBadge extends StatelessWidget {
-  const _EditBadge();
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: Colors.black.withAlpha(150), borderRadius: BorderRadius.circular(10)),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(CupertinoIcons.slider_horizontal_3, size: 12, color: Colors.white),
-          const SizedBox(width: 4),
-          Text(tr('Editar'), style: TxDark.body(11.5, weight: FontWeight.w600)),
-        ]),
-      );
 }
 
 class _RemoveButton extends StatelessWidget {

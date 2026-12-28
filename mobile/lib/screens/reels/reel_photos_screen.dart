@@ -225,11 +225,17 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
       if (livePath == null || !await File(livePath).exists()) {
         return await _renderStillPart(item, index, dirPath);
       }
+      final seconds = (await VideoTools.info(livePath)).seconds;
+      if (seconds == null || seconds <= 0) {
+        return await _renderStillPart(item, index, dirPath);
+      }
       final clip = '$dirPath/live_$index.mp4';
       await renderWithProgress(
         VideoRenderJob(input: livePath, output: clip, aspect: _aspect, contain: true, keepAudio: false),
         (_) {},
       );
+      final clipSeconds = (await VideoTools.info(clip)).seconds;
+      if (clipSeconds == null || clipSeconds <= 0) return await _renderStillPart(item, index, dirPath);
       if (_mode != 'loop') return clip;
       final info = await VideoTools.info(livePath);
       final liveMs = math.max(400, ((info.seconds ?? 2) * 1000).round());
@@ -288,7 +294,9 @@ class _ReelPhotosScreenState extends State<ReelPhotosScreen> with SingleTickerPr
       }
       var merged = '$dir/merged.mp4';
       if (parts.length == 1) {
-        merged = parts.first;
+        // La carpeta de trabajo se borra al terminar: el video final se guarda fuera de ella.
+        merged = '${(await getTemporaryDirectory()).path}/reel_photos_${DateTime.now().microsecondsSinceEpoch}.mp4';
+        await File(parts.first).copy(merged);
       } else {
         status.value = (tr('Creando el video…'), .86);
         merged = '${(await getTemporaryDirectory()).path}/reel_photos_${DateTime.now().microsecondsSinceEpoch}.mp4';

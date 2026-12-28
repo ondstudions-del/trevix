@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:trevix_video/trevix_video.dart';
+import 'package:video_player/video_player.dart';
 
 import '../core/i18n.dart';
 import '../core/live_photo.dart';
@@ -50,7 +51,15 @@ class PhoneGallery extends StatefulWidget {
     this.onPickMany,
     this.confirmLabel,
     this.exclusiveVideos = false,
+    this.gifsOnly = false,
+    this.keepGifs = false,
   });
+
+  /// Conserva los GIF animados en lugar de convertirlos en JPEG.
+  final bool keepGifs;
+
+  /// Solo GIF de la galería. Se conserva el archivo original para que siga animado.
+  final bool gifsOnly;
 
   /// Un video se elige solo; las fotos pueden elegirse varias.
   final bool exclusiveVideos;
@@ -95,7 +104,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
 
   bool get _multi => widget.maxSelect != null && widget.onPickMany != null;
 
-  RequestType get _type => widget.videosOnly ? RequestType.video : (widget.photosOnly ? RequestType.image : RequestType.common);
+  RequestType get _type => widget.videosOnly ? RequestType.video : (widget.photosOnly || widget.gifsOnly ? RequestType.image : RequestType.common);
 
   @override
   void initState() {
@@ -125,10 +134,15 @@ class _PhoneGalleryState extends State<PhoneGallery> {
     setState(() => _permission = state);
     if (!state.hasAccess) return;
     try {
-      final albums = await PhotoManager.getAssetPathList(
+      var albums = await PhotoManager.getAssetPathList(
         type: _type,
+        onlyAll: widget.gifsOnly && !Platform.isIOS,
         filterOption: FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)]),
       );
+      if (widget.gifsOnly && Platform.isIOS) {
+        final animated = albums.where((p) => p.albumTypeEx?.darwin?.subtype == PMDarwinAssetCollectionSubtype.smartAlbumAnimated).toList();
+        albums = animated.isNotEmpty ? animated : albums.where((p) => p.isAll).toList();
+      }
       if (!mounted) return;
       setState(() {
         _albums = albums;
@@ -148,6 +162,10 @@ class _PhoneGalleryState extends State<PhoneGallery> {
       _hasMore = true;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (widget.gifsOnly && _album == null) {
+      setState(() => _hasMore = false);
+      return;
+    }
     await _loadMore();
   }
 
@@ -156,6 +174,26 @@ class _PhoneGalleryState extends State<PhoneGallery> {
     if (album == null || _loading || !_hasMore) return;
     _loading = true;
     try {
+      if (widget.gifsOnly) {
+        const scan = 240;
+        final found = <AssetEntity>[];
+        var more = true;
+        while (more && found.length < 24) {
+          final page = await album.getAssetListPaged(page: _page, size: scan);
+          final flags = await Future.wait(page.map(GalleryResolver.isGifAsset));
+          if (!mounted || album != _album) return;
+          for (var i = 0; i < page.length; i++) {
+            if (flags[i]) found.add(page[i]);
+          }
+          _page++;
+          more = page.length == scan;
+        }
+        setState(() {
+          _assets.addAll(found);
+          _hasMore = more;
+        });
+        return;
+      }
       final items = await album.getAssetListPaged(page: _page, size: _pageSize);
       if (!mounted || album != _album) return;
       setState(() {
@@ -229,7 +267,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
     }
     setState(() => _resolving = a.id);
     try {
-      final pick = await GalleryResolver.resolve(a);
+      final pick = await GalleryResolver.resolve(a, keepGif: widget.keepGifs || widget.gifsOnly);
       if (!mounted) return;
       if (pick == null) {
         toast(context, tr('No se pudo abrir ese archivo. Si está en iCloud, descárgalo primero en Fotos.'), error: true);
@@ -250,7 +288,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
     try {
       for (final a in _chosen) {
         if (!mounted) break;
-        final pick = await GalleryResolver.resolve(a);
+        final pick = await GalleryResolver.resolve(a, keepGif: widget.keepGifs || widget.gifsOnly);
         if (pick == null) {
           failed = true;
         } else {
@@ -269,7 +307,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
   Future<void> _systemPicker() async {
     try {
       final picker = ImagePicker();
-      if (_multi && widget.exclusiveVideos) {
+      if (_multi && widget.exclusiveVideos && !widget.gifsOnly) {
         final files = await picker.pickMultipleMedia(maxWidth: 2048, imageQuality: 90);
         if (files.isEmpty || !mounted) return;
         final videos = files.where((f) => GalleryResolver.looksLikeVideo(f.path)).toList();
@@ -286,9 +324,38 @@ class _PhoneGalleryState extends State<PhoneGallery> {
         return;
       }
       if (_multi) {
-        final files = await picker.pickMultiImage(maxWidth: 2048, imageQuality: 90, limit: widget.maxSelect! < 2 ? 2 : widget.maxSelect);
+        final files = widget.gifsOnly
+            ? await picker.pickMultiImage()
+            : await picker.pickMultiImage(maxWidth: 2048, imageQuality: 90, limit: widget.maxSelect! < 2 ? 2 : widget.maxSelect);
         if (files.isEmpty || !mounted) return;
-        widget.onPickMany!([for (final f in files.take(widget.maxSelect!)) GalleryPick(path: f.path, isVideo: false)]);
+        final picked = <GalleryPick>[];
+        for (final f in files) {
+          if (picked.length >= widget.maxSelect!) break;
+          if (widget.gifsOnly) {
+            final gif = await GalleryResolver.keepGif(f.path);
+            if (gif != null) picked.add(GalleryPick(path: gif, isVideo: false));
+            continue;
+          }
+          picked.add(GalleryPick(path: f.path, isVideo: false));
+        }
+        if (!mounted) return;
+        if (picked.isEmpty) {
+          toast(context, tr('Elige un GIF de la galería.'), error: true);
+          return;
+        }
+        widget.onPickMany!(picked);
+        return;
+      }
+      if (widget.gifsOnly) {
+        final file = await picker.pickImage(source: ImageSource.gallery);
+        if (file == null || !mounted) return;
+        final gif = await GalleryResolver.keepGif(file.path);
+        if (!mounted) return;
+        if (gif == null) {
+          toast(context, tr('Elige un GIF de la galería.'), error: true);
+          return;
+        }
+        widget.onPick(GalleryPick(path: gif, isVideo: false));
         return;
       }
       if (widget.photosOnly) {
@@ -348,7 +415,7 @@ class _PhoneGalleryState extends State<PhoneGallery> {
           GestureDetector(
             onTap: _chooseAlbum,
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              TxEmojiText(album == null || album.isAll ? tr('Recientes') : album.name, style: TxDark.body(16, weight: FontWeight.w700)),
+              TxEmojiText(widget.gifsOnly ? 'GIF' : album == null || album.isAll ? tr('Recientes') : album.name, style: TxDark.body(16, weight: FontWeight.w700)),
               if (_albums.length > 1) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(CupertinoIcons.chevron_down, color: Colors.white, size: 16)),
             ]),
           ),
@@ -372,7 +439,9 @@ class _PhoneGalleryState extends State<PhoneGallery> {
         child: _assets.isEmpty && !_hasMore && widget.leading.isEmpty
             ? Center(
                 child: Text(
-                  widget.videosOnly ? tr('No hay videos en tu galería.') : (widget.photosOnly ? tr('No hay fotos en tu galería.') : tr('No hay fotos ni videos en tu galería.')),
+                  widget.gifsOnly
+                      ? tr('No hay GIF en tu galería.')
+                      : widget.videosOnly ? tr('No hay videos en tu galería.') : (widget.photosOnly ? tr('No hay fotos en tu galería.') : tr('No hay fotos ni videos en tu galería.')),
                   style: TxDark.body(14, color: Colors.white70),
                 ),
               )
@@ -539,8 +608,51 @@ class GalleryResolver {
 
   static bool looksLikeVideo(String path) => RegExp(r'\.(mp4|mov|m4v|3gp|webm|mkv)$', caseSensitive: false).hasMatch(path);
 
-  static Future<GalleryPick?> resolve(AssetEntity a) async {
+  static Future<bool> isGifAsset(AssetEntity a) async {
+    if (a.type != AssetType.image) return false;
+    if ((a.title ?? '').toLowerCase().endsWith('.gif')) return true;
+    final mime = a.mimeType;
+    if (mime != null && mime.isNotEmpty) return mime.toLowerCase() == 'image/gif';
     try {
+      return ((await a.mimeTypeAsync) ?? '').toLowerCase() == 'image/gif';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> keepGif(String path) async {
+    final f = File(path);
+    if (!await _isGifFile(f)) return null;
+    if (path.toLowerCase().endsWith('.gif')) return path;
+    final dir = await getTemporaryDirectory();
+    return (await f.copy('${dir.path}/gallery_${DateTime.now().microsecondsSinceEpoch}.gif')).path;
+  }
+
+  static Future<bool> _isGifFile(File f) async {
+    try {
+      final raf = await f.open();
+      try {
+        final head = await raf.read(4);
+        return head.length == 4 && String.fromCharCodes(head) == 'GIF8';
+      } finally {
+        await raf.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<GalleryPick?> resolve(AssetEntity a, {bool keepGif = false}) async {
+    try {
+      if (keepGif && await isGifAsset(a)) {
+        final origin = await a.originFile ?? await a.file;
+        if (origin != null && await _isGifFile(origin)) {
+          final dir = await getTemporaryDirectory();
+          final out = File('${dir.path}/gallery_${DateTime.now().microsecondsSinceEpoch}.gif');
+          await origin.copy(out.path);
+          return GalleryPick(path: out.path, isVideo: false);
+        }
+      }
       if (a.type == AssetType.video) {
         var file = await a.loadFile(isOrigin: false, darwinFileType: PMDarwinAVFileType.mp4);
         file ??= await a.loadFile(isOrigin: true, darwinFileType: PMDarwinAVFileType.mp4);
@@ -552,7 +664,8 @@ class GalleryResolver {
       final image = await _jpeg(a);
       if (image == null) return null;
       String? live;
-      if (Platform.isIOS) {
+      // El movimiento solo sale de una foto live real. Una imagen normal se queda fija.
+      if (Platform.isIOS && a.isLivePhoto) {
         live = await _iosLiveClip(a);
       } else if (Platform.isAndroid) {
         final origin = await a.originFile;
@@ -560,6 +673,7 @@ class GalleryResolver {
         if (source != null) live = await MotionPhoto.extract(source.path);
       }
       if (live != null) live = await _ensureMp4Video(live, audio: false);
+      if (live != null && !await _clipPlayable(live)) live = null;
       return GalleryPick(path: image, isVideo: false, livePath: live);
     } catch (_) {
       return null;
@@ -578,8 +692,21 @@ class GalleryResolver {
     }
   }
 
+  /// true si el teléfono puede abrir el clip. Si no, la foto se usa fija.
+  static Future<bool> _clipPlayable(String path) async {
+    final c = VideoPlayerController.file(File(path));
+    try {
+      await c.initialize().timeout(const Duration(seconds: 8));
+      return c.value.isInitialized && c.value.duration > Duration.zero;
+    } catch (_) {
+      return false;
+    } finally {
+      await c.dispose();
+    }
+  }
+
   static Future<String?> _iosLiveClip(AssetEntity a) async {
-    if (!a.isLivePhoto && a.type != AssetType.image) return null;
+    if (!a.isLivePhoto) return null;
     File? clip;
     for (final fmt in const [PMDarwinAVFileType.mov, PMDarwinAVFileType.mp4]) {
       clip = await a.loadFile(isOrigin: false, withSubtype: true, darwinFileType: fmt);

@@ -385,7 +385,7 @@ void main() {
     }
   }
 
-  testWidgets('borrador permite volver a editar sus fotos', (tester) async {
+  testWidgets('borrador muestra sus fotos sin abrir el editor', (tester) async {
     configure(tester, true, false);
     final draft = Draft(
       id: 'd1',
@@ -397,15 +397,8 @@ void main() {
     );
     await tester.pumpWidget(app(ComposerScreen(draft: draft)));
     await settle(tester, 4);
-    expect(find.text(tr('Editar')), findsNWidgets(2));
-    await tester.ensureVisible(find.text(tr('Editar')).last);
-    await tester.tap(find.text(tr('Editar')).last);
-    await settle(tester, 8);
-    expect(find.byType(MediaEditorScreen), findsOneWidget);
-    expect(find.text('${tr('Editar foto')} · 2/2'), findsOneWidget);
-    await tester.tap(find.byTooltip(tr('Cancelar')));
-    await settle(tester, 4);
-    expect(find.text(tr('Editar')), findsNWidgets(2));
+    expect(find.byType(MediaEditorScreen), findsNothing);
+    expect(find.text(tr('Editar')), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);

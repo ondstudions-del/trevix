@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -39,6 +40,7 @@ class LiveKitRoomScreen extends StatefulWidget {
     required this.title,
     required this.video,
     this.mode = LiveKitRoomMode.call,
+    this.backCamera = false,
   });
 
   final LiveKitJoin join;
@@ -46,17 +48,23 @@ class LiveKitRoomScreen extends StatefulWidget {
   final bool video;
   final LiveKitRoomMode mode;
 
+  /// Cámara elegida al preparar el live. LiveKit abre la frontal si no se indica.
+  final bool backCamera;
+
   @override
   State<LiveKitRoomScreen> createState() => _LiveKitRoomScreenState();
 }
 
 class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
+  static int _liveRooms = 0;
   Room? _room;
   EventsListener<RoomEvent>? _listener;
   String? _error;
   bool _busy = true;
   bool _micOn = true;
   bool _camOn = true;
+  late bool _backCamera = widget.backCamera;
+  bool _flippingCam = false;
 
   final _messages = <LiveKitChatMessage>[];
   final _chatCtrl = EmojiEditingController();
@@ -97,6 +105,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
   @override
   void initState() {
     super.initState();
+    if (_isLive) _liveRooms++;
     _likes = widget.join.session.likes;
     _speakerStatus = widget.join.session.speakerStatus;
     _connect();
@@ -125,45 +134,35 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     }
   }
 
-  /// Lives usan audio multimedia / bocinas; las llamadas usan modo comunicación.
+  /// Lives salen por el altavoz (los auriculares conectados tienen prioridad); las llamadas usan modo comunicación.
   Future<void> _configureSessionAudio() async {
+    if (!mounted) return;
+    if (_isLive && _agoraObs && (widget.join.url.isEmpty || widget.join.token.isEmpty)) return;
     try {
-      if (_isLive) {
-        final needsMic = _isHost
-            ? !_isObs
-            : (_voiceChat && _speakerStatus == 'active');
+      if (_isLive && defaultTargetPlatform == TargetPlatform.iOS) {
+        // En iOS LiveKit reaplica la sesión al arrancar el audio: reproducción para quien mira y
+        // playAndRecord con salida al altavoz para quien habla.
+        await AudioManager.instance.setAudioSessionManagementMode(AudioSessionManagementMode.automatic);
+        await AudioManager.instance.setSpeakerOutputPreferred(true);
+        _speakerOn = true;
+      } else if (_isLive) {
+        // WebRTC reproduce en Android como voz: sin modo comunicación y enrutado activo sale por el auricular.
+        await AudioManager.instance.setSpeakerOutputPreferred(true);
         await AudioManager.instance.setAudioSessionOptions(
-          AudioSessionOptions.mediaPlayback().copyWith(
-            apple: ValueOrAbsent.value(
-              AppleAudioSessionConfiguration(
-                category: needsMic ? AppleAudioCategory.playAndRecord : AppleAudioCategory.playback,
-                categoryOptions: {
-                  AppleAudioCategoryOption.mixWithOthers,
-                  if (needsMic) ...{
-                    AppleAudioCategoryOption.allowBluetooth,
-                    AppleAudioCategoryOption.allowBluetoothA2DP,
-                    AppleAudioCategoryOption.allowAirPlay,
-                    AppleAudioCategoryOption.defaultToSpeaker,
-                  },
-                },
-                mode: needsMic ? AppleAudioMode.videoChat : AppleAudioMode.moviePlayback,
-              ),
-            ),
+          const AudioSessionOptions.communication().copyWith(
             android: ValueOrAbsent.value(
               const AndroidAudioSessionConfiguration(
-                audioMode: AndroidAudioMode.normal,
+                audioMode: AndroidAudioMode.inCommunication,
                 manageAudioFocus: true,
                 focusMode: AndroidAudioFocusMode.gain,
-                streamType: AndroidAudioStreamType.music,
-                usageType: AndroidAudioAttributesUsageType.media,
-                contentType: AndroidAudioAttributesContentType.music,
-                forceAudioRouting: false,
+                streamType: AndroidAudioStreamType.voiceCall,
+                usageType: AndroidAudioAttributesUsageType.voiceCommunication,
+                contentType: AndroidAudioAttributesContentType.speech,
+                forceAudioRouting: true,
               ),
             ),
           ),
         );
-        // No forzar setSpeakerOutputPreferred(true, force: true) en lives: en Android
-        // activa el perfil de altavoz de llamada telefónica (baja calidad) en vez de multimedia.
         _speakerOn = true;
       } else {
         await AudioManager.instance.setAudioSessionOptions(const AudioSessionOptions.communication());
@@ -195,7 +194,9 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
           // OBS: 3 capas simulcast; adaptiveStream elige la capa según el tamaño en pantalla.
           adaptiveStream: true,
           dynacast: true,
-          defaultCameraCaptureOptions: const CameraCaptureOptions(),
+          defaultCameraCaptureOptions: CameraCaptureOptions(
+            cameraPosition: _backCamera ? CameraPosition.back : CameraPosition.front,
+          ),
           defaultAudioPublishOptions: _isLive
               ? const AudioPublishOptions(dtx: false)
               : const AudioPublishOptions(),
@@ -243,7 +244,15 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       _listener!.on<ActiveSpeakersChangedEvent>((_) {
         if (mounted && _voiceChat) setState(() {});
       });
-      _listener!.on<LocalTrackPublishedEvent>((_) {
+      _listener!.on<RoomReconnectedEvent>((_) {
+        if (_isLive) unawaited(_configureSessionAudio());
+      });
+      _listener!.on<LocalTrackPublishedEvent>((e) {
+        if (_isLive && e.publication.track is AudioTrack) {
+          // El micrófono vuelve a enrutar Android al auricular: reaplicar el altavoz.
+          // ignore: unawaited_futures
+          _configureSessionAudio();
+        }
         if (mounted && _isLive && !_voiceChat) setState(() {});
       });
       _listener!.on<TrackSubscribedEvent>((e) {
@@ -253,7 +262,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
           e.publication.setVideoQuality(VideoQuality.HIGH);
         }
         if (_isLive && e.track is AudioTrack) {
-          // Reaplicar perfil multimedia: WebRTC suele resetear Android a modo llamada al abrir audio.
+          // Reafirmar el altavoz cuando empieza a sonar el audio del live.
           // ignore: unawaited_futures
           _configureSessionAudio();
         }
@@ -302,7 +311,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       await room.connect(widget.join.url, widget.join.token);
       if (!mounted) return;
       if (_isLive) {
-        // Reaplicar modo multimedia tras conectar el PeerConnection.
+        // Reafirmar el altavoz tras conectar.
         // ignore: unawaited_futures
         _configureSessionAudio();
       }
@@ -351,6 +360,8 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
         try {
           await local.setMicrophoneEnabled(true);
           if (mounted) setState(() => _micOn = true);
+          // ignore: unawaited_futures
+          _configureSessionAudio();
         } catch (_) {}
       }
       return;
@@ -359,11 +370,20 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     try {
       await local.setMicrophoneEnabled(true);
       if (mounted) setState(() => _micOn = true);
+      // ignore: unawaited_futures
+      _configureSessionAudio();
     } catch (_) {}
     if (_isLive && _isHost && _voiceChat) return;
     if (widget.video && _isLive && !_isObs) {
       try {
-        await local.setCameraEnabled(true).timeout(const Duration(seconds: 15));
+        await local
+            .setCameraEnabled(
+              true,
+              cameraCaptureOptions: CameraCaptureOptions(
+                cameraPosition: _backCamera ? CameraPosition.back : CameraPosition.front,
+              ),
+            )
+            .timeout(const Duration(seconds: 15));
         if (mounted) setState(() => _camOn = true);
       } catch (_) {
         if (mounted) toast(context, tr('No se pudo abrir la cámara. Revisa el permiso.'));
@@ -601,6 +621,12 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
           )),
       if (!_isHost) SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, 'live', s.id), destructive: true),
       if (_isHost && _voiceChat) SheetAction(tr('Invitar a hablar'), CupertinoIcons.person_add, () => _inviteSpeaker()),
+      if (_isHost && !_isObs && !_voiceChat && widget.video)
+        SheetAction(
+          _camOn ? tr('Apagar cámara') : tr('Encender cámara'),
+          _camOn ? CupertinoIcons.videocam : CupertinoIcons.videocam_fill,
+          () => _toggleCam(),
+        ),
     ]);
   }
 
@@ -729,6 +755,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
       await _configureSessionAudio();
       await _room?.connect(fresh.url, fresh.token);
       await _room?.localParticipant?.setMicrophoneEnabled(true);
+      await _configureSessionAudio();
       if (mounted) {
         setState(() {
           _speakerStatus = 'active';
@@ -756,6 +783,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     if (_isLive && _isHost && _isObs) return;
     final next = !_micOn;
     await _room?.localParticipant?.setMicrophoneEnabled(next);
+    if (_isLive) await _configureSessionAudio();
     setState(() => _micOn = next);
   }
 
@@ -778,8 +806,44 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
 
   Future<void> _toggleCam() async {
     final next = !_camOn;
-    await _room?.localParticipant?.setCameraEnabled(next);
-    setState(() => _camOn = next);
+    try {
+      await _room?.localParticipant?.setCameraEnabled(
+        next,
+        cameraCaptureOptions: next
+            ? CameraCaptureOptions(cameraPosition: _backCamera ? CameraPosition.back : CameraPosition.front)
+            : null,
+      );
+      if (mounted) setState(() => _camOn = next);
+    } catch (_) {
+      if (mounted) toast(context, tr('No se pudo abrir la cámara. Revisa el permiso.'), error: true);
+    }
+  }
+
+  /// Gira la cámara del directo. Si está apagada, la vuelve a encender.
+  Future<void> _flipCam() async {
+    if (_flippingCam || !_isHost || _isObs || _voiceChat) return;
+    if (!_camOn) {
+      await _toggleCam();
+      return;
+    }
+    final local = _room?.localParticipant;
+    if (local == null) return;
+    final track = local.getTrackPublicationBySource(TrackSource.camera)?.track;
+    _flippingCam = true;
+    final next = !_backCamera;
+    final position = next ? CameraPosition.back : CameraPosition.front;
+    try {
+      if (track is LocalVideoTrack) {
+        await track.setCameraPosition(position);
+      } else {
+        await local.setCameraEnabled(true, cameraCaptureOptions: CameraCaptureOptions(cameraPosition: position));
+      }
+      if (mounted) setState(() => _backCamera = next);
+    } catch (_) {
+      if (mounted) toast(context, tr('No se pudo cambiar la cámara.'), error: true);
+    } finally {
+      _flippingCam = false;
+    }
   }
 
   StreamSubscription<int>? _hangupSub;
@@ -904,6 +968,15 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
     _chatFocus.dispose();
     _listener?.dispose();
     _room?.dispose();
+    if (_isLive) {
+      _liveRooms--;
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        // Al pasar de un live a otro, la sala nueva ya está montada y conserva su audio.
+        Timer(const Duration(milliseconds: 600), () {
+          if (_liveRooms == 0) AudioManager.instance.deactivateAudioSession().catchError((_) {});
+        });
+      }
+    }
     super.dispose();
   }
 
@@ -1552,7 +1625,7 @@ class _LiveKitRoomScreenState extends State<LiveKitRoomScreen> {
               else if (_isHost && _isObs)
                 _LiveDockIcon(icon: CupertinoIcons.tv, label: 'OBS', onTap: _showObsConfig)
               else if (_isHost)
-                _LiveDockIcon(icon: CupertinoIcons.camera_rotate, label: tr('Cámara'), onTap: _toggleCam),
+                _LiveDockIcon(icon: CupertinoIcons.camera_rotate, label: tr('Cámara'), onTap: _flipCam),
               _LiveDockIcon(icon: CupertinoIcons.chat_bubble_text, label: tr('Comentar'), onTap: () => _chatFocus.requestFocus()),
               _LiveDockIcon(icon: CupertinoIcons.arrowshape_turn_up_right, label: tr('Compartir'), onTap: () {
                 final s = widget.join.session;

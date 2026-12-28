@@ -199,9 +199,9 @@ $postPrompt = $firstName !== '' ? t('¿Qué quieres compartir, {name}?', ['name'
                         <span class="sr-only"><?= e(t('Añadir música')) ?></span>
                     </button>
                     <?php if (Giphy::enabled()): ?>
-                        <button type="button" class="icon-btn icon-btn--accent js-only" data-gif-open data-composer-gif-tool data-post-only data-tooltip="<?= e(t('GIF o sticker')) ?>">
+                        <button type="button" class="icon-btn icon-btn--accent js-only" data-gif-open data-stickers-only data-composer-gif-tool data-post-only data-tooltip="<?= e(t('Stickers')) ?>">
                             <?= icon('sticker') ?>
-                            <span class="sr-only"><?= e(t('Publicar un GIF')) ?></span>
+                            <span class="sr-only"><?= e(t('Añadir sticker')) ?></span>
                         </button>
                     <?php endif; ?>
                     <button type="button" class="icon-btn icon-btn--accent js-only" data-composer-tool="location" data-post-only data-tooltip="<?= e(t('Ubicación')) ?>">

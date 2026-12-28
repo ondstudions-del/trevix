@@ -330,6 +330,7 @@ class _StreamStudioScreenState extends State<StreamStudioScreen> {
           title: join.session.title ?? (_title.text.trim().isNotEmpty ? _title.text.trim() : tr('En vivo')),
           video: _liveMode == 'camera',
           mode: LiveKitRoomMode.live,
+          backCamera: _backCamera,
         ),
       );
       if (mounted) Navigator.pop(context);

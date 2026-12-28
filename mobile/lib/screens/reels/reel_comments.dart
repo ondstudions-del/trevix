@@ -104,13 +104,6 @@ class _ReelCommentsState extends State<_ReelComments> {
     }
   }
 
-  Future<void> _reeditPhoto() async {
-    final photo = _photo;
-    if (photo == null) return;
-    final edited = await editImageBeforeUpload(context, photo.path);
-    if (edited != null && mounted) setState(() => _photo = XFile(edited));
-  }
-
   Future<void> _send() async {
     final raw = _input.text.trim();
     final cleaned = TwemojiCatalog.sanitize(raw);
@@ -320,10 +313,7 @@ class _ReelCommentsState extends State<_ReelComments> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Stack(alignment: Alignment.topRight, children: [
-              GestureDetector(
-                onTap: _reeditPhoto,
-                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_photo!.path), width: 96, height: 96, fit: BoxFit.cover)),
-              ),
+              ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(File(_photo!.path), width: 96, height: 96, fit: BoxFit.cover)),
               GestureDetector(
                 onTap: () => setState(() => _photo = null),
                 child: Container(

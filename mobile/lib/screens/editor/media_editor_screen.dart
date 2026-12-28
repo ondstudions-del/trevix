@@ -100,9 +100,8 @@ Future<EditedMedia?> editOneMedia(
   return r == null || r.isEmpty ? null : r.first;
 }
 
-/// Edita una foto suelta (comentarios, portadas…). Devuelve la ruta o null si se cancela.
-Future<String?> editImageBeforeUpload(BuildContext context, String path) async =>
-    (await editOneMedia(context, MediaEditItem(path: path), allowMotion: false))?.path;
+/// Foto suelta fuera del chat y de los reels: se usa el archivo original, sin el editor de contenido.
+Future<String?> editImageBeforeUpload(BuildContext context, String path) async => path;
 
 const mediaEditFilters = <(String?, String)>[
   (null, 'Original'),
@@ -1316,7 +1315,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                 });
                 _activate(_index);
               }, icon: CupertinoIcons.circle_grid_hex_fill),
-              _chip(tr('Foto fija'), !e.live && !e.animate, () {
+              _chip(tr('Foto fija'), !e.live, () {
                 _change(() {
                   e.live = false;
                   e.animate = false;
@@ -1324,16 +1323,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                 _activate(_index);
               }, icon: CupertinoIcons.photo),
             ] else
-              _chip(tr('Foto fija'), !e.animate, () => _change(() => e.animate = false), icon: CupertinoIcons.photo),
-            if (widget.allowMotion)
-              _chip(tr('Zoom animado'), e.animate, () {
-                final wasLive = e.live;
-                _change(() {
-                  e.live = false;
-                  e.animate = true;
-                });
-                if (wasLive) _activate(_index);
-              }, icon: CupertinoIcons.sparkles),
+              _chip(tr('Foto fija'), true, () => _change(() => e.animate = false), icon: CupertinoIcons.photo),
           ]),
           if (!widget.allowMotion)
             Padding(
@@ -1434,7 +1424,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
       if (widget.chat?.stickers ?? true)
         ('sticker', CupertinoIcons.square_favorites_alt, tr('Stickers'), _sticker),
       if (en.item.isVideo && widget.allowCover) ('cover', CupertinoIcons.photo_on_rectangle, tr('Portada'), null),
-      if (!en.item.isVideo && (widget.allowMotion || en.item.livePath != null)) ('motion', CupertinoIcons.circle_grid_hex_fill, tr('Movimiento'), null),
+      if (!en.item.isVideo && en.item.livePath != null && widget.allowMotion) ('motion', CupertinoIcons.circle_grid_hex_fill, tr('Movimiento'), null),
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
