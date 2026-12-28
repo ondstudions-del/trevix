@@ -173,9 +173,10 @@ void main() {
       ),
     ));
     final frame = tester.getSize(find.byType(MediaGallery));
+    expect(frame.width, 390);
     expect(frame.height, 400);
-    expect(frame.width / frame.height, closeTo(.75, .01));
     final items = find.descendant(of: find.byType(PageView), matching: find.byType(ClipRRect));
+    expect(tester.getRect(items.at(0)).contains(tester.getCenter(find.text('1/2'))), isTrue);
     expect(tester.getSize(items.at(1)), tester.getSize(items.at(0)));
     for (final image in tester.widgetList<NetImage>(find.byType(NetImage))) {
       expect(image.fit, BoxFit.cover);

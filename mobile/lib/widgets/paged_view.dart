@@ -24,7 +24,13 @@ class PagedView<T> extends StatefulWidget {
     this.onRefresh,
     this.skeleton = false,
     this.forceSkeleton = false,
+    this.prefetchScreens,
+    this.cacheExtent = 600,
   });
+
+  /// Pantallas de anticipación para pedir la siguiente página.
+  final double? prefetchScreens;
+  final double cacheExtent;
 
   final Paged<T> paged;
   final Widget Function(BuildContext context, T item, int index) itemBuilder;
@@ -48,13 +54,42 @@ class _PagedViewState<T> extends State<PagedView<T>> {
   @override
   void initState() {
     super.initState();
+    widget.paged.addListener(_afterChange);
     _ensureLoaded();
   }
 
   @override
   void didUpdateWidget(covariant PagedView<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.paged != widget.paged) _ensureLoaded();
+    if (oldWidget.paged != widget.paged) {
+      oldWidget.paged.removeListener(_afterChange);
+      widget.paged.addListener(_afterChange);
+      _ensureLoaded();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.paged.removeListener(_afterChange);
+    super.dispose();
+  }
+
+  bool _nearEnd(ScrollMetrics m) {
+    final screens = widget.prefetchScreens;
+    final ahead = screens == null ? 700.0 : m.viewportDimension * screens;
+    return m.extentAfter < ahead;
+  }
+
+  /// Si la página recibida no llena la anticipación, se pide otra sin esperar a que el usuario se mueva.
+  void _afterChange() {
+    final c = widget.controller;
+    final p = widget.paged;
+    if (widget.prefetchScreens == null || c == null || p.loading || !p.hasMore || p.pageStart >= p.items.length) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !c.hasClients) return;
+      final pos = c.position;
+      if (pos.hasContentDimensions && pos.hasViewportDimension && _nearEnd(pos)) widget.paged.loadMore();
+    });
   }
 
   void _ensureLoaded() {
@@ -70,12 +105,12 @@ class _PagedViewState<T> extends State<PagedView<T>> {
   Widget build(BuildContext context) {
     return NotificationListener<ScrollNotification>(
       onNotification: (n) {
-        if (n.metrics.extentAfter < 700) widget.paged.loadMore();
+        if (n.depth == 0 && _nearEnd(n.metrics)) widget.paged.loadMore();
         return false;
       },
       child: CustomScrollView(
         controller: widget.controller,
-        cacheExtent: 600,
+        cacheExtent: widget.cacheExtent,
         physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
         slivers: [
           // El control debe ser el primer sliver para recibir el gesto de tirar.
@@ -154,10 +189,24 @@ class PagedSliver<T> extends StatelessWidget {
       );
     }
     final count = paged.items.length;
+    Map<int, int>? indexOf;
+    if (paged.items.first is Post) {
+      indexOf = {};
+      for (var i = 0; i < count; i++) {
+        final item = paged.items[i];
+        if (item is Post) indexOf.putIfAbsent(item.id, () => i);
+      }
+    }
+    final keys = indexOf;
     return SliverList(
       delegate: SliverChildBuilderDelegate(
         (context, i) {
-          if (i < count) return itemBuilder(context, paged.items[i], i);
+          if (i < count) {
+            final item = paged.items[i];
+            final child = itemBuilder(context, item, i);
+            if (keys != null && item is Post && keys[item.id] == i) return KeyedSubtree(key: _PostKey(item.id), child: child);
+            return child;
+          }
           if (paged.error != null) {
             return Padding(
               padding: const EdgeInsets.all(16),
@@ -172,9 +221,14 @@ class PagedSliver<T> extends StatelessWidget {
         },
         childCount: count + 1,
         addAutomaticKeepAlives: false,
+        findChildIndexCallback: keys == null ? null : (key) => key is _PostKey ? keys[key.value] : null,
       ),
     );
   }
+}
+
+class _PostKey extends ValueKey<int> {
+  const _PostKey(super.value);
 }
 
 class _EndMark extends StatelessWidget {
@@ -194,6 +248,8 @@ Widget Function(BuildContext, Post, int) postBuilder(Paged<Post> paged) => (cont
       key: ValueKey('post-${post.id}'),
       id: 'post-${paged.path}-${post.id}',
       index: i < 4 ? i : 0,
+      enabled: i < 4,
+      skipWhileScrolling: true,
       child: PostCard(
       post: post,
       onRemoved: () => paged.remove((x) => x.id == post.id),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -194,10 +195,21 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     super.didChangeDependencies();
     final position = Scrollable.maybeOf(context)?.position;
     if (position != _scrollPosition) {
-      _scrollPosition?.removeListener(_checkOnScreen);
-      _scrollPosition = position?..addListener(_checkOnScreen);
+      _scrollPosition?.removeListener(_queueCheck);
+      _scrollPosition = position?..addListener(_queueCheck);
     }
+    _wasOnScreen = null;
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkOnScreen());
+  }
+
+  Timer? _checkTimer;
+  bool? _wasOnScreen;
+
+  void _queueCheck() {
+    _checkTimer ??= Timer(const Duration(milliseconds: 120), () {
+      _checkTimer = null;
+      _checkOnScreen();
+    });
   }
 
   /// Canción que suena sola mientras la publicación está a la vista: la de las fotos y textos (no la de los videos,
@@ -219,6 +231,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final screen = MediaQuery.sizeOf(context).height;
     final visible = (math.min(top + height, screen) - math.max(top, 0.0)).clamp(0.0, height);
     final onScreen = active && height > 0 && (visible / height >= .5 || visible >= screen * .5);
+    if (onScreen == _wasOnScreen) return;
+    _wasOnScreen = onScreen;
     final song = _autoSong;
     if (song != null && onScreen) {
       feedSound.show(_soundKey, song);
@@ -235,7 +249,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
 
   @override
   void dispose() {
-    _scrollPosition?.removeListener(_checkOnScreen);
+    _scrollPosition?.removeListener(_queueCheck);
+    _checkTimer?.cancel();
     feedSound.hide(_soundKey);
     if (_time.running) Signals.view(p, _time.stop());
     _heart.dispose();
@@ -255,6 +270,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         if (mounted) _viewerTick.value++;
       });
     }
+    if (!identical(oldWidget.post, widget.post)) _wasOnScreen = null;
     if (oldWidget.post.id != widget.post.id) {
       _spoilerOpen = false;
       _adultRevealed = false;
@@ -275,6 +291,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       if (active) _closeViewer();
       if (mounted) setState(() => _dismissed = active);
       if (active) feedSound.hide(_soundKey);
+      _wasOnScreen = null;
     } catch (e) {
       if (mounted) toastError(context, e);
     }

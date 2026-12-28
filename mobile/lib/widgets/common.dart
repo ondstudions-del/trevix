@@ -39,6 +39,13 @@ class NetImage extends StatelessWidget {
   final double? height;
   final double radius;
 
+  /// Mismo proveedor que usa un NetImage sin medidas, para precargar o medir sin decodificar dos veces.
+  static ImageProvider? providerFor(BuildContext context, String? url) {
+    if (url == null || !url.startsWith('http') || _isGifUrl(url)) return null;
+    final memW = memCachePixels(MediaQuery.sizeOf(context).width, MediaQuery.devicePixelRatioOf(context));
+    return ResizeImage.resizeIfNeeded(memW, null, CachedNetworkImageProvider(url));
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = url;

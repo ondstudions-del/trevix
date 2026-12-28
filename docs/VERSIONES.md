@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.25 (compilación de Android 244)
+- El carrusel clásico ocupa siempre todo el ancho del feed y recuerda la foto en la que ibas.
+- El feed se desplaza sin saltos y carga antes las siguientes publicaciones y sus imágenes.
+
 ## UNIVERSE 6.0.24 (compilación de Android 243)
 - Las fotos y los videos del feed vuelven a su tamaño compacto y conservan sus distintas proporciones.
 - En los carruseles, cada foto o video se ajusta al mismo marco.

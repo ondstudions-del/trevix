@@ -25,7 +25,10 @@ import '../../widgets/logo.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/feed_follow_suggestions.dart';
 import '../../widgets/feed_recommended_rail.dart';
+import '../../widgets/link_preview.dart';
+import '../../widgets/media.dart';
 import '../../widgets/post_card.dart';
+import '../../widgets/youtube_card.dart';
 import '../../widgets/skeleton.dart';
 import '../ads/ads_screen.dart';
 import '../../widgets/ond_ad_chrome.dart';
@@ -73,9 +76,12 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           Post.fromJson,
           query: {'tab': tab},
           reshuffleOnRefresh: tab == 'foryou',
+          smooth: true,
+          keepCached: () => mounted && tab == _tab && _scroll.hasClients && _scroll.offset > 160,
           onMeta: (meta) => _onMeta(tab, paged, meta),
           onFirstPage: userId > 0 ? (raw) => unawaited(FeedCache.save(userId, tab, raw)) : null,
         );
+        paged.addListener(() => _onFeedChanged(tab, paged));
         if (userId > 0) {
           unawaited(FeedCache.load(userId, tab).then((raw) {
             if (raw == null || !mounted) return;
@@ -87,6 +93,47 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
         }
         return paged;
       });
+
+  void _onFeedChanged(String tab, Paged<Post> paged) {
+    if (!mounted || tab != _tab) return;
+    if (paged.hasHeld && _newer < paged.heldCount && !_loadingNewer) {
+      _heldTab = tab;
+      setState(() => _newer = paged.heldCount.clamp(1, 99));
+    } else if (!paged.hasHeld && _heldTab == tab) {
+      _heldTab = null;
+      _clearNewerBadge();
+    }
+    if (paged.items.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tab == _tab) _prefetchAhead(paged, _builtUpTo[tab] ?? 0);
+    });
+  }
+
+  String? _heldTab;
+  final Map<String, int> _builtUpTo = {};
+  final Set<int> _prefetchedPosts = {};
+
+  /// Prepara imágenes y enlaces de las publicaciones que vienen.
+  void _prefetchAhead(Paged<Post> paged, int from) {
+    final saver = DataSaver.instance.active;
+    final items = paged.items;
+    final end = (from + (saver ? 2 : 6)).clamp(0, items.length);
+    if (_prefetchedPosts.length > 500) _prefetchedPosts.clear();
+    for (var i = from; i < end; i++) {
+      final post = items[i];
+      if (!_prefetchedPosts.add(post.id) || post.locked || post.spoiler || post.adultGate) continue;
+      final source = post.media.isNotEmpty ? post : post.shared;
+      if (source != null && !source.locked && !source.adultGate) {
+        for (final m in source.media.take(saver ? 1 : 2)) {
+          MediaGallery.prefetch(context, m);
+        }
+      }
+      if (post.media.isEmpty && post.shared == null && YouTubeCard.extractId(post.body) == null) {
+        final link = LinkPreviewCard.firstUrl(post.body);
+        if (link != null) unawaited(LinkPreviewCard.load(link));
+      }
+    }
+  }
 
   void _onMeta(String tab, Paged<Post> paged, Map<String, dynamic> meta) {
     final page = paged.items.sublist(paged.pageStart.clamp(0, paged.items.length));
@@ -110,6 +157,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     notesChanged.addListener(_stories.load);
     _stories.load();
     startLaunchSkeleton();
+    unawaited(FeedFollowSuggestions.preload());
     final pace = PollPace();
     _newerTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && pace.due(context, push: BackgroundNotices.instant)) _checkNewer();
@@ -178,7 +226,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
 
   Future<void> _checkNewer() async {
     final feed = _feed;
-    if (!mounted || _tab == 'trending' || !feed.loaded || feed.loading) return;
+    if (!mounted || _tab == 'trending' || !feed.loaded || feed.loading || feed.hasHeld) return;
     if (feed.items.isEmpty) {
       _clearNewerBadge();
       return;
@@ -206,6 +254,12 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     });
     if (_scroll.hasClients) {
       await _scroll.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
+    if (feed.hasHeld) {
+      _builtUpTo[tab] = 0;
+      feed.showHeld();
+      if (mounted) setState(() => _loadingNewer = false);
+      return;
     }
     try {
       var prepended = false;
@@ -247,18 +301,21 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
 
   Widget Function(BuildContext, Post, int) _itemBuilder(Paged<Post> feed) {
     final base = postBuilder(feed);
+    final tab = _tab;
     return (context, post, i) {
+      _builtUpTo[tab] = i;
+      _prefetchAhead(feed, i + 1);
       var card = base(context, post, i);
-      final binding = _ondAds[_tab];
+      final binding = _ondAds[tab];
       final labelAd = binding?.labeledPost[post.id];
       if (labelAd != null) card = SponsoredPostChrome(ad: labelAd, child: card);
       final afterAd = binding?.afterPostId[post.id];
-      final suggested = _suggestedFrom[_tab] == post.id;
-      final people = _tab == 'foryou' && i > 0 && (i + 1) % 6 == 0;
-      if (afterAd == null && !suggested && !people) return card;
+      final suggested = _suggestedFrom[tab] == post.id;
+      final people = tab == 'foryou' && i > 0 && (i + 1) % 6 == 0;
+      // Estructura fija: si la publicación cambia de posición, su tarjeta conserva el estado.
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (suggested) const _SuggestedDivider(),
-        card,
+        KeyedSubtree(key: ValueKey('feed-card-${post.id}'), child: card),
         if (people) FeedFollowSuggestions(slot: (i + 1) ~/ 6),
         if (afterAd != null && !binding!.skipStandaloneCard(afterAd))
           SponsoredCard(
@@ -387,13 +444,15 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
   Widget _feedBody(Paged<Post> feed, Me me, String announcement, double topPad) {
     return Stack(children: [
         ListenableBuilder(
-          listenable: Listenable.merge([launchSkeleton, Appearance.instance, feedChromeHidden]),
+          listenable: Listenable.merge([launchSkeleton, Appearance.instance]),
           builder: (context, _) => PagedView<Post>(
             paged: feed,
             controller: _scroll,
             forceSkeleton: launchSkeleton.value,
             onRefresh: _refreshHeader,
-            topInset: feedChromeHidden.value ? topPad : topPad + 52,
+            topInset: topPad + 52,
+            prefetchScreens: 3,
+            cacheExtent: 1200,
             itemBuilder: _itemBuilder(feed),
             header: [
               SliverToBoxAdapter(child: UploadProgressList(userId: me.user.id)),
@@ -446,7 +505,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
                                   TxHaptic.tap();
                                   setState(() {
                                     _tab = e.key;
-                                    _newer = 0;
+                                    _newer = _feeds[e.key]?.heldCount ?? 0;
                                   });
                                 },
                               ),
@@ -473,10 +532,16 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           ),
         ),
         if (feed.items.isNotEmpty && (_newer > 0 || _loadingNewer))
-          Positioned(
-            top: 10,
-            left: 0,
-            right: 0,
+          ValueListenableBuilder<bool>(
+            valueListenable: feedChromeHidden,
+            builder: (context, hidden, child) => AnimatedPositioned(
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutCubic,
+              top: topPad + (hidden ? 10 : 62),
+              left: 0,
+              right: 0,
+              child: child!,
+            ),
             child: Center(
               child: _NewPostsPill(
                 count: _newer,

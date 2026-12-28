@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
@@ -214,22 +215,71 @@ class MediaGallery extends StatefulWidget {
   /// Topes de alto compactos del feed y de las publicaciones compartidas.
   static const feedMaxHeight = 400.0, sharedMaxHeight = 320.0;
 
+  /// Precarga la imagen o el póster y guarda su proporción si el servidor no la envió.
+  static void prefetch(BuildContext context, Media m) {
+    final source = m.isVideo ? m.posterUrl : m.url;
+    final provider = NetImage.providerFor(context, source);
+    if (provider == null || !_MediaGalleryState._prefetched.add(m.url)) return;
+    final seen = _MediaGalleryState._prefetched;
+    if (seen.length > 400) seen.remove(seen.first);
+    final measure = !_MediaGalleryState._known(m);
+    final stream = provider.resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener((info, _) {
+      stream.removeListener(listener);
+      final w = info.image.width, h = info.image.height;
+      if (measure && w > 0 && h > 0) _MediaGalleryState._measured[m.url] = w / h;
+      info.dispose();
+    }, onError: (_, __) {
+      stream.removeListener(listener);
+      seen.remove(m.url);
+    });
+    stream.addListener(listener);
+  }
+
   @override
   State<MediaGallery> createState() => _MediaGalleryState();
 }
 
 class _MediaGalleryState extends State<MediaGallery> {
-  int _index = 0;
-  late final PageController _pages = PageController(viewportFraction: 0.86);
+  static const _fraction = 0.86, _gap = 8.0;
+
+  /// Página vista de cada carrusel, para recuperarla al volver a la publicación.
+  static final Map<String, int> _seenPages = {};
+
+  String get _pageKey => widget.media.isEmpty || widget.media.first.url.isEmpty ? '' : '${widget.media.first.url}#${widget.media.length}';
+
+  late int _index = (_seenPages[_pageKey] ?? 0).clamp(0, math.max(0, widget.media.length - 1));
+  late final PageController _pages = PageController(viewportFraction: _fraction, initialPage: _index);
+
+  void _pageChanged(int i) {
+    final key = _pageKey;
+    if (key.isNotEmpty) {
+      if (_seenPages.length > 300) _seenPages.remove(_seenPages.keys.first);
+      _seenPages[key] = i;
+    }
+    setState(() => _index = i);
+  }
 
   /// Proporción real de imágenes y videos sin medidas en el servidor, por URL.
   static final Map<String, double> _measured = {};
   static final Set<String> _probing = {};
+  static final Set<String> _prefetched = {};
+  bool _started = false;
+
+  static bool _known(Media m) => ((m.width ?? 0) > 0 && (m.height ?? 0) > 0) || _measured.containsKey(m.url);
 
   @override
   void initState() {
     super.initState();
     DataSaver.instance.addListener(_saverChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
     _measureFirst();
   }
 
@@ -249,6 +299,14 @@ class _MediaGalleryState extends State<MediaGallery> {
     super.didUpdateWidget(old);
     if (old.media.length != widget.media.length || old.media.isEmpty || widget.media.isEmpty || old.media.first.url != widget.media.first.url) {
       _measureFirst();
+      if (widget.media.isNotEmpty) {
+        _index = (_seenPages[_pageKey] ?? 0).clamp(0, widget.media.length - 1);
+        if (_pages.hasClients) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _pages.hasClients) _pages.jumpToPage(_index);
+          });
+        }
+      }
     }
   }
 
@@ -265,7 +323,14 @@ class _MediaGalleryState extends State<MediaGallery> {
     final before = _measured[url];
     if (before != null && (before - ratio).abs() < .01) return;
     _measured[url] = ratio;
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
   }
 
   void _measureFirst() {
@@ -276,7 +341,7 @@ class _MediaGalleryState extends State<MediaGallery> {
       final poster = m.posterUrl;
       if (poster != null && poster.startsWith('http')) {
         _measureImage(m.url, poster);
-      } else if (!DataSaver.instance.active && _probing.add(m.url)) {
+      } else if (!(widget.autoplay && widget.onVideoTap != null) && !DataSaver.instance.active && _probing.add(m.url)) {
         unawaited(_probeVideo(m.url));
       }
     } else {
@@ -285,11 +350,13 @@ class _MediaGalleryState extends State<MediaGallery> {
   }
 
   void _measureImage(String key, String source) {
-    final stream = CachedNetworkImageProvider(source).resolve(ImageConfiguration.empty);
+    final provider = NetImage.providerFor(context, source) ?? CachedNetworkImageProvider(source);
+    final stream = provider.resolve(createLocalImageConfiguration(context));
     late final ImageStreamListener listener;
     listener = ImageStreamListener((info, _) {
       stream.removeListener(listener);
       final w = info.image.width, h = info.image.height;
+      info.dispose();
       if (w <= 0 || h <= 0) return;
       _remember(key, w / h);
     }, onError: (_, __) => stream.removeListener(listener));
@@ -363,14 +430,14 @@ class _MediaGalleryState extends State<MediaGallery> {
     return LayoutBuilder(builder: (context, box) {
       final available = box.maxWidth.isFinite ? box.maxWidth : MediaQuery.sizeOf(context).width;
       final cap = widget.maxHeight ?? double.infinity;
-      var width = available;
-      var height = width / ratio;
-      if (height > cap) {
-        height = cap;
-        width = math.min(available, height * ratio);
-      }
       // Sin Align: en una columna el alto llega infinito y Align revienta el feed.
       if (!carousel) {
+        var width = available;
+        var height = width / ratio;
+        if (height > cap) {
+          height = cap;
+          width = math.min(available, height * ratio);
+        }
         return SizedBox(
           width: width,
           height: height,
@@ -381,11 +448,12 @@ class _MediaGalleryState extends State<MediaGallery> {
         );
       }
 
-      // Carrusel: un marco común y cada pieza lo llena.
-      const gap = 8.0;
+      // Carrusel: ocupa todo el ancho y cada pieza llena el mismo marco.
+      final pageWidth = math.max(1.0, (available + _gap) * _fraction - _gap);
+      final height = math.min(cap, pageWidth / ratio);
       final current = _index.clamp(0, media.length - 1);
       return SizedBox(
-        width: width,
+        width: available,
         height: height,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(widget.radius),
@@ -394,29 +462,32 @@ class _MediaGalleryState extends State<MediaGallery> {
             left: 0,
             top: 0,
             bottom: 0,
-            right: -gap,
+            right: -_gap,
             child: PageView.builder(
               controller: _pages,
               padEnds: false,
               itemCount: media.length,
-              onPageChanged: (i) => setState(() => _index = i),
+              onPageChanged: _pageChanged,
               itemBuilder: (_, i) => Padding(
-                padding: const EdgeInsets.only(right: gap),
+                padding: const EdgeInsets.only(right: _gap),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(widget.radius),
-                  child: ColoredBox(color: Tx.surface3, child: item(media[i], i)),
+                  child: Stack(fit: StackFit.expand, children: [
+                    ColoredBox(color: Tx.surface3, child: item(media[i], i)),
+                    if (i == current)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: IgnorePointer(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(12)),
+                            child: Text('${current + 1}/${media.length}', style: Tx.body(12, weight: FontWeight.w600, color: Colors.white)),
+                          ),
+                        ),
+                      ),
+                  ]),
                 ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 10,
-            right: 10,
-            child: IgnorePointer(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(12)),
-                child: Text('${current + 1}/${media.length}', style: Tx.body(12, weight: FontWeight.w600, color: Colors.white)),
               ),
             ),
           ),
@@ -594,17 +665,34 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final position = Scrollable.maybeOf(context)?.position;
+    final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
     if (position != _scroll) {
-      _scroll?.removeListener(_measure);
-      _scroll = position?..addListener(_measure);
+      _scroll?.removeListener(_queueMeasure);
+      _scroll = position?..addListener(_queueMeasure);
+    }
+    final page = Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
+    if (page != _page) {
+      _page?.removeListener(_queueMeasure);
+      _page = page?..addListener(_queueMeasure);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
+  ScrollPosition? _page;
+  Timer? _measureTimer;
+
+  void _queueMeasure() {
+    _measureTimer ??= Timer(const Duration(milliseconds: 60), () {
+      _measureTimer = null;
+      _measure();
+    });
+  }
+
   @override
   void dispose() {
-    _scroll?.removeListener(_measure);
+    _scroll?.removeListener(_queueMeasure);
+    _page?.removeListener(_queueMeasure);
+    _measureTimer?.cancel();
     FeedVideoFocus.forget(this);
     final c = _c;
     _c = null;
@@ -680,11 +768,15 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
     if (!mounted) return;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
-    final top = box.localToGlobal(Offset.zero).dy;
+    final origin = box.localToGlobal(Offset.zero);
+    final top = origin.dy;
     final height = box.size.height;
-    final screen = MediaQuery.sizeOf(context).height;
+    final size = MediaQuery.sizeOf(context);
+    final screen = size.height;
     final visible = (math.min(top + height, screen) - math.max(top, 0.0)).clamp(0.0, height);
-    visibility = height <= 0 ? 0 : visible / height;
+    final width = box.size.width;
+    final across = (math.min(origin.dx + width, size.width) - math.max(origin.dx, 0.0)).clamp(0.0, width);
+    visibility = height <= 0 || width <= 0 ? 0 : (visible / height) * (across / width);
     FeedVideoFocus.sync();
   }
 

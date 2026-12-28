@@ -17,33 +17,33 @@ class FeedFollowSuggestions extends StatefulWidget {
 
   final int slot;
 
+  /// Carga las sugerencias antes de que el usuario llegue a ellas.
+  static Future<void> preload() => _FeedFollowSuggestionsState._fetch();
+
   @override
   State<FeedFollowSuggestions> createState() => _FeedFollowSuggestionsState();
 }
 
 class _FeedFollowSuggestionsState extends State<FeedFollowSuggestions> {
-  static Future<List<User>>? _loading;
+  static Future<void>? _loading;
   static List<User> _people = [];
-  final _hidden = <int>{};
+  static final _hidden = <int>{};
+
+  static Future<void> _fetch() => _loading ??= () async {
+        try {
+          final res = await api.get('suggestions/users', {'limit': '18'});
+          _people = res.list.map(User.fromJson).toList();
+        } catch (_) {}
+      }();
 
   @override
   void initState() {
     super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    _loading ??= () async {
-      try {
-        final res = await api.get('suggestions/users', {'limit': '18'});
-        return res.list.map(User.fromJson).toList();
-      } catch (_) {
-        return <User>[];
-      }
-    }();
-    final people = await _loading!;
-    if (!mounted) return;
-    setState(() => _people = people);
+    if (_people.isEmpty) {
+      _fetch().then((_) {
+        if (mounted && _people.isNotEmpty) setState(() {});
+      });
+    }
   }
 
   Future<void> _dismiss(User user) async {

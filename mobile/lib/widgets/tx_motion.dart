@@ -23,9 +23,13 @@ class TxMotion {
 
 /// Entrada suave: fundido y un pequeño desplazamiento hacia arriba.
 class TxEntrance extends StatefulWidget {
-  const TxEntrance({super.key, required this.child, this.index = 0, this.id, this.offset = 14, this.stagger = 35});
+  const TxEntrance({super.key, required this.child, this.index = 0, this.id, this.offset = 14, this.stagger = 35, this.enabled = true, this.skipWhileScrolling = false});
 
   final Widget child;
+  final bool enabled;
+
+  /// No anima si la lista que lo contiene se está desplazando.
+  final bool skipWhileScrolling;
 
   /// Posición para escalonar la aparición.
   final int index;
@@ -51,7 +55,11 @@ class _TxEntranceState extends State<TxEntrance> with SingleTickerProviderStateM
     _started = true;
     final id = widget.id;
     final fresh = id == null || TxMotion.first(id);
-    if (!fresh || Appearance.motionReduced(context)) return;
+    if (!fresh || !widget.enabled || Appearance.motionReduced(context)) return;
+    if (widget.skipWhileScrolling) {
+      final pos = context.findAncestorStateOfType<ScrollableState>()?.position;
+      if (pos != null && (pos.isScrollingNotifier.value || (pos.hasPixels && pos.pixels > 8))) return;
+    }
     final delay = widget.index.clamp(0, 8) * widget.stagger;
     const run = 260;
     final c = AnimationController(vsync: this, duration: Duration(milliseconds: delay + run));
