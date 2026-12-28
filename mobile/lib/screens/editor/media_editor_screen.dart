@@ -863,10 +863,35 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     );
   }
 
-  Widget _icon(IconData icon, String label, VoidCallback? onTap) => IconButton(
-        tooltip: label,
-        onPressed: onTap,
-        icon: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 22),
+  Widget _icon(IconData icon, String label, VoidCallback? onTap) => Tooltip(
+        message: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 20),
+          ),
+        ),
+      );
+
+  Duration get _motionTime => Appearance.motionReduced(context) ? Duration.zero : const Duration(milliseconds: 220);
+
+  Widget _round(IconData icon, {bool active = false, double size = 44, String? badge}) => AnimatedContainer(
+        duration: _motionTime,
+        curve: Curves.easeOutCubic,
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: active ? Tx.brand : null,
+          color: active ? null : Colors.white.withAlpha(28),
+        ),
+        child: badge != null
+            ? Text(badge, style: TxDark.body(12.5, weight: FontWeight.w700, color: Colors.white))
+            : Icon(icon, size: size * .45, color: Colors.white),
       );
 
   Widget _base(Size size) {
@@ -1325,15 +1350,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
             ] else
               _chip(tr('Foto fija'), true, () => _change(() => e.animate = false), icon: CupertinoIcons.photo),
           ]),
-          if (!widget.allowMotion)
-            Padding(
-              padding: const EdgeInsets.only(top: 8, left: 16, right: 16),
-              child: Text(
-                tr('Para conservar el movimiento, elige una sola foto animada o úsala en historias o Reels.'),
-                textAlign: TextAlign.center,
-                style: TxDark.body(12, color: TxDark.muted),
-              ),
-            ),
         ]);
       default:
         return const SizedBox.shrink();
@@ -1372,38 +1388,117 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     if (ok == true && mounted) setState(() => _caption.text = ctrl.text);
   }
 
-  Widget _chatOptions() {
-    final chat = widget.chat!;
-    final options = <int?>[null, ...chat.viewSeconds];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final o in options)
-              _chip(
-                o == null ? tr('Normal') : (o == 0 ? tr('1 vez') : '$o s'),
-                chat.view == o,
-                () => setState(() => chat.view = o),
-                icon: o == null ? null : (o == 0 ? CupertinoIcons.eye : CupertinoIcons.timer),
+  String _viewLabel(int? o) => o == null ? tr('Normal') : (o == 0 ? tr('1 vez') : '$o s');
+
+  Future<void> _chooseView() async {
+    final chat = widget.chat;
+    if (chat == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => SheetFrame(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(tr('Vista temporal'), textAlign: TextAlign.center, style: Tx.display(17)),
+          const SizedBox(height: 12),
+          for (final o in <int?>[null, ...chat.viewSeconds])
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                setState(() => chat.view = o);
+                Navigator.pop(ctx);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+                child: Row(children: [
+                  Icon(o == null ? CupertinoIcons.chat_bubble : (o == 0 ? CupertinoIcons.eye : CupertinoIcons.timer), size: 21, color: Tx.text),
+                  const SizedBox(width: 14),
+                  Expanded(child: Text(_viewLabel(o), style: Tx.body(16, weight: FontWeight.w500))),
+                  if (chat.view == o) Icon(CupertinoIcons.checkmark_alt, size: 20, color: Tx.purple500),
+                ]),
               ),
-          ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  void _menu() {
+    actionSheet(context, [
+      SheetAction(tr('Usar original'), CupertinoIcons.photo, () => _finish(original: true)),
+    ]);
+  }
+
+  Widget _sendRow() {
+    final chat = widget.chat;
+    final ready = _initialized && _entry.size != null;
+    final label = widget.confirmLabel ?? tr('Listo');
+    if (chat == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+        child: GradientButton(label: label, height: 46, onPressed: ready ? () => _finish() : null),
+      );
+    }
+    final caption = _caption.text.trim();
+    final view = chat.view;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Row(children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: _busy || view != null ? null : _editCaption,
+            child: _surface(
+              radius: 23,
+              child: Container(
+                height: 46,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TxEmojiText(
+                  view != null
+                      ? (view == 0 ? tr('Se podrá ver una sola vez.') : tr('Se podrá ver una vez durante {n} segundos.', {'n': view}))
+                      : (caption.isEmpty ? tr('Añade un comentario…') : caption),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TxDark.body(14, color: caption.isEmpty || view != null ? TxDark.muted : Colors.white),
+                ),
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: 6),
-        GestureDetector(
-          onTap: _busy || chat.view != null ? null : _editCaption,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(color: TxDark.surface3, borderRadius: BorderRadius.circular(16)),
-            child: Text(
-              chat.view != null
-                  ? (chat.view == 0 ? tr('Se podrá ver una sola vez.') : tr('Se podrá ver una vez durante {n} segundos.', {'n': chat.view}))
-                  : (_caption.text.trim().isEmpty ? tr('Añade un comentario…') : _caption.text.trim()),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TxDark.body(14, color: _caption.text.trim().isEmpty || chat.view != null ? TxDark.muted : Colors.white),
+        if (chat.viewSeconds.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Tooltip(
+            message: tr('Vista temporal'),
+            child: GestureDetector(
+              onTap: _busy ? null : _chooseView,
+              child: _round(
+                CupertinoIcons.timer,
+                size: 46,
+                active: view != null,
+                badge: view == null ? null : (view == 0 ? '1' : '${view}s'),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(width: 8),
+        Tooltip(
+          message: label,
+          child: GestureDetector(
+            onTap: ready ? () => _finish() : null,
+            child: AnimatedOpacity(
+              duration: _motionTime,
+              opacity: ready ? 1 : .45,
+              child: Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: Tx.brand,
+                  boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .38), blurRadius: 18, offset: const Offset(0, 6))],
+                ),
+                child: const Icon(CupertinoIcons.paperplane_fill, color: Colors.white, size: 20),
+              ),
             ),
           ),
         ),
@@ -1411,9 +1506,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     );
   }
 
-  Widget _tools() {
+  List<(String, IconData, String, VoidCallback?)> _toolList() {
     final en = _entry;
-    final tools = <(String, IconData, String, VoidCallback?)>[
+    return [
       if (_isMotion(en)) ('trim', CupertinoIcons.scissors, tr('Recortar'), null),
       ('crop', CupertinoIcons.crop, tr('Encuadre'), null),
       ('filters', CupertinoIcons.circle_lefthalf_fill, tr('Filtros'), null),
@@ -1426,11 +1521,14 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
       if (en.item.isVideo && widget.allowCover) ('cover', CupertinoIcons.photo_on_rectangle, tr('Portada'), null),
       if (!en.item.isVideo && en.item.livePath != null && widget.allowMotion) ('motion', CupertinoIcons.circle_grid_hex_fill, tr('Movimiento'), null),
     ];
+  }
+
+  Widget _tools() {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(children: [
-        for (final t in tools)
+        for (final t in _toolList())
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _busy
@@ -1443,16 +1541,16 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                     }
                   },
             child: SizedBox(
-              width: 68,
+              width: 64,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(t.$2, size: 23, color: _panel == t.$1 ? Tx.purple300 : Colors.white),
-                  const SizedBox(height: 4),
+                  _round(t.$2, active: _panel == t.$1, size: 42),
+                  const SizedBox(height: 5),
                   Text(t.$3,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TxDark.body(11.5, weight: FontWeight.w500, color: _panel == t.$1 ? Tx.purple300 : TxDark.muted)),
+                      style: TxDark.body(11, weight: FontWeight.w500, color: _panel == t.$1 ? Colors.white : TxDark.muted)),
                 ]),
               ),
             ),
@@ -1461,14 +1559,30 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     );
   }
 
+  Widget _panelCard() {
+    return Padding(
+      key: ValueKey(_panel),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      child: _surface(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: _icon(CupertinoIcons.chevron_down, tr('Cerrar'), () => setState(() => _panel = '')),
+            ),
+          ),
+          _panelView(),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final en = _entry;
-    final title = en.item.isVideo
-        ? tr('Editar video')
-        : en.item.livePath != null
-            ? tr('Editar foto en movimiento')
-            : tr('Editar foto');
+    final pad = MediaQuery.paddingOf(context);
     return TxDark.scope(
       context,
       PopScope(
@@ -1476,50 +1590,59 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
         child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: Tx.immersive,
           child: Scaffold(
-            backgroundColor: TxDark.bg,
+            backgroundColor: Colors.black,
             resizeToAvoidBottomInset: false,
-            body: SafeArea(
+            body: Padding(
+              padding: EdgeInsets.only(top: pad.top, bottom: pad.bottom),
               child: Column(children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
-                  child: Row(children: [
-                    _icon(CupertinoIcons.xmark, tr('Cancelar'), _busy ? null : () => Navigator.pop(context)),
-                    Expanded(
-                      child: Text(
-                        _entries.length > 1 ? '$title · ${_index + 1}/${_entries.length}' : title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TxDark.display(17),
-                      ),
-                    ),
-                    _icon(CupertinoIcons.arrow_uturn_left, tr('Deshacer'), !_busy && en.undo.isNotEmpty ? _undo : null),
-                    _icon(CupertinoIcons.refresh, tr('Restablecer'), !_busy && _changed(en) ? _reset : null),
-                  ]),
-                ),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                    child: en.failed
+                  child: Stack(fit: StackFit.expand, children: [
+                    en.failed
                         ? Center(child: Text(tr('No se pudo abrir este archivo.'), style: TxDark.body(15)))
                         : en.size == null
                             ? const Center(child: CupertinoActivityIndicator(color: Colors.white))
                             : Center(
                                 child: AspectRatio(
                                   aspectRatio: _aspectOf(en),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(14),
-                                    child: FittedBox(
-                                      fit: BoxFit.contain,
-                                      child: _canvas(Size(360, 360 / _aspectOf(en))),
-                                    ),
+                                  child: FittedBox(
+                                    fit: BoxFit.contain,
+                                    child: _canvas(Size(360, 360 / _aspectOf(en))),
                                   ),
                                 ),
                               ),
-                  ),
+                    Positioned(
+                      left: 12,
+                      right: 12,
+                      top: 8,
+                      child: Row(children: [
+                        _surface(radius: 21, child: _icon(CupertinoIcons.xmark, tr('Cancelar'), _busy ? null : () => Navigator.pop(context))),
+                        Expanded(
+                          child: _entries.length > 1
+                              ? Center(
+                                  child: _surface(
+                                    radius: 16,
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    child: Text('${_index + 1}/${_entries.length}', style: TxDark.body(13, weight: FontWeight.w700, color: Colors.white)),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        _surface(
+                          radius: 21,
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            _icon(CupertinoIcons.arrow_uturn_left, tr('Deshacer'), !_busy && en.undo.isNotEmpty ? _undo : null),
+                            _icon(CupertinoIcons.refresh, tr('Restablecer'), !_busy && _changed(en) ? _reset : null),
+                            _icon(CupertinoIcons.ellipsis, tr('Más opciones'), !_busy && _initialized ? _menu : null),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ]),
                 ),
-                if (_entries.length > 1)
+                if (_entries.length > 1 && _panel.isEmpty)
                   SizedBox(
-                    height: 62,
+                    height: 58,
                     child: ListView.builder(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1529,16 +1652,17 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                         final thumb = item.item.isVideo ? item.thumb : item.item.path;
                         return GestureDetector(
                           onTap: _busy || i == _index ? null : () => _activate(i),
-                          child: Container(
-                            width: 50,
+                          child: AnimatedContainer(
+                            duration: _motionTime,
+                            width: 46,
                             margin: const EdgeInsets.only(right: 8),
                             decoration: BoxDecoration(
                               color: TxDark.surface3,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(12),
                               border: Border.all(color: i == _index ? Tx.purple500 : Colors.transparent, width: 2),
                             ),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(10),
                               child: thumb == null ? const SizedBox.shrink() : Image.file(File(thumb), fit: BoxFit.cover, cacheWidth: 150),
                             ),
                           ),
@@ -1546,61 +1670,45 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                       },
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                  child: _surface(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      if (_busy)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                          child: Column(children: [
-                            LinearProgressIndicator(
-                              value: (_progress ?? 0) > 0 ? _progress : null,
-                              color: Tx.purple500,
-                              backgroundColor: Colors.white12,
-                              minHeight: 4,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            Row(children: [
-                              Expanded(child: Text(tr('Preparando el contenido…'), style: TxDark.body(13, color: TxDark.muted))),
-                              TextButton(onPressed: _cancelExport, child: Text(tr('Cancelar'))),
-                            ]),
-                          ]),
-                        )
-                      else ...[
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          child: _panel.isEmpty
-                              ? const SizedBox(width: double.infinity)
-                              : Padding(padding: const EdgeInsets.only(top: 4, bottom: 6), child: _panelView()),
-                        ),
-                        _tools(),
-                        if (widget.chat != null) _chatOptions(),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
-                          child: Row(children: [
-                            Expanded(
-                              child: TextButton(
-                                onPressed: !_initialized ? null : () => _finish(original: true),
-                                child: Text(tr('Usar original'), style: TxDark.body(14.5, weight: FontWeight.w600, color: Colors.white)),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: GradientButton(
-                                label: widget.confirmLabel ?? tr('Listo'),
-                                height: 44,
-                                onPressed: !_initialized || en.size == null ? null : () => _finish(),
-                              ),
-                            ),
-                          ]),
-                        ),
-                      ],
+                if (_busy)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Column(children: [
+                      LinearProgressIndicator(
+                        value: (_progress ?? 0) > 0 ? _progress : null,
+                        color: Tx.purple500,
+                        backgroundColor: Colors.white12,
+                        minHeight: 4,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      Row(children: [
+                        Expanded(child: Text(tr('Preparando el contenido…'), style: TxDark.body(13, color: TxDark.muted))),
+                        TextButton(onPressed: _cancelExport, child: Text(tr('Cancelar'))),
+                      ]),
                     ]),
+                  )
+                else ...[
+                  AnimatedSize(
+                    duration: _motionTime == Duration.zero ? const Duration(milliseconds: 1) : _motionTime,
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedSwitcher(
+                      duration: _motionTime,
+                      switchInCurve: Curves.easeOutCubic,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(position: Tween(begin: const Offset(0, .08), end: Offset.zero).animate(anim), child: child),
+                      ),
+                      layoutBuilder: (current, previous) => Stack(alignment: Alignment.bottomCenter, children: [
+                        for (final p in previous) Positioned(left: 0, right: 0, bottom: 0, child: IgnorePointer(child: p)),
+                        if (current != null) current,
+                      ]),
+                      child: _panel.isEmpty ? const SizedBox(key: ValueKey(''), width: double.infinity) : _panelCard(),
+                    ),
                   ),
-                ),
+                  _tools(),
+                  _sendRow(),
+                ],
               ]),
             ),
           ),

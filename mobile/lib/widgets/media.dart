@@ -13,6 +13,7 @@ import '../core/audio.dart';
 import '../core/device.dart';
 import '../core/i18n.dart';
 import '../core/nav.dart';
+import '../core/network.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import 'common.dart';
@@ -188,11 +189,14 @@ class ReelThumb extends StatelessWidget {
 /// Galería de una publicación: una imagen, un video o un carrusel con indicadores.
 /// Con [onVideoTap], el video se muestra como miniatura de Reel y al tocarlo se abre Reels.
 class MediaGallery extends StatefulWidget {
-  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.radius = 18, this.maxHeight, this.autoplay = false});
+  const MediaGallery({super.key, required this.media, this.onDoubleTap, this.onVideoTap, this.onImageTap, this.radius = 18, this.maxHeight, this.autoplay = false});
 
   final List<Media> media;
   final VoidCallback? onDoubleTap;
   final VoidCallback? onVideoTap;
+
+  /// Abre el visor propio de la publicación con el índice de la imagen tocada.
+  final ValueChanged<int>? onImageTap;
   final double radius;
 
   /// Tope de alto en el feed: la foto o el video queda más chico y con la curvatura de Threads.
@@ -201,36 +205,50 @@ class MediaGallery extends StatefulWidget {
   /// En el feed, el video se reproduce en silencio mientras la publicación está a la vista.
   final bool autoplay;
 
+  /// Marco admitido: de 9:16 (vertical) a 2.39:1 (cine).
+  static const minFrame = 9 / 16, maxFrame = 2.39;
+
+  /// Tope de alto proporcional a la pantalla.
+  static double feedMaxHeight(BuildContext context) => (MediaQuery.sizeOf(context).height * .68).clamp(320.0, 720.0).toDouble();
+
   @override
   State<MediaGallery> createState() => _MediaGalleryState();
 }
 
 class _MediaGalleryState extends State<MediaGallery> {
   int _index = 0;
-  late final PageController _pages = PageController(viewportFraction: 0.86);
+  final _scroll = ScrollController();
+  List<double> _starts = const [];
 
-  /// Proporción real de imágenes sin medidas en el servidor, por URL.
+  /// Proporción real de imágenes y videos sin medidas en el servidor, por URL.
   static final Map<String, double> _measured = {};
-
-  /// Marco del feed: de 3:4 (vertical) a 1.91:1 (panorámica). Lo que no cabe se ve completo sobre su propio fondo difuminado.
-  static const _minFrame = .75, _maxFrame = 1.91;
+  static final Set<String> _probing = {};
 
   @override
   void initState() {
     super.initState();
-    _measureFirst();
+    DataSaver.instance.addListener(_saverChanged);
+    _scroll.addListener(_onScroll);
+    _measureAll();
+  }
+
+  void _saverChanged() {
+    if (mounted && widget.autoplay) setState(() {});
   }
 
   @override
   void dispose() {
-    _pages.dispose();
+    DataSaver.instance.removeListener(_saverChanged);
+    _scroll.dispose();
     super.dispose();
   }
 
   @override
   void didUpdateWidget(covariant MediaGallery old) {
     super.didUpdateWidget(old);
-    if (old.media.isEmpty || widget.media.isEmpty || old.media.first.url != widget.media.first.url) _measureFirst();
+    if (old.media.length != widget.media.length || old.media.isEmpty || widget.media.isEmpty || old.media.first.url != widget.media.first.url) {
+      _measureAll();
+    }
   }
 
   double? _real(Media m) {
@@ -239,20 +257,69 @@ class _MediaGalleryState extends State<MediaGallery> {
     return _measured[m.url];
   }
 
-  void _measureFirst() {
-    if (widget.media.isEmpty) return;
-    final m = widget.media.first;
-    if (m.isVideo || m.url.isEmpty || _real(m) != null || !m.url.startsWith('http')) return;
-    final stream = CachedNetworkImageProvider(m.url).resolve(ImageConfiguration.empty);
+  double _frame(Media m) => (_real(m) ?? m.aspect).clamp(MediaGallery.minFrame, MediaGallery.maxFrame).toDouble();
+
+  void _remember(String url, double ratio) {
+    if (ratio <= 0 || !ratio.isFinite) return;
+    final before = _measured[url];
+    if (before != null && (before - ratio).abs() < .01) return;
+    _measured[url] = ratio;
+    if (mounted) setState(() {});
+  }
+
+  void _measureAll() {
+    for (final m in widget.media) {
+      if (m.url.isEmpty || _real(m) != null || !m.url.startsWith('http')) continue;
+      if (m.isVideo) {
+        final poster = m.posterUrl;
+        if (poster != null && poster.startsWith('http')) {
+          _measureImage(m.url, poster);
+        } else if (!DataSaver.instance.active && _probing.add(m.url)) {
+          unawaited(_probeVideo(m.url));
+        }
+      } else {
+        _measureImage(m.url, m.url);
+      }
+    }
+  }
+
+  void _measureImage(String key, String source) {
+    final stream = CachedNetworkImageProvider(source).resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     listener = ImageStreamListener((info, _) {
       stream.removeListener(listener);
       final w = info.image.width, h = info.image.height;
       if (w <= 0 || h <= 0) return;
-      _measured[m.url] = w / h;
-      if (mounted) setState(() {});
+      _remember(key, w / h);
     }, onError: (_, __) => stream.removeListener(listener));
     stream.addListener(listener);
+  }
+
+  Future<void> _probeVideo(String url) async {
+    final c = VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    try {
+      await c.initialize().timeout(const Duration(seconds: 12));
+      final s = c.value.size;
+      if (s.width > 0 && s.height > 0) _remember(url, s.width / s.height);
+    } catch (_) {
+    } finally {
+      _probing.remove(url);
+      unawaited(c.dispose().catchError((_) {}));
+    }
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients || _starts.isEmpty) return;
+    final p = _scroll.position;
+    var next = 0;
+    if (p.pixels >= p.maxScrollExtent - 4) {
+      next = _starts.length - 1;
+    } else {
+      for (var i = 0; i < _starts.length; i++) {
+        if (_starts[i] <= p.pixels + p.viewportDimension * .35) next = i;
+      }
+    }
+    if (next != _index) setState(() => _index = next);
   }
 
   Widget _image(Media m, double frame) {
@@ -268,97 +335,126 @@ class _MediaGalleryState extends State<MediaGallery> {
     ]);
   }
 
+  void _openImage(int i) {
+    final index = _imageIndex(i);
+    final custom = widget.onImageTap;
+    if (custom != null) {
+      custom(index);
+      return;
+    }
+    pushFade(context, MediaViewer(media: widget.media.where((x) => !x.isVideo).toList(), initial: index));
+  }
+
   @override
   Widget build(BuildContext context) {
     final media = widget.media;
     if (media.isEmpty) return const SizedBox.shrink();
     final first = media.first;
-    final aspect = (_real(first) ?? first.aspect).clamp(_minFrame, _maxFrame).toDouble();
     final onVideoTap = widget.onVideoTap;
     Widget item(Media m, int i) => m.isVideo
         ? (onVideoTap != null
-            ? (widget.autoplay
-                ? FeedAutoVideo(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap)
+            ? (widget.autoplay && !DataSaver.instance.active
+                ? FeedAutoVideo(
+                    media: m,
+                    onTap: onVideoTap,
+                    onDoubleTap: widget.onDoubleTap,
+                    onAspect: _real(m) == null ? (r) => _remember(m.url, r) : null,
+                  )
                 : ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap))
-            : InlineVideo(url: m.url, aspect: m.aspect))
+            : InlineVideo(url: m.url, aspect: _frame(m)))
         : GestureDetector(
-            onTap: () => pushFade(context, MediaViewer(media: media.where((x) => !x.isVideo).toList(), initial: _imageIndex(i))),
+            onTap: () => _openImage(i),
             onDoubleTap: widget.onDoubleTap,
-            child: _image(m, aspect),
+            child: _image(m, _frame(m)),
           );
 
-    final frameAspect = first.isVideo ? (onVideoTap != null ? first.aspect.clamp(.8, 1.9).toDouble() : first.aspect) : aspect;
-    Widget framed(Widget child, double ratio) {
-      return LayoutBuilder(builder: (context, box) {
-        var width = box.maxWidth;
+    return LayoutBuilder(builder: (context, box) {
+      final available = box.maxWidth.isFinite ? box.maxWidth : MediaQuery.sizeOf(context).width;
+      final cap = widget.maxHeight ?? double.infinity;
+      if (media.length == 1) {
+        final ratio = _frame(first);
+        var width = available;
         var height = width / ratio;
-        final cap = widget.maxHeight;
-        if (cap != null && height > cap) {
+        if (height > cap) {
           height = cap;
-          width = height * ratio;
-          if (width > box.maxWidth) width = box.maxWidth;
+          width = math.min(available, height * ratio);
         }
         // Sin Align: en una columna el alto llega infinito y Align revienta el feed.
         return SizedBox(
-          width: width.isFinite ? width : box.maxWidth,
-          height: height.isFinite ? height : 240,
+          width: width,
+          height: height,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(widget.radius),
-            child: ColoredBox(color: media.length == 1 ? Tx.surface3 : Colors.transparent, child: child),
+            child: ColoredBox(color: Tx.surface3, child: item(first, 0)),
           ),
         );
-      });
-    }
+      }
 
-    if (media.length == 1) return framed(item(first, 0), frameAspect);
-    return framed(
-      Stack(children: [
-                  PageView.builder(
-                    controller: _pages,
-                    padEnds: false,
-                    itemCount: media.length,
-                    onPageChanged: (i) => setState(() => _index = i),
-                    itemBuilder: (_, i) => Padding(
-                      padding: EdgeInsets.only(right: i == media.length - 1 ? 0 : 8),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(widget.radius),
-                        child: item(media[i], i),
-                      ),
+      // Carrusel: misma altura para todos y cada elemento con su propia proporción.
+      const gap = 8.0;
+      final ratios = [for (final m in media) _frame(m)];
+      final widest = ratios.reduce(math.max);
+      final height = math.min(cap, math.min(available / widest, available * 1.05));
+      final widths = [for (final r in ratios) height * r];
+      var x = 0.0;
+      _starts = [for (final w in widths) (x += w + gap) - w - gap];
+      final current = _index.clamp(0, media.length - 1);
+      return SizedBox(
+        width: available,
+        height: height,
+        child: Stack(children: [
+          ListView.separated(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: media.length,
+            separatorBuilder: (_, __) => const SizedBox(width: gap),
+            itemBuilder: (_, i) => SizedBox(
+              width: widths[i],
+              height: height,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(widget.radius),
+                child: ColoredBox(color: Tx.surface3, child: item(media[i], i)),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 10,
+            right: 10,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(12)),
+                child: Text('${current + 1}/${media.length}', style: Tx.body(12, weight: FontWeight.w600, color: Colors.white)),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 10,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(media.length, (i) {
+                  final active = i == current;
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    width: active ? 18 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: active ? Colors.white : Colors.white.withAlpha(120),
+                      borderRadius: BorderRadius.circular(3),
                     ),
-                  ),
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(12)),
-                      child: Text('${_index + 1}/${media.length}', style: Tx.body(12, weight: FontWeight.w600, color: Colors.white)),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 10,
-                    left: 0,
-                    right: 0,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(media.length, (i) {
-                        final active = i == _index;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          width: active ? 18 : 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: active ? Colors.white : Colors.white.withAlpha(120),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-      ]),
-      aspect,
-    );
+                  );
+                }),
+              ),
+            ),
+          ),
+        ]),
+      );
+    });
   }
 
   int _imageIndex(int i) {
@@ -472,8 +568,9 @@ class FeedVideoHandoff {
 
 /// Video del feed: póster hasta que la tarjeta pasa por pantalla; entonces se reproduce sin sonido.
 class FeedAutoVideo extends StatefulWidget {
-  const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap});
+  const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap, this.onAspect});
 
+  final ValueChanged<double>? onAspect;
   final Media media;
   final VoidCallback onTap;
   final VoidCallback? onDoubleTap;
@@ -663,6 +760,8 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
       }
       _c = c;
       finishLoading(true);
+      final size = c.value.size;
+      if (size.width > 0 && size.height > 0) widget.onAspect?.call(size.width / size.height);
       await c.play();
       if (mounted) setState(() {});
     } catch (_) {
@@ -694,7 +793,11 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
       child: Stack(fit: StackFit.expand, children: [
         const ColoredBox(color: Colors.black),
         if (!playing) VideoPoster(media: widget.media),
-        if (playing) FittedBox(fit: BoxFit.cover, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
+        if (playing)
+          FittedBox(
+            fit: c.value.aspectRatio < MediaGallery.minFrame - .02 || c.value.aspectRatio > MediaGallery.maxFrame + .02 ? BoxFit.contain : BoxFit.cover,
+            child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
+          ),
         if (playing)
           const Positioned(
             right: 8,
@@ -912,9 +1015,10 @@ class FittedVideo extends StatelessWidget {
 /// en vertical con un dedo avisa a [onDrag]/[onDragEnd] (para cerrar el visor deslizando); un segundo dedo o un gesto
 /// horizontal lo cancela ([onDragCancel]). [onZoom] avisa al ampliarse o volver. Sin ampliar, la foto no se puede mover.
 class ZoomImage extends StatefulWidget {
-  const ZoomImage({super.key, required this.image, this.onZoom, this.onDrag, this.onDragEnd, this.onDragCancel});
+  const ZoomImage({super.key, required this.image, this.onZoom, this.onDrag, this.onDragEnd, this.onDragCancel, this.onTap});
 
   final ImageProvider image;
+  final VoidCallback? onTap;
   final ValueChanged<bool>? onZoom;
   final ValueChanged<double>? onDrag;
   final ValueChanged<double>? onDragEnd;
@@ -1006,6 +1110,7 @@ class _ZoomImageState extends State<ZoomImage> with SingleTickerProviderStateMix
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, box) => GestureDetector(
+        onTap: widget.onTap,
         onDoubleTapDown: (d) => _tapAt = d.localPosition,
         onDoubleTap: _toggle,
         child: InteractiveViewer(

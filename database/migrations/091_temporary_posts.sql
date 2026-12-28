@@ -1,0 +1,3 @@
+ALTER TABLE posts
+    ADD COLUMN temporary TINYINT(1) NOT NULL DEFAULT 0 AFTER spoiler,
+    ADD COLUMN expires_at DATETIME NULL AFTER temporary;

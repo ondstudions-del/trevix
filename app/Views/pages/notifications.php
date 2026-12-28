@@ -21,6 +21,7 @@ $typeIcons = [
     'follow_request'  => 'user-round-plus',
     'community_request'  => 'users',
     'community_accepted' => 'users',
+    'community_invite'   => 'users',
     'song_approved'   => 'music',
     'song_rejected'   => 'music',
     'song_removed'    => 'music',

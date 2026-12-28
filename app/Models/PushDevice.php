@@ -62,7 +62,7 @@ final class PushDevice extends Model
     {
         return array_map('intval', array_column(self::fetchAll(
             'SELECT user_id FROM conversation_participants
-             WHERE conversation_id = ? AND user_id <> ? AND left_at IS NULL AND is_muted = 0',
+             WHERE conversation_id = ? AND user_id <> ? AND left_at IS NULL AND is_muted = 0 AND spam_state <> 1',
             [$conversationId, $senderId]
         ), 'user_id'));
     }

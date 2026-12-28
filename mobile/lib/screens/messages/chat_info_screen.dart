@@ -386,6 +386,18 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     }
   }
 
+  Future<void> _toggleSpam() async {
+    final spam = !_c.spam;
+    try {
+      final res = await api.post('conversations/bulk', {'ids': [_c.id], 'action': spam ? 'spam' : 'unspam'});
+      if (!mounted) return;
+      setState(() => _c.spam = spam);
+      toast(context, '${res.map['message'] ?? tr('Listo.')}');
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   Future<void> _clearChat() async {
     if (!await confirm(
       context,
@@ -611,6 +623,13 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                 ),
               ]),
               SettingsGroup(children: [
+                if (!c.isGroup && !c.isPrivate && c.available)
+                  SettingsRow(
+                    icon: c.spam ? CupertinoIcons.tray_arrow_up : CupertinoIcons.exclamationmark_shield,
+                    color: Tx.warning,
+                    label: c.spam ? tr('No es spam') : tr('Marcar como spam'),
+                    onTap: _toggleSpam,
+                  ),
                 SettingsRow(
                   icon: CupertinoIcons.text_badge_xmark,
                   color: Tx.warning,

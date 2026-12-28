@@ -11,10 +11,12 @@ import 'package:video_player/video_player.dart';
 import '../../core/adult_consent.dart';
 import '../../core/api.dart';
 import '../../core/audio.dart';
+import '../../core/events.dart';
 import '../../core/format.dart';
 import '../../core/haptics.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/network.dart';
 import '../../core/paged.dart';
 import '../../core/reel_video_cache.dart';
 import '../../core/routes.dart';
@@ -144,6 +146,7 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    ReelVideoCache.prefetchNext(const []);
     widget.handoff?.giveBack();
     WidgetsBinding.instance.removeObserver(this);
     _paged.removeListener(_sync);
@@ -200,18 +203,19 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
   int? get adAt => (!_listMode && _reelAd != null) ? _adAtIndex!.clamp(0, _items.length) : null;
 
   void _prefetchVideos(int center) {
-    // Actual + 2 siguientes en cola (fluidez al deslizar); póster del actual y vecinos.
-    for (var d = 0; d <= 2; d++) {
+    // El actual y el siguiente los prepara su reproductor; el que viene después se deja en caché.
+    final saver = DataSaver.instance.active;
+    final ahead = <String>[];
+    for (var d = 1; d <= (saver ? 1 : 2); d++) {
       final j = center + d;
       if (j < 0 || j >= _items.length) continue;
       final media = _items[j].media.where((m) => m.isVideo).firstOrNull;
       if (media == null) continue;
       ReelVideoCache.prefetchPoster(media.posterUrl);
-      if (widget.handoff == null || widget.handoff!.url != media.url) {
-        ReelVideoCache.prefetchVideo(media.url);
-      }
+      if (d == 2 && (widget.handoff == null || widget.handoff!.url != media.url)) ahead.add(media.url);
       if (d == 1) songPlayer.prefetch(_items[j].song);
     }
+    ReelVideoCache.prefetchNext(ahead);
   }
 
   void _toggleMute() {
@@ -361,8 +365,8 @@ class _ReelsScreenState extends State<ReelsScreen> with WidgetsBindingObserver {
               handoff: post.id == widget.start?.id ? widget.handoff : null,
               sponsorAd: sponsorAd,
               active: i == _index && _foreground,
-              // Mantener ±2 listos evita recrear el controller al deslizar rápido.
-              near: (i - _index).abs() <= 2,
+              // El siguiente queda listo; con ahorro de datos solo se prepara ese.
+              near: DataSaver.instance.active ? (i == _index || i == _index + 1) : (i - _index).abs() <= 1,
               muted: _muted,
               onToggleMute: _toggleMute,
               onAway: _away,
@@ -472,6 +476,8 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     }
   }
 
+  bool _loading = false;
+
   Future<void> _load() async {
     final url = _video.url;
     if (url.isEmpty) {
@@ -501,14 +507,21 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
       _applyPlayback();
       return;
     }
-    // Preferir archivo en caché; si no, stream y seguir descargando en segundo plano.
-    final local = await ReelVideoCache.localFile(url);
-    if (!mounted || !widget.near) return;
+    if (_loading) return;
+    _loading = true;
+    // Preferir archivo en caché; si no, solo streaming, sin descargarlo otra vez.
+    ReelVideoCache.skip(url);
+    var local = await ReelVideoCache.localFile(url);
+    final pending = ReelVideoCache.pending(url);
+    if (local == null && pending != null && mounted && !widget.active) {
+      local = await pending.timeout(const Duration(seconds: 4), onTimeout: () => null);
+    }
+    _loading = false;
+    if (!mounted || !widget.near || _c != null) return;
     VideoPlayerController c;
     if (local != null) {
       c = VideoPlayerController.file(local, videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false));
     } else {
-      ReelVideoCache.prefetchVideo(url);
       c = VideoPlayerController.networkUrl(
         Uri.parse(url),
         videoPlayerOptions: VideoPlayerOptions(mixWithOthers: false),
@@ -733,9 +746,25 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     );
   }
 
+  Future<void> _togglePin() async {
+    final post = p;
+    try {
+      final res = post.pinned ? await api.delete('posts/${post.id}/pin') : await api.post('posts/${post.id}/pin');
+      post.pinned = asBool(res.map['pinned']);
+      postPinChanged.value = (post.user.id, post.id, post.pinned);
+      if (mounted) toast(context, asStr(res.map['message'], post.pinned ? tr('Anclaste la publicación en tu perfil.') : tr('Desanclaste la publicación.')));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   void _menu() {
     final staff = context.read<AppState>().me;
+    final change = postPinChanged.value;
+    if (change != null && change.$1 == p.user.id) p.pinned = change.$2 == p.id ? change.$3 : false;
     actionSheet(context, [
+      if (p.isAuthor && !p.temporary)
+        SheetAction(p.pinned ? tr('Desanclar') : tr('Anclar en el perfil'), p.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, _togglePin),
       if (!p.isAuthor) SheetAction(tr('No me importa'), CupertinoIcons.eye_slash, _notInterested),
       SheetAction(tr('Copiar enlace'), CupertinoIcons.link, () {
         Clipboard.setData(ClipboardData(text: p.webUrl));

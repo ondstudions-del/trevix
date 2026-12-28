@@ -264,7 +264,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         await tester.tap(find.text('Abrir'));
         await settle(tester, 8);
+        expect(find.text(tr('Usar original')), findsNothing);
+        await tester.tap(find.byTooltip(tr('Más opciones')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         await tester.tap(find.text(tr('Usar original')));
+        await tester.pump(const Duration(milliseconds: 400));
         await waitFor(tester, () => returned);
         expect(result!.map((e) => e.path).toList(), [photo1, photo2]);
 
@@ -321,8 +326,20 @@ void main() {
         )));
         await settle(tester, 8);
         expect(find.text(tr('Añade un comentario…')), findsOneWidget);
+        expect(find.byTooltip('Enviar'), findsOneWidget);
+        await tester.tap(find.text(tr('Filtros')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(find.byTooltip(tr('Cerrar')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(tr('Blanco y negro')), findsNothing);
+        await tester.tap(find.byTooltip(tr('Vista temporal')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         await tester.tap(find.text(tr('1 vez')));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
         expect(chat.view, 0);
         expect(find.text(tr('Se podrá ver una sola vez.')), findsOneWidget);
 

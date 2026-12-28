@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../screens/browser/browser_screen.dart';
 import '../widgets/emoji_text.dart';
 import '../widgets/liquid_glass.dart';
+import '../widgets/tx_motion.dart';
 import 'api.dart';
 import 'appearance.dart';
 import 'config.dart';
@@ -177,14 +178,19 @@ Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {Strin
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     builder: (ctx) => SheetFrame(
+      child: SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (title != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
             child: Text(title, style: Tx.display(17), textAlign: TextAlign.center),
           ),
-        for (final a in actions)
-          InkWell(
+        for (final (i, a) in actions.indexed)
+          TxEntrance(
+          index: i,
+          stagger: 22,
+          offset: 10,
+          child: InkWell(
             onTap: () {
               if (chosen) return;
               chosen = true;
@@ -200,7 +206,9 @@ Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {Strin
               ]),
             ),
           ),
+          ),
       ]),
+      ),
     ),
   );
 }

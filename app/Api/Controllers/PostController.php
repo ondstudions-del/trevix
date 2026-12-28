@@ -157,6 +157,8 @@ final class PostController extends ApiController
             'filter'         => Input::str('filter'),
             'song_sync'      => Input::str('song_sync'),
             'is_adult'       => Input::bool('is_adult') ? '1' : '',
+            'spoiler'        => Input::bool('spoiler') ? '1' : '',
+            'temporary'      => Input::bool('temporary') ? '1' : '',
             'poll_options'   => Input::raw('poll_options'),
             'poll_days'      => Input::int('poll_days', 1),
             'listing'        => Input::map('listing'),
@@ -233,6 +235,25 @@ final class PostController extends ApiController
         Reply::ok(['message' => 'Eliminaste la publicación.']);
     }
 
+    /** POST|DELETE /posts/{id}/pin — anclar una publicación propia en el perfil. */
+    public function pin(string $id): never
+    {
+        $uid = $this->uid();
+        $post = Post::findRaw((int) $id);
+        if ($post === null || $post['status'] !== 'published') {
+            $this->notFound('Esta publicación ya no está disponible.');
+        }
+        if ((int) $post['user_id'] !== $uid) {
+            throw new ActionError('Solo puedes anclar tus propias publicaciones.', 403);
+        }
+        $pinned = Request::method() !== 'DELETE';
+        Post::setPinned($uid, (int) $id, $pinned);
+        Reply::ok([
+            'pinned'  => $pinned,
+            'message' => $pinned ? 'Anclaste la publicación en tu perfil.' : 'Desanclaste la publicación.',
+        ]);
+    }
+
     /** POST|DELETE /posts/{id}/like · /posts/{id}/save */
     public function interact(string $id, string $kind): never
     {
@@ -255,6 +276,10 @@ final class PostController extends ApiController
     {
         $post = $this->visible((int) $id);
         $page = $this->pageNumber();
+        // En una publicación temporal solo el autor ve quién respondió.
+        if (!empty($post['temporary']) && (int) $post['user']['id'] !== $this->uid()) {
+            Reply::ok([], $this->nextPage(false));
+        }
         $result = Comment::forPost((int) $id, $this->uid(), $page, $this->limit('comments_page', 30));
         $ownerId = (int) $post['user']['id'];
         Reply::ok(

@@ -165,6 +165,75 @@ final class Community extends Model
         return ['users' => array_slice($rows, 0, $limit), 'hasMore' => count($rows) > $limit];
     }
 
+    /** Amigos (seguimiento mutuo) y luego seguidores que aún no están en la comunidad. */
+    public static function inviteCandidates(int $communityId, int $userId, string $term = '', ?array $only = null, int $limit = 100): array
+    {
+        $params = [$userId, $communityId, $userId, $userId, $userId, $communityId];
+        $where = '';
+        if ($term !== '') {
+            $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term) . '%';
+            $where .= ' AND (u.username LIKE ? OR u.display_name LIKE ?)';
+            $params[] = $like;
+            $params[] = $like;
+        }
+        if ($only !== null) {
+            if ($only === []) {
+                return [];
+            }
+            $where .= ' AND u.id IN (' . implode(',', array_fill(0, count($only), '?')) . ')';
+            array_push($params, ...array_values($only));
+        }
+        return self::fetchAll(
+            'SELECT ' . Follow::USER_COLUMNS . ',
+                    (m.follower_id IS NOT NULL) AS mutual,
+                    (i.user_id IS NOT NULL) AS invited
+             FROM follows f
+             JOIN users u ON u.id = f.follower_id
+             LEFT JOIN follows m ON m.follower_id = ? AND m.following_id = u.id
+             LEFT JOIN community_invites i ON i.community_id = ? AND i.user_id = u.id
+             WHERE f.following_id = ? AND ' . Follow::VISIBLE_USER . '
+               AND NOT EXISTS (SELECT 1 FROM community_members cm WHERE cm.community_id = ? AND cm.user_id = u.id)' . $where . '
+             ORDER BY mutual DESC, f.created_at DESC, u.id DESC
+             LIMIT ' . max(1, $limit),
+            $params
+        );
+    }
+
+    public static function addInvite(int $communityId, int $userId, int $inviterId): bool
+    {
+        return self::execute(
+            'INSERT IGNORE INTO community_invites (community_id, user_id, inviter_id) VALUES (?, ?, ?)',
+            [$communityId, $userId, $inviterId]
+        ) > 0;
+    }
+
+    public static function invitesSentToday(int $inviterId): int
+    {
+        return (int) self::fetchValue(
+            'SELECT COUNT(*) FROM community_invites WHERE inviter_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 DAY)',
+            [$inviterId]
+        );
+    }
+
+    /** Invitación pendiente de $userId, con quien la envió y su rol actual en la comunidad. */
+    public static function invite(int $communityId, int $userId): ?array
+    {
+        return self::fetchOne(
+            'SELECT ' . Follow::USER_COLUMNS . ", cm.role AS inviter_role, i.created_at AS invited_at
+             FROM community_invites i
+             JOIN users u ON u.id = i.inviter_id
+             JOIN community_members cm ON cm.community_id = i.community_id AND cm.user_id = i.inviter_id AND cm.status = 'active'
+             WHERE i.community_id = ? AND i.user_id = ? AND " . Follow::VISIBLE_USER . ' LIMIT 1',
+            [$communityId, $userId, $userId, $userId]
+        );
+    }
+
+    public static function clearInvite(int $communityId, int $userId): void
+    {
+        self::execute('DELETE FROM community_invites WHERE community_id = ? AND user_id = ?', [$communityId, $userId]);
+        self::execute("DELETE FROM notifications WHERE user_id = ? AND type = 'community_invite' AND community_id = ?", [$userId, $communityId]);
+    }
+
     public static function pendingCount(int $communityId): int
     {
         return (int) self::fetchValue(

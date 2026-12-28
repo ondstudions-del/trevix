@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../widgets/post_card.dart';
 import 'common.dart';
 import 'skeleton.dart';
+import 'tx_motion.dart';
 import 'tx_refresh.dart';
 
 /// Lista paginada con «tirar para actualizar» al estilo iOS y carga automática al llegar al final.
@@ -88,13 +89,20 @@ class _PagedViewState<T> extends State<PagedView<T>> {
                 _buzzed = true;
                 WidgetsBinding.instance.addPostFrameCallback((_) => TxHaptic.loaded());
               }
-              return PagedSliver<T>(
-                paged: widget.paged,
-                itemBuilder: widget.itemBuilder,
-                empty: widget.empty,
-                privateState: widget.privateState,
-                skeleton: widget.skeleton,
-                forceSkeleton: widget.forceSkeleton,
+              final p = widget.paged;
+              final state = widget.forceSkeleton || (p.items.isEmpty && p.error == null && (!p.loaded || p.loading))
+                  ? 'loading'
+                  : (p.items.isEmpty ? (p.error != null ? 'error' : 'empty') : 'content');
+              return TxSliverFade(
+                state: state,
+                sliver: PagedSliver<T>(
+                  paged: widget.paged,
+                  itemBuilder: widget.itemBuilder,
+                  empty: widget.empty,
+                  privateState: widget.privateState,
+                  skeleton: widget.skeleton,
+                  forceSkeleton: widget.forceSkeleton,
+                ),
               );
             },
           ),
@@ -182,8 +190,11 @@ class _EndMark extends StatelessWidget {
 }
 
 /// Builder estándar de publicaciones para un Paged<Post>.
-Widget Function(BuildContext, Post, int) postBuilder(Paged<Post> paged) => (context, post, i) => PostCard(
+Widget Function(BuildContext, Post, int) postBuilder(Paged<Post> paged) => (context, post, i) => TxEntrance(
       key: ValueKey('post-${post.id}'),
+      id: 'post-${paged.path}-${post.id}',
+      index: i < 4 ? i : 0,
+      child: PostCard(
       post: post,
       onRemoved: () => paged.remove((x) => x.id == post.id),
       onReplaced: (updated) {
@@ -193,4 +204,5 @@ Widget Function(BuildContext, Post, int) postBuilder(Paged<Post> paged) => (cont
           paged.changed();
         }
       },
+      ),
     );

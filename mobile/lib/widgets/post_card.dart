@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/adult_consent.dart';
 import '../core/api.dart';
 import '../core/catalog.dart';
+import '../core/events.dart';
 import '../core/feed_sound.dart';
 import '../core/haptics.dart';
 import '../core/format.dart';
@@ -36,7 +37,9 @@ import 'gif_picker.dart';
 import 'media.dart';
 import 'liquid_glass.dart';
 import 'particle_reveal.dart';
+import 'post_media_viewer.dart';
 import 'post_translation.dart';
+import 'tx_motion.dart';
 import 'report_sheet.dart';
 import 'rich_body.dart';
 import 'share_sheet.dart';
@@ -47,7 +50,10 @@ import 'youtube_card.dart';
 import 'emoji_text.dart';
 /// Tarjeta de publicación o hilo, con me gusta y guardado optimistas y el menú de acciones.
 class PostCard extends StatefulWidget {
-  const PostCard({super.key, required this.post, this.onRemoved, this.onReplaced, this.detail = false, this.onComment});
+  const PostCard({super.key, required this.post, this.onRemoved, this.onReplaced, this.detail = false, this.onComment, this.showPinned = false});
+
+  /// En el perfil, muestra la marca «Anclada».
+  final bool showPinned;
 
   final Post post;
   final VoidCallback? onRemoved;
@@ -233,6 +239,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     feedSound.hide(_soundKey);
     if (_time.running) Signals.view(p, _time.stop());
     _heart.dispose();
+    if (_viewerContext == null) _viewerTick.dispose();
     super.dispose();
   }
 
@@ -243,6 +250,11 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
   @override
   void didUpdateWidget(covariant PostCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_viewerContext != null && !identical(oldWidget.post, widget.post)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _viewerTick.value++;
+      });
+    }
     if (oldWidget.post.id != widget.post.id) {
       _spoilerOpen = false;
       _adultRevealed = false;
@@ -260,6 +272,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       } else {
         await api.delete('posts/${p.id}/not-interested');
       }
+      if (active) _closeViewer();
       if (mounted) setState(() => _dismissed = active);
       if (active) feedSound.hide(_soundKey);
     } catch (e) {
@@ -402,9 +415,68 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     );
   }
 
-  void _menu() {
+  final _viewerTick = ValueNotifier<int>(0);
+  BuildContext? _viewerContext;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_viewerContext != null) _viewerTick.value++;
+  }
+
+  Future<void> _openViewer(int index) async {
+    final post = p;
+    await pushFade(
+      context,
+      Builder(builder: (ctx) {
+        _viewerContext = ctx;
+        return PostMediaViewer(
+          post: post,
+          initial: index,
+          current: () => mounted ? p : post,
+          changes: _viewerTick,
+          actions: () => mounted ? _menuActions() : const [],
+          onLike: () async {
+            if (mounted) await _like();
+          },
+          onShare: () async {
+            if (mounted) await _share();
+          },
+          onChanged: () {
+            if (mounted) setState(() {});
+          },
+        );
+      }),
+    );
+    _viewerContext = null;
+    if (mounted) {
+      setState(() {});
+    } else {
+      Future<void>.delayed(const Duration(milliseconds: 400), _viewerTick.dispose);
+    }
+  }
+
+  void _closeViewer() {
+    final ctx = _viewerContext;
+    if (ctx == null || !ctx.mounted) return;
+    final route = ModalRoute.of(ctx);
+    if (route != null && route.isActive) Navigator.of(ctx).removeRoute(route);
+  }
+
+  void _menu() => actionSheet(context, _menuActions());
+
+  List<SheetAction> _menuActions() {
     final actions = <SheetAction>[];
     if (p.isAuthor) {
+      final change = postPinChanged.value;
+      if (change != null && change.$1 == p.user.id) p.pinned = change.$2 == p.id ? change.$3 : false;
+      if (!p.temporary) {
+        actions.add(SheetAction(
+          p.pinned ? tr('Desanclar') : tr('Anclar en el perfil'),
+          p.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin,
+          _togglePin,
+        ));
+      }
       if (!p.isShare) {
         actions.add(SheetAction(tr('Editar'), CupertinoIcons.pencil, () async {
           final edited = await openComposer(context, edit: p);
@@ -430,6 +502,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
         }
         try {
           await api.delete('communities/${community.id}/posts/${p.id}');
+          _closeViewer();
           widget.onRemoved?.call();
           if (mounted) toast(context, tr('Quitaste la publicación de la comunidad.'));
         } catch (e) {
@@ -468,7 +541,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       actions.add(SheetAction(tr('Ver perfil de @{username}', {'username': p.user.username}), CupertinoIcons.person, () => openProfile(context, p.user.username)));
       actions.add(SheetAction(tr('Reportar'), CupertinoIcons.flag, () => showReportSheet(context, 'post', p.id), destructive: true));
     }
-    actionSheet(context, actions);
+    return actions;
   }
 
   Future<void> _setPostAdult(String? label) async {
@@ -491,8 +564,25 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     }
     try {
       await api.delete('posts/${p.id}');
+      _closeViewer();
       widget.onRemoved?.call();
       if (mounted) toast(context, tr('Publicación eliminada.'));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
+  Future<void> _togglePin() async {
+    final post = p;
+    final was = post.pinned;
+    try {
+      final res = was ? await api.delete('posts/${post.id}/pin') : await api.post('posts/${post.id}/pin');
+      post.pinned = asBool(res.map['pinned']);
+      postPinChanged.value = (post.user.id, post.id, post.pinned);
+      if (mounted) {
+        setState(() {});
+        toast(context, asStr(res.map['message'], post.pinned ? tr('Anclaste la publicación en tu perfil.') : tr('Desanclaste la publicación.')));
+      }
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -594,7 +684,17 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final offerTranslate = original.isNotEmpty && (widget.detail || translation != null || offerTranslation(original));
     final background = p.background;
     final life = p.lifeEvent;
+    final pinned = widget.showPinned && p.pinned;
     var content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (pinned)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
+          child: Row(children: [
+            Icon(CupertinoIcons.pin_fill, size: 13, color: Tx.accent),
+            const SizedBox(width: 5),
+            Text(tr('Anclada'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accent)),
+          ]),
+        ),
       if (p.featured)
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
@@ -724,7 +824,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               child: MediaGallery(
                 media: p.media,
                 radius: 18,
-                maxHeight: 400,
+                maxHeight: MediaGallery.feedMaxHeight(context),
+                onImageTap: (p.locked || _needsAdultGate) ? null : _openViewer,
                 onDoubleTap: (p.locked || _needsAdultGate) ? null : () => _like(fromDoubleTap: true),
                 autoplay: !widget.detail && !p.locked && !_needsAdultGate && !(p.spoiler && !_spoilerOpen),
                 onVideoTap: (p.locked || _needsAdultGate) ? null : () => openReels(context, start: p),
@@ -801,7 +902,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final hideSpoiler = p.spoiler && !_spoilerOpen && !p.locked && !_needsAdultGate;
     if (hideSpoiler) {
       final kids = content.children;
-      var start = p.featured ? 1 : 0;
+      var start = (p.featured ? 1 : 0) + (pinned ? 1 : 0);
       start += 1; // cabecera visible; el texto y la imagen quedan en partículas
       content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ...kids.take(start),
@@ -1115,7 +1216,7 @@ class _Action extends StatelessWidget {
           ),
           if (label.isNotEmpty) ...[
             const SizedBox(width: 6),
-            Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: color == Tx.muted ? Tx.muted : color)),
+            TxCounter(label, style: Tx.body(13.5, weight: FontWeight.w600, color: color == Tx.muted ? Tx.muted : color)),
           ],
         ]),
       ),
@@ -1210,7 +1311,13 @@ class _SharedEmbed extends StatelessWidget {
           ],
           if (post.media.isNotEmpty) ...[
             const SizedBox(height: 10),
-            MediaGallery(media: post.media, radius: 14, onVideoTap: () => openReels(context, start: post)),
+            MediaGallery(
+              media: post.media,
+              radius: 14,
+              maxHeight: MediaGallery.feedMaxHeight(context) * .8,
+              onVideoTap: () => openReels(context, start: post),
+              onImageTap: (i) => pushFade(context, PostMediaViewer(post: post, initial: i)),
+            ),
           ],
           if (post.song != null && !post.hasVideo) ...[
             const SizedBox(height: 8),

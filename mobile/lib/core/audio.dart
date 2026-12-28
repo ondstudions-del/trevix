@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/models.dart';
 import 'i18n.dart';
+import 'network.dart';
 
 /// Canciones guardadas en la caché del teléfono: la primera vez suenan desde internet mientras se descargan aparte;
 /// las siguientes, desde el archivo (empiezan al instante y no se cortan con mala señal). Se borran las más antiguas
@@ -175,7 +176,7 @@ class SongPlayer extends ChangeNotifier {
     }
     _loaded = null;
     final file = await SongCache.cached(song.audioUrl);
-    if (file == null) unawaited(SongCache.fetch(song.audioUrl));
+    if (file == null && !DataSaver.instance.active) unawaited(SongCache.fetch(song.audioUrl));
     Future<void> set(UriAudioSource base) => _player.setAudioSource(
           clipped ? ClippingAudioSource(child: base, start: Duration(seconds: song.clipStart!), end: Duration(seconds: song.clipEnd!)) : base,
           initialPosition: at,
@@ -196,7 +197,7 @@ class SongPlayer extends ChangeNotifier {
 
   /// Descarga por adelantado la canción que está por sonar (publicación a la vista, siguiente reel o historia).
   void prefetch(Song? song) {
-    if (song == null || !song.available || song.audioUrl.isEmpty) return;
+    if (song == null || !song.available || song.audioUrl.isEmpty || DataSaver.instance.active) return;
     unawaited(SongCache.fetch(song.audioUrl, prefetch: true));
   }
 

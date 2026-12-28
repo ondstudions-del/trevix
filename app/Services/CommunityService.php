@@ -120,7 +120,12 @@ final class CommunityService
         if ($state === 'banned') {
             throw new ActionError('No puedes unirte a esta comunidad.', 403);
         }
-        $result = $state === null ? Community::join($community['id'], $uid, $community['visibility'] === 'private') : null;
+        $invite = $state === null ? Community::invite((int) $community['id'], $uid) : null;
+        $direct = $invite !== null && in_array($invite['inviter_role'], ['owner', 'moderator'], true);
+        $result = $state === null ? Community::join($community['id'], $uid, $community['visibility'] === 'private' && !$direct) : null;
+        if ($result !== null) {
+            Community::clearInvite((int) $community['id'], $uid);
+        }
         if ($result === 'pending') {
             foreach (Community::managerIds($community['id']) as $managerId) {
                 Notification::notify($managerId, $uid, 'community_request', null, null, $community['id']);
@@ -129,6 +134,46 @@ final class CommunityService
         return ($result ?? $state) === 'pending'
             ? 'Enviaste tu solicitud. Te avisaremos cuando la acepten.'
             : t('Ahora eres miembro de {name}.', ['name' => $community['name']]);
+    }
+
+    public const MAX_INVITES = 20;
+
+    /** Personas a las que un miembro puede invitar. */
+    public static function inviteCandidates(int $uid, array $community, string $term): array
+    {
+        self::requireRole(self::access($community)['member']);
+        return Community::inviteCandidates((int) $community['id'], $uid, $term);
+    }
+
+    /** Envía hasta 20 invitaciones a amigos o seguidores. Devuelve cuántas se enviaron. */
+    public static function invite(int $uid, array $community, array $userIds): int
+    {
+        self::requireRole(self::access($community)['member']);
+        $user = User::findActiveById($uid);
+        if ($user !== null) {
+            Guard::assertAllowed($user, 'communities');
+        }
+        $ids = array_values(array_unique(array_filter(array_map('intval', array_filter($userIds, 'is_scalar')), static fn (int $id) => $id > 0 && $id !== $uid)));
+        if ($ids === []) {
+            throw ActionError::field('user_ids', 'Elige al menos a una persona.');
+        }
+        if (count($ids) > self::MAX_INVITES) {
+            throw ActionError::field('user_ids', t('Puedes invitar hasta {n} personas a la vez.', ['n' => self::MAX_INVITES]));
+        }
+        if (Community::invitesSentToday($uid) + count($ids) > 100) {
+            throw new ActionError('Enviaste muchas invitaciones hoy. Inténtalo mañana.', 429);
+        }
+        $communityId = (int) $community['id'];
+        $sent = 0;
+        foreach (Community::inviteCandidates($communityId, $uid, '', $ids, self::MAX_INVITES) as $row) {
+            $target = (int) $row['id'];
+            if ((int) $row['invited'] === 1 || !Community::addInvite($communityId, $target, $uid)) {
+                continue;
+            }
+            Notification::notify($target, $uid, 'community_invite', null, null, $communityId);
+            $sent++;
+        }
+        return $sent;
     }
 
     public static function leave(int $uid, array $community): string

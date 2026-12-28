@@ -787,6 +787,7 @@ final class Notification extends Model
             'community'          => t('publicó en «{community}».', $community),
             'community_request'  => t('solicitó unirse a {community}.', $community),
             'community_accepted' => t('te aceptó en {community}.', $community),
+            'community_invite'   => t('te está invitando a unirte a la comunidad {community}.', $community),
             'community_staff_alert' => t('el equipo de TREVIX envió un aviso sobre {community}. Revisa el mensaje en la comunidad.', $community),
             'story_mention'      => t('te mencionó en su historia.'),
             'event_going'        => t('asistirá a tu evento.'),

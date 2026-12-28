@@ -6,7 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/appearance.dart';
+import '../../core/background.dart';
 import '../../core/catalog.dart';
+import '../../core/feed_cache.dart';
+import '../../core/network.dart';
 import '../../core/events.dart';
 import '../../core/haptics.dart';
 import '../../core/i18n.dart';
@@ -63,6 +66,7 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
 
   Paged<Post> get _feed => _feeds.putIfAbsent(_tab, () {
         final tab = _tab;
+        final userId = context.read<AppState>().me?.id ?? 0;
         late final Paged<Post> paged;
         paged = Paged<Post>(
           'feed',
@@ -70,7 +74,17 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           query: {'tab': tab},
           reshuffleOnRefresh: tab == 'foryou',
           onMeta: (meta) => _onMeta(tab, paged, meta),
+          onFirstPage: userId > 0 ? (raw) => unawaited(FeedCache.save(userId, tab, raw)) : null,
         );
+        if (userId > 0) {
+          unawaited(FeedCache.load(userId, tab).then((raw) {
+            if (raw == null || !mounted) return;
+            try {
+              paged.seed(raw);
+              if (paged.fromCache) launchSkeleton.value = false;
+            } catch (_) {}
+          }));
+        }
         return paged;
       });
 
@@ -96,7 +110,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     notesChanged.addListener(_stories.load);
     _stories.load();
     startLaunchSkeleton();
-    _newerTimer = Timer.periodic(const Duration(seconds: 30), (_) => _checkNewer());
+    final pace = PollPace();
+    _newerTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && pace.due(context, push: BackgroundNotices.instant)) _checkNewer();
+    });
   }
 
   @override

@@ -73,16 +73,26 @@ final class UserController extends ApiController
             Reply::ok([], ['next' => null, 'private' => true]);
         }
         $tab = Request::queryIn('tab', ['posts', 'threads', 'media', 'exclusive'], 'posts');
-        $result = Post::feed($this->uid(), [
-            'where'  => 'p.user_id = ?' . match ($tab) {
-                'threads'   => " AND p.format = 'thread'",
-                'media'     => ' AND EXISTS (SELECT 1 FROM post_media pm WHERE pm.post_id = p.id)',
-                'exclusive' => " AND p.visibility = 'subscribers'",
-                default     => '',
-            },
-            'params' => [(int) $profile['id']],
-        ] + $this->paging());
+        $profileId = (int) $profile['id'];
+        $paging = $this->paging();
+        $pinnedId = $tab === 'posts' ? Post::pinnedId($profileId) : 0;
+        $where = 'p.user_id = ?' . match ($tab) {
+            'threads'   => " AND p.format = 'thread'",
+            'media'     => ' AND EXISTS (SELECT 1 FROM post_media pm WHERE pm.post_id = p.id)',
+            'exclusive' => " AND p.visibility = 'subscribers'",
+            default     => '',
+        };
+        $params = [$profileId];
+        if ($pinnedId > 0) {
+            $where .= ' AND p.id <> ?';
+            $params[] = $pinnedId;
+        }
+        $result = Post::feed($this->uid(), ['where' => $where, 'params' => $params] + $paging);
         $posts = $result['posts'];
+        if ($pinnedId > 0 && $paging['before'] === 0 && $paging['page'] === 1) {
+            $pinned = Post::feed($this->uid(), ['where' => 'p.user_id = ? AND p.id = ?', 'params' => [$profileId, $pinnedId], 'limit' => 1]);
+            $posts = array_merge($pinned['posts'], $posts);
+        }
         $meta = ['next' => $result['next']];
         if ($this->pageNumber() === 1 && $tab === 'posts') {
             $sponsored = AdService::sponsoredMeta($this->uid(), 'profile', count($posts), 4);

@@ -76,6 +76,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.initState();
     _load();
     notesChanged.addListener(_load);
+    postPinChanged.addListener(_onPinChanged);
     AdultConsent.instance.addListener(_onAdultConsent);
     if (widget.asTab) {
       tabReselect.addListener(_onReselect);
@@ -110,6 +111,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     tabReselect.removeListener(_onReselect);
     postCreated.removeListener(_onCreated);
     notesChanged.removeListener(_load);
+    postPinChanged.removeListener(_onPinChanged);
     AdultConsent.instance.removeListener(_onAdultConsent);
     final id = _profile?.user.id;
     if (id != null && songPlayer.currentKey == 'profile:$id') songPlayer.stop();
@@ -126,12 +128,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  void _onPinChanged() {
+    final change = postPinChanged.value;
+    if (change == null || change.$1 != _profile?.user.id) return;
+    final list = _lists['posts'];
+    if (list != null && list.loaded) list.refresh();
+  }
+
   void _onCreated() {
     final post = postCreated.value;
     if (post == null) return;
     final key = post.isThread ? 'threads' : 'posts';
     final list = _lists[key];
-    if (list != null && list.loaded) list.insert(post);
+    if (list != null && list.loaded) {
+      final first = list.items.firstOrNull;
+      if (key == 'posts' && first is Post && first.pinned) {
+        list.items.insert(1, post);
+        list.changed();
+      } else {
+        list.insert(post);
+      }
+    }
     if (post.media.isNotEmpty) _lists['media']?.insert(post);
     if (post.visibility == 'subscribers') _lists['exclusive']?.insert(post);
   }
@@ -520,7 +537,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       final post = item as Post;
                       Widget card = Padding(
                         padding: EdgeInsets.only(top: i == 0 ? 10 : 0),
-                        child: PostCardFor(post: post, list: list),
+                        child: PostCardFor(post: post, list: list, showPinned: _tab == 'posts'),
                       );
                       final labelAd = (_tab == 'posts' || _tab == 'exclusive') ? _postAds.labeledPost[post.id] : null;
                       if (labelAd != null) card = SponsoredPostChrome(ad: labelAd, child: card);
@@ -928,16 +945,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
 /// Tarjeta de publicación conectada a una lista mixta del perfil.
 class PostCardFor extends StatelessWidget {
-  const PostCardFor({super.key, required this.post, required this.list});
+  const PostCardFor({super.key, required this.post, required this.list, this.showPinned = false});
 
   final Post post;
   final Paged<dynamic> list;
+  final bool showPinned;
 
   @override
   Widget build(BuildContext context) {
     return PostCard(
       key: ValueKey('profile-post-${post.id}'),
       post: post,
+      showPinned: showPinned,
       onRemoved: () => list.remove((x) => x is Post && x.id == post.id),
       onReplaced: (p) {
         final i = list.items.indexWhere((x) => x is Post && x.id == post.id);

@@ -9,6 +9,16 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.23 (compilación de Android 242)
+- Las fotos live se convierten en GIF al publicarlas.
+- Los Reels solo admiten videos y vuelven a la vista previa sencilla. El editor de contenido queda para los chats, con un diseño nuevo.
+- Menor consumo de datos, feed guardado para abrirlo al instante y opción de Ahorro de datos en Ajustes.
+- Invitaciones a comunidades con notificación para la persona invitada.
+- El feed admite proporciones de 9:16 a 2.39:1 y tiene animaciones más fluidas.
+- Nuevo visor de imágenes con menú, Me gusta, Comentar y Compartir.
+- Se puede anclar una publicación en el perfil.
+- Bloqueo de mensajes spam con carpeta Spam y mensajes automáticos de bienvenida y ausencia.
+
 ## UNIVERSE 6.0.22 (compilación de Android 241)
 - El audio de los lives sale por el altavoz y el anfitrión puede girar la cámara durante el directo.
 - Las fotos en movimiento se reproducen en Reels. Solo las fotos live tienen movimiento; las demás quedan fijas.

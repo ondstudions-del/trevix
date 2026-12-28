@@ -32,11 +32,12 @@ final class Post extends Model
         'other'        => ['Acontecimiento importante', 'star'],
     ];
 
-    private const SELECT = 'SELECT p.id, p.user_id, p.community_id, p.shared_post_id, p.song_id, p.song_start, p.format, p.body, p.visibility, p.is_edited, p.is_adult,
+    private const SELECT = 'SELECT p.id, p.user_id, p.community_id, p.shared_post_id, p.song_id, p.song_start, p.format, p.body, p.visibility, p.is_edited, p.is_adult, p.spoiler, p.temporary, p.expires_at,
             p.adult_label, p.adult_source,
             p.background, p.life_event, p.location_name, p.location_lat, p.location_lng, p.event_id, p.featured_at,
             p.gif_id, p.gif_kind, p.gif_url, p.gif_width, p.gif_height, p.gif_title,
             p.created_at, p.likes_count, p.comments_count, p.shares_count, p.saves_count,
+            u.pinned_post_id AS author_pinned_post_id,
             u.username, u.display_name, u.avatar_path, u.is_verified, u.is_private, u.is_adult AS author_is_adult, u.adult_label AS author_adult_label,
             c.slug AS community_slug, c.name AS community_name, c.visibility AS community_visibility, c.kind AS community_kind, c.is_verified AS community_verified,
             EXISTS (SELECT 1 FROM likes l WHERE l.user_id = ? AND l.post_id = p.id) AS viewer_liked,
@@ -83,6 +84,7 @@ final class Post extends Model
                         AND (c.visibility = 'public' OR EXISTS (SELECT 1 FROM community_members cm
                             WHERE cm.community_id = p.community_id AND cm.user_id = ? AND cm.status = 'active')))
                 )
+                AND (p.expires_at IS NULL OR p.expires_at > NOW())
             ))";
         return [$sql, array_fill(0, 10, $viewerId)];
     }
@@ -141,6 +143,21 @@ final class Post extends Model
     }
 
     /** Fila cruda (sin filtros de visibilidad) para comprobaciones de propiedad. */
+    public static function pinnedId(int $userId): int
+    {
+        return (int) self::fetchValue('SELECT pinned_post_id FROM users WHERE id = ? LIMIT 1', [$userId]);
+    }
+
+    /** Ancla una publicación en el perfil de su autor (reemplaza la anterior) o la desancla. */
+    public static function setPinned(int $userId, int $postId, bool $pinned): void
+    {
+        if ($pinned) {
+            self::execute('UPDATE users SET pinned_post_id = ? WHERE id = ?', [$postId, $userId]);
+        } else {
+            self::execute('UPDATE users SET pinned_post_id = NULL WHERE id = ? AND pinned_post_id = ?', [$userId, $postId]);
+        }
+    }
+
     public static function findRaw(int $id): ?array
     {
         return self::fetchOne(
@@ -484,8 +501,12 @@ final class Post extends Model
                 'gif'            => \Trevix\Services\Giphy::fromRow($r),
                 'event'          => $events[(int) $r['event_id']] ?? null,
                 'featured'       => $r['featured_at'] !== null,
+                'pinned'         => isset($r['author_pinned_post_id']) && (int) $r['author_pinned_post_id'] === (int) $r['id'],
                 'is_adult'       => !empty($r['is_adult']) || !empty($r['author_is_adult']),
                 'adult_label'    => self::resolveAdultLabel($r),
+                'spoiler'        => !empty($r['spoiler']),
+                'temporary'      => !empty($r['temporary']),
+                'expires_at'     => $r['expires_at'] ?? null,
                 'poll'           => $polls[$id] ?? null,
                 'visibility'     => $r['visibility'],
                 'created_at'     => $r['created_at'],
@@ -588,8 +609,8 @@ final class Post extends Model
             self::execute(
                 'INSERT INTO posts (user_id, community_id, shared_post_id, song_id, song_start, event_id, format, background, life_event, body,
                                     location_name, location_lat, location_lng, gif_id, gif_kind, gif_url, gif_width, gif_height, gif_title, visibility,
-                                    is_adult, adult_source, adult_label)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                                    is_adult, adult_source, adult_label, spoiler, temporary, expires_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 [
                     $userId, $communityId, $sharedPostId, $song['id'] ?? null, $song['start'] ?? null, $extras['event_id'] ?? null,
                     $format, $extras['background'] ?? null, $extras['life_event'] ?? null, $body,
@@ -600,6 +621,9 @@ final class Post extends Model
                     !empty($extras['is_adult']) ? 1 : 0,
                     !empty($extras['is_adult']) ? 'author' : null,
                     !empty($extras['is_adult']) ? 'adult' : null,
+                    !empty($extras['spoiler']) ? 1 : 0,
+                    !empty($extras['temporary']) ? 1 : 0,
+                    !empty($extras['temporary']) ? date('Y-m-d H:i:s', time() + 86400) : null,
                 ]
             );
             $postId = (int) self::db()->lastInsertId();

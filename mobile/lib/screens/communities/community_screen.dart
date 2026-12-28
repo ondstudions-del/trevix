@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
+import '../../widgets/tx_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/api.dart';
@@ -19,6 +20,7 @@ import '../ads/ads_screen.dart';
 import '../../widgets/ond_ad_chrome.dart';
 import '../../widgets/ond_ad_meta.dart';
 import 'community_form_screen.dart';
+import 'community_invite_screen.dart';
 import 'community_members_screen.dart';
 import 'community_settings_screen.dart';
 import 'community_widgets.dart';
@@ -40,6 +42,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
   Paged<Post>? _posts;
   Paged<Post>? _products;
   bool _busy = false;
+  User? _invitedBy;
+  bool _inviteDirect = false;
   final _scroll = ScrollController();
   final _postAds = OndAdBinding();
 
@@ -65,9 +69,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (!mounted) return;
       final c = Community.fromJson(res.map);
       final changedAccess = _community?.access?.canView != c.access?.canView;
+      final invitation = asMap(res.map['invitation']);
       setState(() {
         _community = c;
         _error = null;
+        _invitedBy = invitation['from'] is Map ? User.fromJson(asMap(invitation['from'])) : null;
+        _inviteDirect = asBool(invitation['direct']);
       });
       if (_posts == null) {
         _makePosts();
@@ -114,7 +121,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
   Future<void> _join() async {
     setState(() => _busy = true);
     try {
-      _apply(await api.post('communities/${_community!.id}/join'));
+      final res = await api.post('communities/${_community!.id}/join');
+      _invitedBy = null;
+      _apply(res);
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -148,6 +157,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   void _menu(Community c) {
     final link = c.webUrl.isNotEmpty ? c.webUrl : '';
     actionSheet(context, [
+      if (c.access?.member ?? false) SheetAction(tr('Invitar amigos'), CupertinoIcons.person_add, () => _invite(c)),
       if (link.isNotEmpty)
         SheetAction(tr('Compartir'), CupertinoIcons.share, () => showShareSheet(
               context,
@@ -170,6 +180,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         SheetAction(tr('Reportar comunidad'), CupertinoIcons.flag, () => showReportSheet(context, 'community', c.id), destructive: true),
     ]);
   }
+
+  void _invite(Community c) => push(context, CommunityInviteScreen(community: c));
 
   Future<void> _edit(Community c) async {
     final updated = await push<Community>(context, CommunityFormScreen(community: c), fullscreen: true);
@@ -194,14 +206,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
       }
       return Scaffold(
         appBar: GlassBar(title: tr('Comunidad')),
-        body: _error != null
+            body: TxSwitcher(state: _error != null ? 'error' : 'loading', child: _error != null
             ? (_error is ApiException && (_error as ApiException).status == 404
                 ? EmptyState(icon: CupertinoIcons.person_3, title: tr('Comunidad no disponible'), message: tr('Puede que ya no exista o que esté suspendida.'))
                 : ErrorState(error: _error!, onRetry: () {
                     setState(() => _error = null);
                     _load();
                   }))
-            : const Loading(),
+            : const Loading()),
       );
     }
     final access = c.access;
@@ -397,8 +409,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
     } else if (pending) {
       action = SoftButton(label: tr('Solicitud enviada'), icon: CupertinoIcons.clock, loading: _busy, onPressed: _leave);
     } else {
-      action = GradientButton(label: c.isPrivate ? tr('Solicitar') : tr('Unirme'), expand: false, height: 40, loading: _busy, onPressed: _join);
+      action = GradientButton(label: c.isPrivate && !(_invitedBy != null && _inviteDirect) ? tr('Solicitar') : tr('Unirme'), expand: false, height: 40, loading: _busy, onPressed: _join);
     }
+    final inviter = !member && !pending && !banned ? _invitedBy : null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -436,6 +449,35 @@ class _CommunityScreenState extends State<CommunityScreen> {
               _Stat(value: c.membersCount, label: c.membersCount == 1 ? tr('miembro') : tr('miembros'), onTap: (access?.canView ?? false) ? () => _members(c) : null),
               _Stat(value: c.postsCount, label: c.postsCount == 1 ? tr('publicación') : tr('publicaciones')),
             ]),
+            if (member) ...[
+              const SizedBox(height: 10),
+              GradientButton(label: tr('Invitar'), icon: CupertinoIcons.person_add_solid, height: 42, onPressed: () => _invite(c)),
+            ],
+            if (inviter != null) ...[
+              const SizedBox(height: 10),
+              Panel(
+                gradient: true,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(children: [
+                  Avatar(user: inviter, size: 40, onTap: () => openProfile(context, inviter.username)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TxEmojiText(
+                      tr('{name} te está invitando a unirte a esta comunidad.', {'name': inviter.displayName}),
+                      style: Tx.body(14, weight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GradientButton(
+                    label: _inviteDirect ? tr('Unirme') : tr('Solicitar'),
+                    expand: false,
+                    height: 36,
+                    loading: _busy,
+                    onPressed: _join,
+                  ),
+                ]),
+              ),
+            ],
             if ((access?.manager ?? false) && c.pendingRequests > 0) ...[
               const SizedBox(height: 10),
               Panel(

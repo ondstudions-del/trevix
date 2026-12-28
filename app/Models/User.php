@@ -77,6 +77,7 @@ final class User extends Model
         'community'          => 'notify_follows',
         'community_request'  => 'notify_follows',
         'community_accepted' => 'notify_follows',
+        'community_invite'   => 'notify_follows',
         'suggest_user'       => 'notify_suggestions',
         'suggest_community'  => 'notify_suggestions',
         'suggest_group'      => 'notify_suggestions',

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -258,7 +259,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         body: LiveAlertHost(
           tab: _tab,
           child: Stack(children: [
-            Positioned.fill(child: IndexedStack(index: _tab, children: pages)),
+            Positioned.fill(child: TxTabStack(index: _tab, children: pages)),
             if (_tab != 0)
               Positioned(
                 left: 0,

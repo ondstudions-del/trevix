@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
+import 'tx_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
@@ -590,7 +591,7 @@ class CountBadge extends StatelessWidget {
         border: Border.all(color: Tx.bg, width: 1.5),
       ),
       alignment: Alignment.center,
-      child: Text(count > 99 ? '99+' : '$count', style: Tx.body(10, weight: FontWeight.w700, color: Colors.white, height: 1)),
+      child: TxCounter(count > 99 ? '99+' : '$count', style: Tx.body(10, weight: FontWeight.w700, color: Colors.white, height: 1)),
     );
   }
 }

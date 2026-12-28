@@ -215,6 +215,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }));
     _input.addListener(() {
       final typing = _input.text.trim().isNotEmpty;
+      _lastActivity = DateTime.now();
       if (typing != _typing) setState(() => _typing = typing);
       _signalTyping(typing);
     });
@@ -293,6 +294,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _lastActivity = DateTime.now();
       _startPolling();
       _pollOnce();
     } else if (state == AppLifecycleState.paused) {
@@ -309,8 +311,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _poll?.cancel();
     if (_id == null) return;
     final busy = _othersTyping.isNotEmpty || _othersRecording.isNotEmpty || _ixAwaitingReply;
-    _poll = Timer.periodic(Duration(milliseconds: busy ? 1500 : 2500), (_) => _pollOnce());
+    var tick = 0;
+    _poll = Timer.periodic(Duration(milliseconds: busy ? 1500 : 2500), (_) {
+      tick++;
+      if (!busy) {
+        final idle = DateTime.now().difference(_lastActivity).inSeconds;
+        // Sin actividad durante un rato se consulta cada 5 s y luego cada 10 s.
+        if (idle > 120 ? tick % 4 != 0 : (idle > 40 && tick.isOdd)) return;
+      }
+      _pollOnce();
+    });
   }
+
+  DateTime _lastActivity = DateTime.now();
 
   void _cancelIxTimers() {
     _ixTimeout?.cancel();
@@ -731,6 +744,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         lastSeenAt: asDate(res.meta['last_seen_at']) ?? c?.lastSeenAt,
       );
       final onlineChanged = nextOnline != _online;
+      if (fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged) _lastActivity = DateTime.now();
       final hasDelta = fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged || pinned.isNotEmpty || keyChanged || onlineChanged;
       if (hasDelta || asInt(res.meta['seen_id'], _seenId) != _seenId) {
         setState(() {
@@ -754,6 +768,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           if (c != null) {
             c.pinned = pinned;
             if (res.meta.containsKey('disappear_seconds')) c.disappearSeconds = asInt(res.meta['disappear_seconds']);
+            if (res.meta.containsKey('spam')) c.spam = asBool(res.meta['spam']);
             if (res.meta['theme'] is String) c.theme = res.meta['theme'] as String;
             if (res.meta['wallpaper'] is String) c.wallpaper = res.meta['wallpaper'] as String;
             if (res.meta['bubble_style'] is String) c.bubbleStyle = res.meta['bubble_style'] as String;
@@ -2008,8 +2023,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _focus.requestFocus();
   }
 
+  Future<void> _notSpam(Conversation c) async {
+    try {
+      final res = await api.post('conversations/bulk', {'ids': [c.id], 'action': 'unspam'});
+      if (!mounted) return;
+      setState(() => c.spam = false);
+      toast(context, '${res.map['message'] ?? tr('Listo.')}');
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   bool _canEdit(Message m) {
-    if (!m.isMine || m.deleted || m.isSystem || m.encrypted || m.pending) return false;
+    if (!m.isMine || m.deleted || m.isSystem || m.encrypted || m.pending || m.context == 'auto_reply') return false;
     if (m.gif != null || m.imageUrl != null || m.voice != null || m.video != null || m.viewOnce != null || m.poll != null) return false;
     if ((m.body ?? '').trim().isEmpty) return false;
     return true;
@@ -2632,6 +2658,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     setState(() => _petTipsDismissed = true);
                     unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
                   },
+                ),
+              if (!_selecting && c != null && c.spam)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                  decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.border)),
+                  child: Row(children: [
+                    Icon(CupertinoIcons.exclamationmark_shield, size: 18, color: Tx.warning),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(tr('Este chat está en Spam.'), style: Tx.body(13, color: Tx.muted))),
+                    TextButton(
+                      onPressed: () => _notSpam(c),
+                      child: Text(tr('No es spam'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.accent)),
+                    ),
+                  ]),
                 ),
               if (_selecting) _selectionBar() else _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
             ],

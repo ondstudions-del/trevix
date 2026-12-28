@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import 'config.dart';
 import 'i18n.dart';
+import 'network.dart';
 
 /// Error de la API con el mensaje en el idioma de la app listo para mostrar y los errores de cada campo.
 class ApiException implements Exception {
@@ -89,8 +90,12 @@ class Api {
   http.Client replaceClientForTesting(http.Client client) {
     final previous = _client;
     _client = client;
+    _gets.clear();
     return previous;
   }
+
+  /// GET idénticos en curso: se comparten en lugar de repetirse.
+  final Map<String, Future<ApiResponse>> _gets = {};
   String? token;
 
   /// Desbloqueo vigente de los chats privados (ver PrivateChats).
@@ -124,6 +129,7 @@ class Api {
     void Function(double)? onProgress,
   }) async {
     final uri = _uri(path, query);
+    if (method != 'GET') _gets.clear();
     final http.BaseRequest req;
     final multipart = files.isNotEmpty || fields != null;
     if (multipart) {
@@ -162,7 +168,7 @@ class Api {
     final http.Response res;
     try {
       final streamed = await _client.send(req).timeout(Duration(seconds: multipart ? 3 * 3600 : 30));
-      res = await http.Response.fromStream(streamed);
+      res = await http.Response.fromStream(streamed).timeout(const Duration(seconds: 45));
     } on TimeoutException {
       throw ApiException(0, 'timeout', tr('La conexión tardó demasiado. Inténtalo de nuevo.'));
     } on SocketException {
@@ -177,6 +183,7 @@ class Api {
     } catch (_) {
       json = null;
     }
+    if (method != 'GET') _gets.clear();
     if (json is Map && json['ok'] == true) {
       final meta = json['meta'] is Map ? Map<String, dynamic>.from(json['meta'] as Map) : <String, dynamic>{};
       return ApiResponse(json['data'], meta);
@@ -202,7 +209,27 @@ class Api {
     );
   }
 
-  Future<ApiResponse> get(String path, [Map<String, dynamic>? query]) => request('GET', path, query: query);
+  Future<ApiResponse> get(String path, [Map<String, dynamic>? query]) {
+    final key = '$token|$privateToken|${Lang.instance.code}|${_uri(path, query)}';
+    final running = _gets[key];
+    if (running != null) return running;
+    late final Future<ApiResponse> job;
+    job = _getWithRetry(path, query).whenComplete(() {
+      if (identical(_gets[key], job)) _gets.remove(key);
+    });
+    _gets[key] = job;
+    return job;
+  }
+
+  Future<ApiResponse> _getWithRetry(String path, Map<String, dynamic>? query) async {
+    try {
+      return await request('GET', path, query: query);
+    } on ApiException catch (e) {
+      if (e.status != 0 || e.code != 'offline' || !NetworkStatus.instance.online) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      return request('GET', path, query: query);
+    }
+  }
 
   Future<ApiResponse> post(String path, [Map<String, dynamic>? body]) => request('POST', path, body: body ?? {});
 
@@ -220,7 +247,8 @@ class Api {
     if (t != null) req.headers['Authorization'] = 'Bearer $t';
     final http.Response res;
     try {
-      res = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 120)));
+      res = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 120)))
+          .timeout(const Duration(seconds: 120));
     } on TimeoutException {
       throw ApiException(0, 'timeout', tr('La descarga tardó demasiado. Inténtalo de nuevo.'));
     } on SocketException {

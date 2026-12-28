@@ -10,6 +10,7 @@ use Trevix\Core\ActionError;
 use Trevix\Core\Config;
 use Trevix\Core\Request;
 use Trevix\Models\Block;
+use Trevix\Models\ChatSettings;
 use Trevix\Models\Conversation;
 use Trevix\Models\Follow;
 use Trevix\Models\Group;
@@ -46,7 +47,14 @@ final class MessageController extends ApiController
         } elseif ($term !== '') {
             $token = PrivateChatService::trySearch($uid, $term);
         }
-        $list = $token !== null ? Conversation::inbox($uid, 100, '', true) : Conversation::inbox($uid, 100, $term);
+        if ($token !== null) {
+            $list = Conversation::inbox($uid, 100, '', true);
+        } else {
+            $list = Conversation::inbox($uid, 100, $term, false, false);
+            if (Request::query('with_spam') === '1') {
+                $list = array_merge($list, Conversation::inbox($uid, 50, $term, false, true));
+            }
+        }
         Reply::ok(array_map([Present::class, 'conversation'], $list), [
             'unread'           => Conversation::unreadCount($uid),
             'max_pinned_chats' => (int) Config::get('app.chat.max_pinned_chats', 3),
@@ -137,6 +145,7 @@ final class MessageController extends ApiController
                 'last_seen_at' => Present::date($conversation['last_seen_at'] ?? null),
                 'disappear_seconds' => (int) ($conversation['disappear_seconds'] ?? 0),
                 'unread'  => Conversation::unreadCount($uid),
+                'spam'    => (bool) ($conversation['spam'] ?? false),
                 'theme'   => $conversation['theme'],
                 'wallpaper' => $conversation['wallpaper'],
                 'bubble_style' => $conversation['bubble_style'] ?? 'classic',
@@ -444,8 +453,29 @@ final class MessageController extends ApiController
         Reply::ok(['unread' => Conversation::unreadCount($uid)]);
     }
 
+    /** GET|PATCH /me/chat-settings {block_spam?, welcome_enabled?, welcome_text?, away_enabled?, away_text?} */
+    public function chatSettings(): never
+    {
+        if (Request::method() === 'GET') {
+            Reply::ok(ChatSettings::of($this->uid()) + ['text_max' => ChatSettings::TEXT_MAX]);
+        }
+        $changes = [];
+        foreach (['block_spam', 'welcome_enabled', 'away_enabled'] as $key) {
+            if (Input::has($key)) {
+                $changes[$key] = Input::bool($key) ?? false;
+            }
+        }
+        foreach (['welcome_text', 'away_text'] as $key) {
+            if (Input::has($key)) {
+                $changes[$key] = Input::str($key);
+            }
+        }
+        $settings = MessageService::saveChatSettings($this->user(), $changes);
+        Reply::ok($settings + ['text_max' => ChatSettings::TEXT_MAX, 'message' => 'Guardaste tus ajustes de chat.']);
+    }
+
     /**
-     * POST /conversations/bulk {ids: [id…], action: pin|unpin|mute|unmute|read|favorite|unfavorite|clear|delete} —
+     * POST /conversations/bulk {ids: [id…], action: pin|unpin|mute|unmute|read|favorite|unfavorite|clear|delete|spam|unspam} —
      * acciones de la bandeja sobre uno o varios chats (vaciar y eliminar solo afectan a quien lo hace).
      */
     public function bulk(): never

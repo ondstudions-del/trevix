@@ -16,6 +16,7 @@ import 'chat_cache.dart';
 import 'chat_translation.dart';
 import 'device.dart';
 import 'inbox_cache.dart';
+import 'feed_cache.dart';
 import 'e2ee.dart';
 import 'fcm.dart';
 import 'i18n.dart';
@@ -400,6 +401,8 @@ class AppState extends ChangeNotifier {
       await api.post('auth/logout');
     } catch (_) {}
     if (token != null) await _forgetToken(token);
+    final leaving = me?.id;
+    if (leaving != null) await FeedCache.clear(leaving);
     await _clear();
     await _fallback();
     notifyListeners();
@@ -539,6 +542,7 @@ class AppState extends ChangeNotifier {
   Future<void> refreshConfig() async {
     try {
       final cfg = (await api.get('app/config')).map;
+      if (jsonEncode(cfg) == jsonEncode(config)) return;
       config = cfg;
       FcmPush.config = asMap(cfg['push']);
       await _persistConfigSnapshot(cfg);
@@ -607,10 +611,12 @@ class AppState extends ChangeNotifier {
       busy = true;
       try {
         tick++;
-        if (maintenance || tick % 12 == 0) await refreshConfig();
+        final push = BackgroundNotices.instant;
+        if (maintenance || tick % (push ? 36 : 24) == 0) await refreshConfig();
         if (maintenance) return;
         if (tick % 6 == 0) await verifySession();
-        if (me != null) await refreshCounts();
+        // Con push activo los avisos llegan solos: contadores cada 15 s, suficiente para seguir «en línea».
+        if (me != null && (!push || tick % 3 == 0)) await refreshCounts();
       } finally {
         busy = false;
       }

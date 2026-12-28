@@ -7,8 +7,21 @@ import 'api.dart';
 
 /// Lista paginada con meta.next ({before:N} o {page:N}). Ignora respuestas viejas tras un refresco.
 class Paged<T> extends ChangeNotifier {
-  Paged(this.path, this.parse, {Map<String, dynamic>? query, this.onMeta, this.reshuffleOnRefresh = false})
+  Paged(this.path, this.parse, {Map<String, dynamic>? query, this.onMeta, this.reshuffleOnRefresh = false, this.onFirstPage})
       : query = query ?? {};
+
+  /// Datos crudos de la primera página, para guardarlos en caché.
+  final void Function(List<Map<String, dynamic>> raw)? onFirstPage;
+
+  /// Se muestran datos guardados mientras llega la primera página.
+  bool fromCache = false;
+
+  void seed(List<Map<String, dynamic>> raw) {
+    if (loaded || items.isNotEmpty || raw.isEmpty) return;
+    items.addAll(raw.map(parse));
+    fromCache = true;
+    notifyListeners();
+  }
 
   final String path;
   final T Function(Json) parse;
@@ -49,9 +62,12 @@ class Paged<T> extends ChangeNotifier {
       });
       if (gen != _generation) return;
       pageStart = 0;
+      final raw = res.list;
       items
         ..clear()
-        ..addAll(res.list.map(parse));
+        ..addAll(raw.map(parse));
+      fromCache = false;
+      onFirstPage?.call(raw);
       _apply(res);
     } catch (e) {
       if (gen != _generation) return;

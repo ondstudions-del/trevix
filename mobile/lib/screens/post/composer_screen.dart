@@ -34,6 +34,7 @@ import '../../widgets/event_card.dart';
 import '../../widgets/format_bar.dart';
 import '../../widgets/upload_progress.dart';
 import '../../core/video_tools.dart';
+import '../../core/live_gif.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/mention_field.dart';
@@ -123,6 +124,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   String? _poster;
   int? _videoSeconds;
   bool _preparingVideo = false;
+  bool _preparingGif = false;
   PickedSong? _song;
   bool _songRemoved = false;
   /// Filtro del reel y si el video va sin sonido propio, con la canción a su compás.
@@ -458,7 +460,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   }
 
   Future<void> _chooseGif() async {
-    if (_blockByPoll()) return;
+    if (_preparingGif || _blockByPoll()) return;
     if (_gif != null) {
       toast(context, tr('Un sticker se publica sin fotos ni videos. Quita el sticker primero.'), error: true);
       return;
@@ -564,7 +566,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
   /// Una sola biblioteca para fotos, cámara, videos y collage.
   Future<void> _openLibrary({bool videosOnly = false}) async {
     FocusScope.of(context).unfocus();
-    if (_preparingVideo) return;
+    if (_preparingVideo || _preparingGif) return;
     if (_video != null) {
       await _previewVideo(_video!.path);
       return;
@@ -620,14 +622,26 @@ class _ComposerScreenState extends State<ComposerScreen> {
     }
     items = fitting;
     if (items.isEmpty) return;
-    final only = items.length == 1 ? items.first : null;
-    final live = only?.livePath;
-    if (live != null && _videosAllowed && _images.isEmpty && _keptMedia.isEmpty && _video == null) {
-      // Una foto live sola se publica con su movimiento; la foto queda de portada.
-      await _setVideoPath(live, poster: only!.path);
+    if (!items.any((e) => e.livePath != null)) {
+      setState(() => _images.addAll(items.map((e) => XFile(e.path))));
       return;
     }
-    setState(() => _images.addAll(items.map((e) => XFile(e.path))));
+    // Las fotos live se publican como GIF animado.
+    setState(() => _preparingGif = true);
+    final paths = <String>[];
+    try {
+      for (final e in items) {
+        final live = e.livePath;
+        paths.add(live == null ? e.path : (await LiveGif.fromClip(live, maxBytes: maxImage) ?? e.path));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _preparingGif = false;
+          _images.addAll(paths.map(XFile.new));
+        });
+      }
+    }
   }
 
   Future<void> _setVideoPath(String path, {String? poster, double? seconds, int? maxBytes}) async {
@@ -845,6 +859,10 @@ class _ComposerScreenState extends State<ComposerScreen> {
     }
     if (_preparingVideo) {
       setState(() => _error = tr('Espera un momento: estamos preparando el video.'));
+      return;
+    }
+    if (_preparingGif) {
+      setState(() => _error = tr('Espera un momento: estamos preparando el GIF.'));
       return;
     }
     if (!_sharing && !_editing && _adult && !_hasVisualMedia) {
@@ -1240,13 +1258,13 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 child: Text(_error!, style: Tx.body(13.5, color: Tx.text)),
               ),
             if (!_salesCommunity && (_place != null || _locating)) _placePreview(),
-            if (_preparingVideo)
+            if (_preparingVideo || _preparingGif)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Row(children: [
                   const CupertinoActivityIndicator(radius: 9),
                   const SizedBox(width: 10),
-                  Text(tr('Preparando el video…'), style: Tx.body(13.5, color: Tx.muted)),
+                  Text(_preparingGif ? tr('Preparando el GIF…') : tr('Preparando el video…'), style: Tx.body(13.5, color: Tx.muted)),
                 ]),
               ),
             if (_hasFiles) _attachments(),

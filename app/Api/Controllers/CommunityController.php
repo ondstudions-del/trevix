@@ -87,7 +87,44 @@ final class CommunityController extends ApiController
         $data = Present::community($community, $access);
         $data['pending_requests'] = $access['manager'] ? Community::pendingCount($community['id']) : null;
         $data['rules'] = CommunityService::rules($community);
+        $invite = ($community['membership']['status'] ?? null) === null ? Community::invite((int) $community['id'], $this->uid()) : null;
+        $data['invitation'] = $invite === null ? null : [
+            'from'   => Present::user($invite),
+            'direct' => $community['visibility'] !== 'private' || in_array($invite['inviter_role'], ['owner', 'moderator'], true),
+        ];
         Reply::ok($data);
+    }
+
+    /** GET /communities/{id}/invites?q= — amigos y seguidores que se pueden invitar. */
+    public function invites(string $id): never
+    {
+        $uid = $this->uid();
+        $community = Community::find((int) $id, $uid);
+        if ($community === null) {
+            $this->notFound('Esta comunidad no existe o ya no está disponible.');
+        }
+        $rows = CommunityService::inviteCandidates($uid, $community, mb_substr(trim(Request::query('q')), 0, 60));
+        Reply::ok(array_map(static fn (array $u) => Present::user($u) + [
+            'mutual'  => (bool) $u['mutual'],
+            'invited' => (bool) $u['invited'],
+        ], $rows), ['max' => CommunityService::MAX_INVITES]);
+    }
+
+    /** POST /communities/{id}/invites {user_ids: [..]} */
+    public function invite(string $id): never
+    {
+        $uid = $this->uid();
+        $community = CommunityService::load($uid, (int) $id);
+        $ids = Input::raw('user_ids');
+        $sent = CommunityService::invite($uid, $community, is_array($ids) ? $ids : []);
+        Reply::ok([
+            'sent'    => $sent,
+            'message' => match (true) {
+                $sent === 0 => 'Esas personas ya tenían una invitación.',
+                $sent === 1 => 'Invitación enviada.',
+                default     => t('Enviaste {n} invitaciones.', ['n' => $sent]),
+            },
+        ]);
     }
 
     /** PATCH /communities/{id}/settings — ajustes avanzados (quién publica, formatos, color…). */

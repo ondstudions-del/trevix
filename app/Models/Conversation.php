@@ -39,7 +39,7 @@ final class Conversation extends Model
     /** Columnas comunes de la bandeja y de una conversación. */
     private const FIELDS = 'c.id, c.type, c.title, c.description, c.avatar_path AS group_avatar, c.cover_path AS group_cover, c.theme,
         c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
-        cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
+        cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, cp.spam_state, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
         u.show_activity, u.last_seen_at';
 
     /** Chats con mensajes sin leer (los silenciados y los privados no cuentan). */
@@ -47,7 +47,7 @@ final class Conversation extends Model
     {
         return (int) self::fetchValue(
             'SELECT COUNT(*) FROM conversation_participants cp
-             WHERE cp.user_id = ? AND cp.is_muted = 0 AND cp.left_at IS NULL AND cp.private_at IS NULL AND (' . self::UNREAD_SQL . ') > 0',
+             WHERE cp.user_id = ? AND cp.is_muted = 0 AND cp.spam_state <> 1 AND cp.left_at IS NULL AND cp.private_at IS NULL AND (' . self::UNREAD_SQL . ') > 0',
             [$userId]
         );
     }
@@ -85,10 +85,11 @@ final class Conversation extends Model
      * chats con mensajes, los grupos y los vaciados; los eliminados vuelven cuando llega un mensaje nuevo.
      * $private: solo los chats privados (ya desbloqueados con el PIN); si no, quedan fuera.
      */
-    public static function inbox(int $userId, int $limit = 100, string $term = '', bool $private = false): array
+    public static function inbox(int $userId, int $limit = 100, string $term = '', bool $private = false, ?bool $spam = null): array
     {
         $params = [$userId];
         $where = '';
+        $spamSql = $spam === null ? '' : ($spam ? ' AND cp.spam_state = 1' : ' AND cp.spam_state <> 1');
         $match = 'NULL';
         if ($term !== '') {
             $like = '%' . self::likeEscape(mb_strtolower($term)) . '%';
@@ -127,7 +128,7 @@ final class Conversation extends Model
              LEFT JOIN users pet_inv ON pet_inv.id = pet.invited_by
              WHERE cp.user_id = ? AND cp.left_at IS NULL AND (m.id IS NOT NULL OR c.type = \'group\' OR cp.cleared_until_id IS NOT NULL)
                AND (cp.hidden_at IS NULL OR COALESCE(c.last_message_id, 0) > COALESCE(cp.cleared_until_id, 0))
-               AND cp.private_at IS ' . ($private ? 'NOT NULL' : 'NULL') . $where . '
+               AND cp.private_at IS ' . ($private ? 'NOT NULL' : 'NULL') . $spamSql . $where . '
              ORDER BY cp.pinned_at IS NULL, cp.pinned_at DESC, COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
              LIMIT ' . max(1, min(200, $limit)),
             $params
@@ -345,7 +346,7 @@ final class Conversation extends Model
         foreach ($conversationIds as $id) {
             self::execute(
                 $private
-                    ? 'UPDATE conversation_participants SET private_at = NOW() WHERE conversation_id = ? AND user_id = ? AND private_at IS NULL'
+                    ? 'UPDATE conversation_participants SET private_at = NOW(), spam_state = 2 WHERE conversation_id = ? AND user_id = ? AND private_at IS NULL'
                     : 'UPDATE conversation_participants SET private_at = NULL WHERE conversation_id = ? AND user_id = ?',
                 [(int) $id, $userId]
             );
@@ -729,7 +730,8 @@ final class Conversation extends Model
             'blocked'           => $blocked,
             'online'            => !$isGroup && $available && !$blocked && $viewerShows && !empty($r['show_activity']) && User::isOnline($r),
             'last_seen_at'      => !$isGroup && $available && !$blocked && $viewerShows ? ($r['last_seen_at'] ?? null) : null,
-            'unread'            => (int) $r['unread'],
+            'unread'            => (int) ($r['spam_state'] ?? 0) === 1 ? 0 : (int) $r['unread'],
+            'spam'              => !$isGroup && (int) ($r['spam_state'] ?? 0) === 1,
             'muted'             => (bool) $r['is_muted'],
             'pinned'            => ($r['pinned_at'] ?? null) !== null,
             'favorite'          => (bool) ($r['is_favorite'] ?? false),

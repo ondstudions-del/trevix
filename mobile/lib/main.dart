@@ -42,5 +42,6 @@ Future<void> main() async {
   SystemChrome.setSystemUIOverlayStyle(Tx.overlay);
   unawaited(DeviceAccess.installSounds());
   unawaited(NetworkStatus.instance.start());
+  unawaited(DataSaver.instance.load());
   runApp(ChangeNotifierProvider(create: (_) => AppState()..start(), child: const TrevixApp()));
 }

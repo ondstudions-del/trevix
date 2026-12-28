@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
+import '../../widgets/tx_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
+import '../../core/background.dart';
 import '../../core/chat_cache.dart';
 import '../../core/chat_presence.dart';
 import '../../core/events.dart';
@@ -46,7 +48,7 @@ class InboxScreen extends StatefulWidget {
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
-enum _Filter { all, unread, favorites, groups, streaks }
+enum _Filter { all, unread, favorites, groups, streaks, spam }
 
 class _InboxScreenState extends State<InboxScreen> {
   final _search = TextEditingController();
@@ -83,7 +85,10 @@ class _InboxScreenState extends State<InboxScreen> {
     }
     unawaited(PetModelCache.warmAssets());
     unawaited(_bootstrapInbox());
-    _poll = Timer.periodic(const Duration(seconds: 10), (_) => _refresh(silent: true));
+    final pace = PollPace();
+    _poll = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted && pace.due(context, push: BackgroundNotices.instant)) _refresh(silent: true);
+    });
     _chatPulseListener = () {
       if (mounted) unawaited(_refresh(silent: true));
     };
@@ -132,7 +137,7 @@ class _InboxScreenState extends State<InboxScreen> {
     _loading = true;
     if (!silent) setState(() => _error = null);
     try {
-      final res = await api.get('conversations', _term.isEmpty ? null : {'q': _term});
+      final res = await api.get('conversations', {'with_spam': '1', if (_term.isNotEmpty) 'q': _term});
       if (id != _request || !mounted) return;
       final unlock = asStrOrNull(res.meta['private_token']);
       if (unlock != null && unlock.isNotEmpty) {
@@ -309,15 +314,18 @@ class _InboxScreenState extends State<InboxScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  List<Conversation> get _inbox => _items.where((c) => !c.spam).toList();
+
   List<Conversation> get _visible => switch (_filter) {
-        _Filter.all => _items,
-        _Filter.unread => _items.where((c) => c.unread > 0).toList(),
-        _Filter.favorites => _items.where((c) => c.favorite).toList(),
-        _Filter.groups => _items.where((c) => c.isGroup).toList(),
-        _Filter.streaks => _items.where((c) => c.hasPetStreak).toList(),
+        _Filter.all => _inbox,
+        _Filter.unread => _inbox.where((c) => c.unread > 0).toList(),
+        _Filter.favorites => _inbox.where((c) => c.favorite).toList(),
+        _Filter.groups => _inbox.where((c) => c.isGroup).toList(),
+        _Filter.streaks => _inbox.where((c) => c.hasPetStreak).toList(),
+        _Filter.spam => _term.isNotEmpty ? _inbox : _items.where((c) => c.spam).toList(),
       };
 
-  List<Conversation> get _streakChats => _items.where((c) => c.hasPetStreak).toList()..sort((a, b) => b.petStreakDays.compareTo(a.petStreakDays));
+  List<Conversation> get _streakChats => _inbox.where((c) => c.hasPetStreak).toList()..sort((a, b) => b.petStreakDays.compareTo(a.petStreakDays));
 
   Widget _selectionBar() {
     final chosen = _chosen;
@@ -336,7 +344,13 @@ class _InboxScreenState extends State<InboxScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-          child: Row(children: [
+          child: chosen.isNotEmpty && chosen.every((c) => c.spam)
+              ? Row(children: [
+                  item(CupertinoIcons.tray_arrow_up, tr('No es spam'), 'unspam'),
+                  item(CupertinoIcons.text_badge_xmark, tr('Vaciar'), 'clear', danger: true),
+                  item(CupertinoIcons.trash, tr('Eliminar'), 'delete', danger: true),
+                ])
+              : Row(children: [
             item(allPinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, allPinned ? tr('Desfijar') : tr('Fijar'), allPinned ? 'unpin' : 'pin'),
             item(allMuted ? CupertinoIcons.bell : CupertinoIcons.bell_slash, allMuted ? tr('Reactivar') : tr('Silenciar'), allMuted ? 'unmute' : 'mute'),
             item(CupertinoIcons.checkmark_circle, tr('Leído'), 'read'),
@@ -359,7 +373,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final now = DateTime.now();
     final recent = canSeePresence
         ? (_items.where((c) {
-            if (c.isGroup || !c.available || c.blocked) return false;
+            if (c.isGroup || c.spam || !c.available || c.blocked) return false;
             if (c.online) return true;
             final seen = c.lastSeenAt;
             return seen != null && now.difference(seen) < const Duration(hours: 24);
@@ -371,9 +385,12 @@ class _InboxScreenState extends State<InboxScreen> {
             return bb.compareTo(aa);
           }))
         : <Conversation>[];
-    final unread = _items.where((c) => c.unread > 0).length;
+    final inbox = _inbox;
+    final unread = inbox.where((c) => c.unread > 0).length;
     final visible = _visible;
-    final favorites = _items.where((c) => c.favorite).length;
+    final favorites = inbox.where((c) => c.favorite).length;
+    final spam = _items.length - inbox.length;
+    final canSpam = _selecting && _chosen.every((c) => !c.isGroup && !c.spam && !c.isPrivate);
     final streakChats = _streakChats;
     final streaks = streakChats.length;
     final allSelected = visible.isNotEmpty && visible.every((c) => _selected.contains(c.id));
@@ -396,6 +413,12 @@ class _InboxScreenState extends State<InboxScreen> {
                 titleWidget: Text(_selected.length == 1 ? tr('1 seleccionado') : tr('{n} seleccionados', {'n': _selected.length}),
                     style: Tx.display(18, weight: FontWeight.w700)),
                 actions: [
+                  if (canSpam)
+                    IconButton(
+                      tooltip: tr('Marcar como spam'),
+                      onPressed: _busy ? null : () => _bulk('spam'),
+                      icon: Icon(CupertinoIcons.exclamationmark_shield, color: Tx.text, size: 22),
+                    ),
                   TextButton(
                     onPressed: () => setState(() {
                       if (allSelected) {
@@ -580,7 +603,20 @@ class _InboxScreenState extends State<InboxScreen> {
                       selected: _filter == _Filter.streaks,
                       onTap: () => setState(() => _filter = _Filter.streaks),
                     ),
+                    _FilterChip(
+                      label: spam > 0 ? tr('Spam ({n})', {'n': spam}) : tr('Spam'),
+                      selected: _filter == _Filter.spam,
+                      onTap: () => setState(() => _filter = _Filter.spam),
+                    ),
                   ]),
+                ),
+              ),
+            if (_term.isEmpty && _filter == _Filter.spam && spam > 0)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+                  child: Text(tr('Estos chats no te avisan. Abre uno y responde, o mantenlo pulsado y toca «No es spam».'),
+                      style: Tx.body(12.5, color: Tx.muted, height: 1.4)),
                 ),
               ),
             if (_term.isEmpty && _filter == _Filter.all && streakChats.isNotEmpty)
@@ -646,16 +682,20 @@ class _InboxScreenState extends State<InboxScreen> {
                   ]),
                 ),
               ),
-            if (_error != null && !_loaded)
-              SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: _error!, onRetry: _refresh))
-            else if (_showSkeleton)
-              const SliverToBoxAdapter(child: ChatSkeletonList(count: 9))
-            else if (visible.isEmpty)
-              SliverFillRemaining(
+            TxSliverFade(
+              state: _error != null && !_loaded ? 'error' : (_showSkeleton ? 'loading' : (visible.isEmpty ? 'empty-$_filter' : 'list-$_filter')),
+              sliver: _error != null && !_loaded
+              ? SliverFillRemaining(hasScrollBody: false, child: ErrorState(error: _error!, onRetry: _refresh))
+            : _showSkeleton
+              ? const SliverToBoxAdapter(child: ChatSkeletonList(count: 9))
+            : visible.isEmpty
+              ? SliverFillRemaining(
                 hasScrollBody: false,
                 child: _term.isNotEmpty
                     ? EmptyState(
                         icon: CupertinoIcons.search, title: tr('Sin resultados'), message: tr('Ningún chat ni mensaje coincide con «{term}».', {'term': _term}))
+                    : _filter == _Filter.spam
+                        ? EmptyState(icon: CupertinoIcons.checkmark_shield, title: tr('Sin spam'), message: tr('Aquí aparecerán los chats sospechosos que apartemos por ti.'))
                     : _filter == _Filter.groups
                         ? EmptyState(
                             icon: CupertinoIcons.person_3,
@@ -689,12 +729,16 @@ class _InboxScreenState extends State<InboxScreen> {
                                         ),
                                       ),
               )
-            else
-              SliverList.builder(
+            : SliverList.builder(
                 itemCount: visible.length,
                 itemBuilder: (context, i) {
                   final c = visible[i];
-                  return ConversationTile(
+                  return TxEntrance(
+                    key: ValueKey('chat-${c.id}'),
+                    id: 'chat-${c.id}',
+                    index: i < 8 ? i : 0,
+                    offset: 10,
+                    child: ConversationTile(
                     conversation: c,
                     term: _term,
                     selecting: _selecting,
@@ -704,9 +748,11 @@ class _InboxScreenState extends State<InboxScreen> {
                       HapticFeedback.selectionClick();
                       _toggleSelect(c);
                     },
+                    ),
                   );
                 },
               ),
+            ),
             const SliverToBoxAdapter(child: SizedBox(height: 30)),
           ]),
           );
@@ -949,10 +995,13 @@ class ConversationTile extends StatelessWidget {
                     constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(gradient: ChatPalette.of(c.theme).gradient, borderRadius: BorderRadius.circular(10)),
-                    child: Text(
-                      c.unread > 99 ? '99+' : '${c.unread}',
-                      textAlign: TextAlign.center,
-                      style: Tx.body(11, weight: FontWeight.w800, color: Colors.white),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: TxCounter(
+                        c.unread > 99 ? '99+' : '${c.unread}',
+                        style: Tx.body(11, weight: FontWeight.w800, color: Colors.white),
+                      ),
                     ),
                   ),
                 ],

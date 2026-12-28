@@ -78,7 +78,8 @@ final class Message extends Model
         if ($songId !== null) {
             Song::incrementUses($songId);
         }
-        if (($extra['kind'] ?? 'message') === 'message') {
+        // Una respuesta automática no debe reemplazar el aviso del mensaje que la provocó.
+        if (($extra['kind'] ?? 'message') === 'message' && ($extra['context'] ?? null) !== 'auto_reply') {
             PushNotifier::conversation($conversationId, $senderId, $messageId);
         }
         return $messageId;
@@ -451,7 +452,8 @@ final class Message extends Model
     public static function hasFrom(int $conversationId, int $senderId): bool
     {
         return (bool) self::fetchValue(
-            "SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND kind = 'message' LIMIT 1",
+            "SELECT 1 FROM messages WHERE conversation_id = ? AND sender_id = ? AND kind = 'message'
+               AND (context IS NULL OR context <> 'auto_reply') LIMIT 1",
             [$conversationId, $senderId]
         );
     }
@@ -496,6 +498,7 @@ final class Message extends Model
             || $message['deleted_at'] !== null
             || ($message['kind'] ?? 'message') !== 'message'
             || ($message['e2ee_epoch'] ?? null) !== null
+            || ($message['context'] ?? null) === 'auto_reply'
             || $message['media_path'] !== null
             || $message['gif_id'] !== null
             || $message['shared_post_id'] !== null

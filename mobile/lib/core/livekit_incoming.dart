@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/models.dart';
 import 'api.dart';
+import 'background.dart';
 import 'livekit_api.dart';
 import 'session.dart';
 
@@ -44,7 +45,14 @@ class LiveKitIncoming extends ChangeNotifier {
     final lk = LiveKitConfig.fromAppConfig(state.config);
     if (lk == null || !lk.ready) return;
     // Las llamadas entrantes llegan al instante por push (hintFromPush); el sondeo es solo de respaldo.
-    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _poll());
+    var tick = 0;
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) {
+      tick++;
+      final life = WidgetsBinding.instance.lifecycleState;
+      final hidden = life != null && life != AppLifecycleState.resumed;
+      if (_ringing == null && (BackgroundNotices.instant || hidden) && tick % 3 != 0) return;
+      _poll();
+    });
     _poll();
   }
 

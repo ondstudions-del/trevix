@@ -12,12 +12,11 @@ import '../../models/models.dart';
 import '../../widgets/media.dart' show clockText;
 import '../post/composer_screen.dart';
 import '../reels/reel_draft.dart';
-import '../reels/reel_editor_screen.dart';
-import '../reels/reel_photos_screen.dart';
+import '../reels/reel_preview_screen.dart';
 import '../stories/story_create_screen.dart';
 
-/// «Publicar en TREVIX» con lo que otra app compartió: un video como reel o historia; fotos como publicación,
-/// historia o reel de fotos animadas; un texto o enlace, como publicación.
+/// «Publicar en TREVIX» con lo que otra app compartió: un video como reel o historia; fotos como publicación o
+/// historia; un texto o enlace, como publicación.
 Future<void> openSharedContent(BuildContext context, SharedContent content) async {
   final text = content.text?.trim();
   final videos = content.files.where((f) => f.isVideo).toList();
@@ -48,7 +47,6 @@ Future<void> openSharedContent(BuildContext context, SharedContent content) asyn
       if (photos.length > 1) toast(context, tr('La historia usará la primera foto.'));
       push(context, StoryCreateScreen(media: photos.first), fullscreen: true);
     }),
-    SheetAction(tr('Reel con fotos animadas'), CupertinoIcons.sparkles, () => _photosReel(context, photos)),
   ], title: tr('Publicar en TREVIX'));
 }
 
@@ -71,12 +69,5 @@ Future<void> _reel(BuildContext context, String path) async {
         error: true);
     return;
   }
-  await push<Post>(context, ReelEditorScreen(draft: ReelDraft(path: path, seconds: seconds)));
-}
-
-Future<void> _photosReel(BuildContext context, List<String> photos) async {
-  if (photos.length > reelMaxPhotos) toast(context, tr('Se usarán las primeras {max} fotos.', {'max': reelMaxPhotos}));
-  final draft = await push<ReelDraft>(context, ReelPhotosScreen(photos: photos.take(reelMaxPhotos).toList()));
-  if (draft == null || !context.mounted) return;
-  await push<Post>(context, ReelEditorScreen(draft: draft));
+  await push<Post>(context, ReelPreviewScreen(draft: ReelDraft(path: path, seconds: seconds)));
 }

@@ -10,6 +10,8 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
+import '../../core/background.dart';
+import '../../core/network.dart';
 import '../../core/chat_cache.dart';
 import '../../core/e2ee.dart';
 import '../../core/i18n.dart';
@@ -235,7 +237,10 @@ class _PrivateChatsScreenState extends State<PrivateChatsScreen> {
     super.initState();
     privateChats.unlocked.addListener(_onLockChanged);
     _refresh();
-    _poll = Timer.periodic(const Duration(seconds: 6), (_) => _refresh(silent: true));
+    final pace = PollPace();
+    _poll = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (mounted && pace.due(context, push: BackgroundNotices.instant)) _refresh(silent: true);
+    });
   }
 
   @override

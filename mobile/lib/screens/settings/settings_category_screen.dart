@@ -11,6 +11,7 @@ import '../../core/device.dart';
 import '../../core/fcm.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/network.dart';
 import '../../core/routes.dart';
 import '../../core/push.dart';
 import '../../core/session.dart';
@@ -39,6 +40,7 @@ import '../wallet/wallet_screen.dart';
 import 'account_status_screen.dart';
 import 'app_lock_screen.dart';
 import 'appearance_screen.dart';
+import 'chat_settings_section.dart';
 import 'developer_apps_screen.dart';
 import 'permissions_screen.dart';
 import 'settings_catalog.dart';
@@ -158,6 +160,24 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
           () => _patch('me/privacy', 'connections_privacy', e.key),
         ),
     ], title: tr('¿Quién puede ver tus conexiones?'));
+  }
+
+  String _dataSaverLabel(DataSaverMode m) => switch (m) {
+        DataSaverMode.auto => tr('Automático'),
+        DataSaverMode.always => tr('Siempre'),
+        DataSaverMode.never => tr('Nunca'),
+      };
+
+  void _dataSaver() {
+    final saver = DataSaver.instance;
+    actionSheet(context, [
+      for (final m in DataSaverMode.values)
+        SheetAction(
+          m == DataSaverMode.auto ? tr('Automático (con datos móviles)') : _dataSaverLabel(m),
+          saver.mode == m ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+          () => saver.setMode(m),
+        ),
+    ], title: tr('Ahorro de datos'));
   }
 
   void _language() {
@@ -396,6 +416,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
             SettingsRow(icon: CupertinoIcons.trash_circle_fill, color: Tx.warning, label: tr('Eliminar almacenamiento del chat'), onTap: () => push(context, const ChatStorageSettingsScreen())),
             SettingsRow(icon: CupertinoIcons.globe, color: Tx.cyan, label: tr('Grupos públicos'), onTap: () => push(context, const PublicGroupsScreen())),
           ]),
+          const ChatSettingsSection(),
         ];
       case SettingsCategory.notifications:
         return [
@@ -507,6 +528,22 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
             ),
             SettingsRow(icon: CupertinoIcons.person_2_fill, color: Tx.blue400, label: tr('Invitar contactos'), onTap: () => push(context, const InviteContactsScreen())),
           ]),
+          SettingsGroup(
+            title: tr('Datos'),
+            footer: tr('Con el ahorro de datos, los videos del feed no se reproducen solos y no se precargan canciones ni videos.'),
+            children: [
+              ListenableBuilder(
+                listenable: DataSaver.instance,
+                builder: (context, _) => SettingsRow(
+                  icon: CupertinoIcons.antenna_radiowaves_left_right,
+                  color: Tx.success,
+                  label: tr('Ahorro de datos'),
+                  value: _dataSaverLabel(DataSaver.instance.mode),
+                  onTap: _dataSaver,
+                ),
+              ),
+            ],
+          ),
         ];
       case SettingsCategory.content:
         return [

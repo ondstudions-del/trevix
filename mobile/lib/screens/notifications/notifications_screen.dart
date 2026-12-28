@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import '../../widgets/tx_motion.dart';
 import '../../widgets/tx_refresh.dart';
 import '../../widgets/emoji_text.dart';
 import 'package:flutter/material.dart';
@@ -413,13 +414,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             const SliverToBoxAdapter(child: SizedBox(height: 6)),
             ListenableBuilder(
               listenable: list,
-              builder: (context, _) => _NotificationGroupedSliver(
-                list: list,
-                skeleton: _skeletonHold,
-                filter: _filter,
-                onOpen: _open,
-                onDelete: _delete,
-                onMore: _moreMenu,
+              builder: (context, _) => TxSliverFade(
+                state: _skeletonHold || (list.items.isEmpty && list.error == null && (!list.loaded || list.loading))
+                    ? 'loading'
+                    : (list.items.isEmpty ? 'empty-$_filter' : 'list-$_filter'),
+                sliver: _NotificationGroupedSliver(
+                  list: list,
+                  skeleton: _skeletonHold,
+                  filter: _filter,
+                  onOpen: _open,
+                  onDelete: _delete,
+                  onMore: _moreMenu,
+                ),
               ),
             ),
             const SliverPadding(padding: EdgeInsets.only(bottom: 120)),
@@ -509,11 +515,16 @@ class _NotificationGroupedSliver extends StatelessWidget {
               if (index == cursor) {
                 final n = items[i];
                 final tile = _NotificationTile(item: n, onTap: () => onOpen(n));
-                return NotificationSwipeTile(
+                return TxEntrance(
                   key: ValueKey('notif-swipe-${n.id}'),
-                  onDelete: () => onDelete(n),
-                  onMore: () => onMore(n),
-                  child: tile,
+                  id: 'notif-${n.id}',
+                  index: index < 8 ? index : 0,
+                  offset: 10,
+                  child: NotificationSwipeTile(
+                    onDelete: () => onDelete(n),
+                    onMore: () => onMore(n),
+                    child: tile,
+                  ),
                 );
               }
               cursor++;
@@ -551,7 +562,7 @@ class _NotificationTile extends StatelessWidget {
         'story_reaction' => CupertinoIcons.smiley_fill,
         'share' => CupertinoIcons.arrow_2_squarepath,
         'follow' || 'follow_accepted' || 'suggest_user' => CupertinoIcons.person_fill,
-        'community_request' || 'community_accepted' || 'community_staff_alert' || 'suggest_community' => CupertinoIcons.person_3_fill,
+        'community_request' || 'community_accepted' || 'community_invite' || 'community_staff_alert' || 'suggest_community' => CupertinoIcons.person_3_fill,
         'group_added' || 'group_request' || 'group_accepted' || 'group_admin' || 'suggest_group' => CupertinoIcons.chat_bubble_2_fill,
         'suggest_post' => CupertinoIcons.sparkles,
         'friend_post' => CupertinoIcons.bell_fill,

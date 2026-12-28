@@ -1087,6 +1087,7 @@ class Post {
     this.gif,
     this.event,
     this.featured = false,
+    this.pinned = false,
     this.isAdult = false,
     this.adultLabel,
     this.locked = false,
@@ -1147,6 +1148,7 @@ class Post {
       gif: Gif.maybe(j['gif']),
       event: j['event'] is Map ? EventInfo.fromJson(asMap(j['event'])) : null,
       featured: asBool(j['featured']),
+      pinned: asBool(j['pinned']),
       listing: j['listing'] is Map ? PostListing.fromJson(asMap(j['listing'])) : null,
       live: j['live'] is Map ? ActiveLiveSummary.fromJson(asMap(j['live'])) : null,
       xmas: j['xmas'] is Map ? PostXmas.fromJson(asMap(j['xmas'])) : null,
@@ -1167,6 +1169,9 @@ class Post {
   final Gif? gif;
   final EventInfo? event;
   bool featured;
+
+  /// Publicación anclada en el perfil de su autor.
+  bool pinned;
 
   /// Contenido para adultos (+18): el servidor no se lo envía a los menores de edad.
   final bool isAdult;
@@ -1508,6 +1513,7 @@ class Conversation {
     this.muted = false,
     this.pinnedChat = false,
     this.favorite = false,
+    this.spam = false,
     this.isPrivate = false,
     this.typing = false,
     this.preview = '',
@@ -1566,6 +1572,7 @@ class Conversation {
         muted: asBool(j['muted']),
         pinnedChat: asBool(j['pinned_chat']),
         favorite: asBool(j['favorite']),
+        spam: asBool(j['spam']),
         isPrivate: asBool(j['private']),
         typing: asBool(j['typing']),
         preview: asStr(j['preview']),
@@ -1605,6 +1612,9 @@ class Conversation {
   /// En la bandeja de quien mira: fijado arriba, en favoritos y alguien escribiendo ahora mismo.
   bool pinnedChat;
   bool favorite;
+
+  /// Chat directo apartado en la carpeta Spam.
+  bool spam;
 
   /// Chat privado de quien mira: solo se ve con el PIN de los chats privados.
   final bool isPrivate;

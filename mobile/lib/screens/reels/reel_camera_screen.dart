@@ -14,7 +14,6 @@ import '../../core/device.dart';
 import '../../core/face_effects.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
-import '../../core/reel_photo_item.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../core/video_render.dart';
@@ -24,10 +23,8 @@ import '../../widgets/media.dart';
 import '../../widgets/media_gallery.dart';
 import '../../widgets/story_layers.dart';
 import '../music/music_picker.dart';
-import '../stories/story_collage.dart';
 import 'reel_draft.dart';
-import 'reel_editor_screen.dart';
-import 'reel_photos_screen.dart';
+import 'reel_preview_screen.dart';
 
 import '../../widgets/emoji_text.dart';
 const _songKey = 'reel-camera';
@@ -593,15 +590,8 @@ class _ReelCameraScreenState extends State<ReelCameraScreen> with WidgetsBinding
   Future<void> _openGallery() async {
     if (_hasTake || _countdown != null) return;
     final maxSeconds = context.read<AppState>().limit('video_max_seconds', 300);
-    final pick = await push<Object>(context, _VideoGalleryPage(maxSeconds: maxSeconds), fullscreen: true);
-    if (pick == null || !mounted) return;
-    if (pick is List<ReelPhotoItem>) {
-      final draft = await push<ReelDraft>(context, ReelPhotosScreen(items: pick));
-      if (draft == null || !mounted) return;
-      await _openPreview(ReelDraft(path: draft.path, seconds: draft.seconds, filter: _filter, song: _song, songSync: _song != null));
-      return;
-    }
-    if (pick is! GalleryPick) return;
+    final pick = await push<GalleryPick>(context, _VideoGalleryPage(maxSeconds: maxSeconds), fullscreen: true);
+    if (pick == null || !pick.isVideo || !mounted) return;
     final path = await GalleryResolver.prepareVideoForReel(pick.path);
     if (path == null) {
       if (mounted) toast(context, tr('No se pudo abrir ese video. Prueba con otro archivo.'), error: true);
@@ -617,7 +607,7 @@ class _ReelCameraScreenState extends State<ReelCameraScreen> with WidgetsBinding
       await c?.pausePreview();
     } catch (_) {}
     if (!mounted) return;
-    final post = await push<Post>(context, ReelEditorScreen(draft: draft));
+    final post = await push<Post>(context, ReelPreviewScreen(draft: draft));
     if (!mounted) return;
     if (post != null) {
       Navigator.of(context).pop(post);
@@ -1267,31 +1257,11 @@ class FilterStrip extends StatelessWidget {
   }
 }
 
-/// Galería del teléfono a pantalla completa (botón a la izquierda del de grabar): un video ([GalleryPick]) o, en
-/// «Fotos», de 1 a [reelMaxPhotos] fotos (lista de rutas) para un reel de fotos animadas.
-class _VideoGalleryPage extends StatefulWidget {
+/// Galería del teléfono a pantalla completa: solo videos para el reel.
+class _VideoGalleryPage extends StatelessWidget {
   const _VideoGalleryPage({required this.maxSeconds});
 
   final int maxSeconds;
-
-  @override
-  State<_VideoGalleryPage> createState() => _VideoGalleryPageState();
-}
-
-class _VideoGalleryPageState extends State<_VideoGalleryPage> {
-  bool _photos = true;
-
-  Widget _tab(String label, bool photos) {
-    final on = _photos == photos;
-    return GestureDetector(
-      onTap: () => setState(() => _photos = photos),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
-        decoration: BoxDecoration(color: on ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(18)),
-        child: Text(label, style: TxDark.body(14, weight: FontWeight.w700, color: on ? Colors.black : Colors.white70)),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1309,59 +1279,18 @@ class _VideoGalleryPageState extends State<_VideoGalleryPage> {
                 tooltip: tr('Cerrar'),
               ),
               const SizedBox(width: 4),
-              Expanded(
-                child: Text(_photos ? tr('Elige las fotos') : tr('Elige un video'), style: TxDark.display(18, color: Colors.white)),
-              ),
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(color: Colors.white.withAlpha(26), borderRadius: BorderRadius.circular(21)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [_tab(tr('Videos'), false), _tab(tr('Fotos'), true)]),
-              ),
+              Expanded(child: Text(tr('Elige un video'), style: TxDark.display(18, color: Colors.white))),
             ]),
           ),
-          if (_photos)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text(tr('Elige fotos en movimiento (LIVE) de tu galería, como en las historias.'), style: TxDark.body(13, color: Colors.white70)),
-            ),
           Expanded(
-            child: _photos
-                ? PhoneGallery(
-                    key: const ValueKey('photos'),
-                    photosOnly: true,
-                    maxSelect: reelMaxPhotos,
-                    confirmLabel: tr('Continuar'),
-                    onPickMany: (picks) => Navigator.pop(context, [for (final p in picks) ReelPhotoItem.fromPick(p)]),
-                    onPick: (p) => Navigator.pop(context, [ReelPhotoItem.fromPick(p)]),
-                    leading: [
-                      GestureDetector(
-                        onTap: () async {
-                          final path = await Navigator.of(context).push<String>(
-                            MaterialPageRoute(builder: (_) => const StoryCollageScreen()),
-                          );
-                          if (path != null && context.mounted) Navigator.pop(context, [ReelPhotoItem(path: path)]);
-                        },
-                        child: Container(
-                          decoration: BoxDecoration(gradient: Tx.brand),
-                          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            const Icon(CupertinoIcons.square_grid_2x2_fill, color: Colors.white, size: 30),
-                            const SizedBox(height: 8),
-                            Text(tr('Collage'), style: TxDark.body(13.5, weight: FontWeight.w700)),
-                          ]),
-                        ),
-                      ),
-                    ],
-                  )
-                : PhoneGallery(
-                    key: const ValueKey('videos'),
-                    videosOnly: true,
-                    maxVideoSeconds: widget.maxSeconds,
-                    onPick: (p) => Navigator.pop(context, p),
-                  ),
+            child: PhoneGallery(
+              videosOnly: true,
+              maxVideoSeconds: maxSeconds,
+              onPick: (p) => Navigator.pop(context, p),
+            ),
           ),
         ]),
       ),
     );
   }
 }
-

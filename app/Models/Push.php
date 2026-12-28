@@ -23,8 +23,9 @@ final class Push extends Model
              JOIN messages m ON m.conversation_id = cp.conversation_id AND m.id > ? AND m.id > COALESCE(cp.last_read_message_id, 0)
                   AND m.created_at >= cp.joined_at
              JOIN users u ON u.id = m.sender_id AND u.status = 'active'
-             WHERE cp.user_id = ? AND cp.left_at IS NULL AND cp.is_muted = 0
+             WHERE cp.user_id = ? AND cp.left_at IS NULL AND cp.is_muted = 0 AND cp.spam_state <> 1
                AND m.sender_id <> ? AND m.kind = 'message' AND m.deleted_at IS NULL
+               AND (m.context IS NULL OR m.context <> 'auto_reply')
                AND (m.expires_at IS NULL OR m.expires_at > NOW())
                AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)
                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = m.sender_id)
@@ -61,7 +62,7 @@ final class Push extends Model
              FROM message_reactions r
              JOIN messages m ON m.id = r.message_id AND m.sender_id = ? AND m.deleted_at IS NULL
              JOIN conversation_participants cp ON cp.conversation_id = m.conversation_id AND cp.user_id = ?
-                  AND cp.left_at IS NULL AND cp.is_muted = 0
+                  AND cp.left_at IS NULL AND cp.is_muted = 0 AND cp.spam_state <> 1
              JOIN users u ON u.id = r.user_id AND u.status = 'active'
              WHERE r.created_at > ? AND r.created_at <= ? AND r.user_id <> ?
                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)

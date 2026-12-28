@@ -7,6 +7,7 @@ use RuntimeException;
 use Throwable;
 use Trevix\Core\ActionError;
 use Trevix\Core\Config;
+use Trevix\Models\ChatSettings;
 use Trevix\Models\Conversation;
 use Trevix\Models\E2ee;
 use Trevix\Models\Group;
@@ -119,7 +120,7 @@ final class MessageService
         }
 
         try {
-            $sent = Conversation::send($uid, $recipient !== null ? (int) $recipient['id'] : null, $conversationId, $body !== '' ? $body : null, $media, null, null, $gifRow, [
+            $sent = self::deliver($uid, $recipient !== null ? (int) $recipient['id'] : null, $conversationId, $body !== '' ? $body : null, $media, null, null, $gifRow, [
                 'reply_to_id'    => $replyTo > 0 ? $replyTo : null,
                 'location'       => $location,
                 'view_once'      => $viewOnce,
@@ -281,7 +282,7 @@ final class MessageService
             $media['mime_type'] = 'application/octet-stream';
         }
         try {
-            $sent = Conversation::send($uid, null, $conversationId, $ciphertext, $media, null, null, null, [
+            $sent = self::deliver($uid, null, $conversationId, $ciphertext, $media, null, null, null, [
                 'reply_to_id'  => $replyTo > 0 ? $replyTo : null,
                 'forwarded'    => !empty($input['forwarded']),
                 'e2ee_epoch'   => $epoch,
@@ -294,6 +295,110 @@ final class MessageService
         }
         self::petSafe(static fn () => PetStreakService::onMessage($conversationId, $uid, ['has_media' => $media !== null]));
         return $sent;
+    }
+
+    /** Guarda el mensaje y aplica el filtro de spam y las respuestas automáticas de quien lo recibe. */
+    private static function deliver(int $senderId, ?int $recipientId, ?int $conversationId, ?string $body, ?array $media, ?int $storyId = null, ?int $songId = null, ?array $gif = null, array $extra = []): array
+    {
+        $sent = Conversation::send($senderId, $recipientId, $conversationId, $body, $media, $storyId, $songId, $gif, $extra);
+        try {
+            $plain = isset($extra['e2ee_epoch']) ? null : $body;
+            self::afterDirect($sent[0], $senderId, $plain, !empty($extra['forwarded']), $extra['context'] ?? null);
+        } catch (Throwable $e) {
+            error_log('TREVIX chat settings: ' . $e->getMessage());
+        }
+        return $sent;
+    }
+
+    private static function afterDirect(int $conversationId, int $senderId, ?string $plain, bool $forwarded, ?string $context): void
+    {
+        if ($context === 'auto_reply') {
+            return;
+        }
+        $peer = ChatSettings::peer($conversationId, $senderId);
+        if ($peer === null) {
+            return;
+        }
+        $ownerId = (int) $peer['user_id'];
+        ChatSettings::trustedBySender($conversationId, $senderId);
+        if (Support::isAccount($senderId) || MichaelAi::isAccount($senderId) || Support::isAccount($ownerId) || MichaelAi::isAccount($ownerId)) {
+            return;
+        }
+        $settings = ChatSettings::of($ownerId);
+        $state = (int) $peer['spam_state'];
+        $welcome = $settings['welcome_enabled'] && $settings['welcome_text'] !== '' && empty($peer['welcome_sent']);
+        $away = $settings['away_enabled'] && $settings['away_text'] !== '';
+        $checkSpam = $settings['block_spam'] && $state === ChatSettings::SPAM_UNKNOWN;
+        if (!$checkSpam && !$welcome && !$away) {
+            return;
+        }
+        [$count, $hours] = ChatSettings::history($conversationId, $senderId);
+        $ownerWrote = Message::hasFrom($conversationId, $ownerId);
+
+        if ($checkSpam) {
+            if ($ownerWrote || $count > 5 || $hours >= 24 || User::follows($ownerId, $senderId)) {
+                $state = ChatSettings::SPAM_NO;
+            } elseif (ChatSettings::spamScore($senderId, $forwarded, $plain) >= 3) {
+                $state = ChatSettings::SPAM_YES;
+            }
+            if ($state !== ChatSettings::SPAM_UNKNOWN) {
+                ChatSettings::setSpam($conversationId, $ownerId, $state);
+            }
+        }
+        if ($state === ChatSettings::SPAM_YES || $context === 'story_reaction' || (!$welcome && !$away)) {
+            return;
+        }
+        $owner = User::findActiveById($ownerId);
+        if ($owner === null || Conversation::cannotMessage($ownerId, User::findActiveById($senderId), $conversationId) !== null) {
+            return;
+        }
+        try {
+            Guard::verifiedEmail($owner);
+            Guard::assertAllowed($owner, 'messages');
+        } catch (ActionError) {
+            return;
+        }
+        if ($welcome && $count === 1 && !$ownerWrote && ChatSettings::claimWelcome($conversationId, $ownerId)) {
+            ChatSettings::autoReply($conversationId, $ownerId, $settings['welcome_text']);
+        }
+        if ($away && ChatSettings::claimAway($conversationId, $ownerId)) {
+            ChatSettings::autoReply($conversationId, $ownerId, $settings['away_text']);
+        }
+    }
+
+    /** Guarda los ajustes de chat de la cuenta (solo cambia lo enviado). */
+    public static function saveChatSettings(array $user, array $changes): array
+    {
+        $uid = (int) $user['id'];
+        $settings = ChatSettings::of($uid);
+        foreach (['block_spam', 'welcome_enabled', 'away_enabled'] as $key) {
+            if (isset($changes[$key])) {
+                $settings[$key] = (bool) $changes[$key];
+            }
+        }
+        foreach (['welcome', 'away'] as $kind) {
+            $key = $kind . '_text';
+            if (array_key_exists($key, $changes)) {
+                $text = Guard::cleanText((string) $changes[$key]);
+                if (mb_strlen($text) > ChatSettings::TEXT_MAX) {
+                    throw ActionError::field($key, t('El mensaje no puede superar los {n} caracteres.', ['n' => ChatSettings::TEXT_MAX]));
+                }
+                $settings[$key] = $text;
+            }
+            if ($settings[$kind . '_enabled'] && $settings[$key] === '') {
+                throw ActionError::field($key, 'Escribe el texto del mensaje automático.');
+            }
+        }
+        $writesReply = (!empty($changes['welcome_enabled']) || !empty($changes['away_enabled']))
+            || (array_key_exists('welcome_text', $changes) && $settings['welcome_enabled'])
+            || (array_key_exists('away_text', $changes) && $settings['away_enabled']);
+        if ($writesReply) {
+            Guard::verifiedEmail($user);
+            Guard::assertAllowed($user, 'messages');
+        }
+        self::action($uid);
+        ChatSettings::save($uid, $settings);
+        return $settings;
     }
 
     /** La mascota de racha no debe tumbar el chat si falla la BD o falta una migración. */
@@ -374,7 +479,7 @@ final class MessageService
         Guard::rateLimit('message_send', $rateKey, 'Enviaste muchos mensajes seguidos. Espera un momento.');
         RateLimit::hit('message_send', $rateKey);
 
-        [$conversationId, $messageId] = Conversation::send($uid, $authorId, $conversationId, $body, null, (int) $story['id']);
+        [$conversationId, $messageId] = self::deliver($uid, $authorId, $conversationId, $body, null, (int) $story['id']);
         return ['conversation_id' => $conversationId, 'message_id' => $messageId, 'story' => $story];
     }
 
@@ -415,7 +520,7 @@ final class MessageService
             if (Conversation::cannotMessage($uid, User::findActiveById($authorId), $conversationId) === null
                 && !RateLimit::tooManyAttempts('message_send', $rateKey)) {
                 RateLimit::hit('message_send', $rateKey);
-                [, $messageId] = Conversation::send($uid, $authorId, $conversationId, $emoji, null, $storyId, null, null, ['context' => 'story_reaction']);
+                [, $messageId] = self::deliver($uid, $authorId, $conversationId, $emoji, null, $storyId, null, null, ['context' => 'story_reaction']);
             }
         }
         return ['reaction' => $emoji, 'story' => $story, 'message_id' => $messageId];
@@ -456,7 +561,7 @@ final class MessageService
         Guard::rateLimit('message_send', $rateKey, 'Enviaste muchos mensajes seguidos. Espera un momento.');
         RateLimit::hit('message_send', $rateKey);
 
-        [$conversationId, $messageId] = Conversation::send($uid, $authorId, $conversationId, $body, null, null, null, null, [
+        [$conversationId, $messageId] = self::deliver($uid, $authorId, $conversationId, $body, null, null, null, null, [
             'context'   => 'note_reply',
             'note_text' => (string) $note['body'],
         ]);
@@ -666,7 +771,7 @@ final class MessageService
                 }
             }
             try {
-                [$cid] = Conversation::send($uid, (int) $recipient['id'], $conversationId, $message['body'], $media, null, null, $gif, [
+                [$cid] = self::deliver($uid, (int) $recipient['id'], $conversationId, $message['body'], $media, null, null, $gif, [
                     'forwarded'      => true,
                     'location'       => $location,
                     'shared_post_id' => !empty($message['shared_post_id']) ? (int) $message['shared_post_id'] : null,
@@ -710,7 +815,7 @@ final class MessageService
                 }
             }
             try {
-                [$cid] = Conversation::send($uid, null, $gid, $message['body'], $media, null, null, $gif, [
+                [$cid] = self::deliver($uid, null, $gid, $message['body'], $media, null, null, $gif, [
                     'forwarded'      => true,
                     'location'       => $location,
                     'shared_post_id' => !empty($message['shared_post_id']) ? (int) $message['shared_post_id'] : null,
@@ -835,7 +940,7 @@ final class MessageService
         return $message;
     }
 
-    public const BULK_ACTIONS = ['pin', 'unpin', 'mute', 'unmute', 'read', 'favorite', 'unfavorite', 'clear', 'delete', 'private', 'unprivate'];
+    public const BULK_ACTIONS = ['pin', 'unpin', 'mute', 'unmute', 'read', 'favorite', 'unfavorite', 'clear', 'delete', 'private', 'unprivate', 'spam', 'unspam'];
 
     /**
      * Acciones de la bandeja sobre uno o varios chats propios: fijar (hasta app.chat.max_pinned_chats), silenciar,
@@ -857,6 +962,9 @@ final class MessageService
             $conversation = Conversation::findFor($id, $uid);
             if ($conversation === null || ($conversation['private'] && !$privateUnlocked && $action !== 'private')) {
                 throw ActionError::field('ids', 'Uno de los chats ya no existe o no participas en él.', 404);
+            }
+            if ($action === 'spam' && ($conversation['type'] === 'group' || Support::isAccount((int) $conversation['user']['id']))) {
+                throw ActionError::field('ids', 'Solo puedes marcar como spam los chats directos.');
             }
         }
         $count = count($ids);
@@ -903,6 +1011,14 @@ final class MessageService
                 return $action === 'favorite'
                     ? tn($count, 'Agregaste el chat a favoritos.', 'Agregaste los {n} chats a favoritos.')
                     : tn($count, 'Quitaste el chat de favoritos.', 'Quitaste los {n} chats de favoritos.');
+            case 'spam':
+            case 'unspam':
+                foreach ($ids as $id) {
+                    ChatSettings::setSpam($id, $uid, $action === 'spam' ? ChatSettings::SPAM_YES : ChatSettings::SPAM_NO);
+                }
+                return $action === 'spam'
+                    ? tn($count, 'El chat pasó a Spam.', 'Los {n} chats pasaron a Spam.')
+                    : tn($count, 'El chat volvió a tu bandeja.', 'Los {n} chats volvieron a tu bandeja.');
             case 'clear':
             case 'delete':
                 foreach ($ids as $id) {

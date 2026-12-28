@@ -144,7 +144,8 @@ class ChatBubble extends StatelessWidget {
             : Tx.accent);
     final p = m.payload;
     final text = ChatTranslation.instance.textFor(m);
-    final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null;
+    final autoReply = m.context == 'auto_reply' && !m.deleted;
+    final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null && !autoReply;
 
     final darkBubble = ixMine || (mine ? !ChatPalette.lightBubble(outBg) : Tx.isDark);
     final head = <Widget>[];
@@ -161,6 +162,16 @@ class ChatBubble extends StatelessWidget {
             ...[const SizedBox(width: 5), GroupRoleBadge(role: senderRole!, compact: true)]
           else if (senderIsAdmin)
             ...[const SizedBox(width: 5), const GroupRoleBadge(role: 'admin', compact: true)],
+        ]),
+      ));
+    }
+    if (autoReply) {
+      head.add(Padding(
+        padding: const EdgeInsets.only(bottom: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(CupertinoIcons.bolt_fill, size: 11, color: soft),
+          const SizedBox(width: 4),
+          Text(tr('Respuesta automática'), style: Tx.body(12, weight: FontWeight.w600, color: soft)),
         ]),
       ));
     }

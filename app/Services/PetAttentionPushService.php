@@ -86,7 +86,7 @@ final class PetAttentionPushService extends Model
                ON cp.conversation_id = p.conversation_id AND cp.user_id = u.user_id AND cp.left_at IS NULL
              WHERE p.status = 'active'
                AND COALESCE(u.pet_attention_push, 1) = 1
-               AND COALESCE(cp.is_muted, 0) = 0
+               AND COALESCE(cp.is_muted, 0) = 0 AND cp.spam_state <> 1
                AND EXISTS (SELECT 1 FROM push_devices pd WHERE pd.user_id = u.user_id)
                AND (
                  u.active_on IS NULL OR u.active_on < CURDATE()
