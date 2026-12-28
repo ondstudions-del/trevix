@@ -1166,7 +1166,9 @@ class _Stat extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.only(right: 8),
-          child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(16), rim: false, child: box) : box,
+          child: liquid
+              ? LiquidGlassPress(enabled: onTap != null, compress: true, child: LiquidGlass(borderRadius: BorderRadius.circular(16), rim: false, child: box))
+              : box,
         ),
       ),
     );

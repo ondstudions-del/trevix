@@ -15,6 +15,18 @@ class LiquidGlassScope extends InheritedWidget {
   bool updateShouldNotify(LiquidGlassScope oldWidget) => false;
 }
 
+/// Intensidad del toque sobre un cristal, para que la lente responda al dedo.
+class LiquidPressScope extends InheritedWidget {
+  const LiquidPressScope({super.key, required this.press, required super.child});
+
+  final Animation<double> press;
+
+  static Animation<double>? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<LiquidPressScope>()?.press;
+
+  @override
+  bool updateShouldNotify(LiquidPressScope oldWidget) => oldWidget.press != press;
+}
+
 /// Curva el contenido que pasa por detrás del cristal. Sin Impeller usa [fallback].
 class LiquidRefraction extends StatefulWidget {
   const LiquidRefraction({
@@ -97,6 +109,7 @@ class _LiquidRefractionState extends State<LiquidRefraction> {
       shader: shader,
       radius: widget.radius,
       dpr: MediaQuery.devicePixelRatioOf(context),
+      press: LiquidPressScope.of(context),
       child: widget.child,
     );
   }
@@ -107,21 +120,23 @@ class _RefractionFilter extends SingleChildRenderObjectWidget {
     required this.shader,
     required this.radius,
     required this.dpr,
+    required this.press,
     required super.child,
   });
 
   final ui.FragmentShader shader;
   final BorderRadius radius;
   final double dpr;
+  final Animation<double>? press;
 
   @override
   _RenderRefraction createRenderObject(BuildContext context) =>
-      _RenderRefraction(shader, radius, dpr);
+      _RenderRefraction(shader, radius, dpr, press);
 
   @override
   void updateRenderObject(
       BuildContext context, _RenderRefraction renderObject) {
-    renderObject.update(shader, radius, dpr);
+    renderObject.update(shader, radius, dpr, press);
   }
 }
 
@@ -148,17 +163,35 @@ class _RefractionLayer extends ContainerLayer {
 }
 
 class _RenderRefraction extends RenderProxyBox {
-  _RenderRefraction(this._shader, this._radius, this._dpr);
+  _RenderRefraction(this._shader, this._radius, this._dpr, this._press);
 
   ui.FragmentShader _shader;
   BorderRadius _radius;
   double _dpr;
+  Animation<double>? _press;
 
-  void update(ui.FragmentShader shader, BorderRadius radius, double dpr) {
+  void update(ui.FragmentShader shader, BorderRadius radius, double dpr, Animation<double>? press) {
     _shader = shader;
     _radius = radius;
     _dpr = dpr;
+    if (press != _press) {
+      if (attached) _press?.removeListener(markNeedsPaint);
+      _press = press;
+      if (attached) _press?.addListener(markNeedsPaint);
+    }
     markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _press?.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _press?.removeListener(markNeedsPaint);
+    super.detach();
   }
 
   @override
@@ -172,7 +205,8 @@ class _RenderRefraction extends RenderProxyBox {
     final k = _dpr * scale;
     final half = math.min(rect.width, rect.height) * _dpr / 2;
     double r(Radius value) => (value.x * k).clamp(0.0, half).toDouble();
-    final bezel = math.min(14.0 * k, half * .72);
+    final press = (_press?.value ?? 0).clamp(0.0, 1.2);
+    final bezel = math.min((16.0 + 4 * press) * k, half * .8);
     final values = <double>[
       rect.left * _dpr,
       rect.top * _dpr,
@@ -183,9 +217,10 @@ class _RenderRefraction extends RenderProxyBox {
       r(_radius.bottomRight),
       r(_radius.bottomLeft),
       bezel,
-      bezel * .85,
-      2.2 * _dpr,
+      bezel * (1.0 + .35 * press),
+      1.1 * _dpr,
       _dpr,
+      press.toDouble(),
     ];
     for (var i = 0; i < values.length; i++) {
       _shader.setFloat(i + 2, values[i]);

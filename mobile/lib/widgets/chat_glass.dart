@@ -67,7 +67,7 @@ class ChatGlass extends StatelessWidget {
     }
     final shape = borderRadius ?? BorderRadius.circular(radius);
     final contrast = Appearance.instance.highContrast;
-    final base = tint ?? Tx.alpha(Tx.isDark ? Tx.surface1 : Colors.white, Tx.isDark ? .30 : .38);
+    final base = tint ?? Tx.alpha(Tx.isDark ? Tx.surface1 : Colors.white, Tx.isDark ? .16 : .22);
     final fill = base.withValues(alpha: base.a * .75);
     return LiquidGlassPane(
       borderRadius: shape,

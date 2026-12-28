@@ -513,7 +513,7 @@ class SoftButton extends StatelessWidget {
       ),
     );
     return LiquidGlassPress(
-      compress: true,
+      compress: !liquid || expand,
       enabled: !loading && onPressed != null,
       child: liquid ? LiquidGlass(borderRadius: radius, child: button) : button,
     );
@@ -634,7 +634,7 @@ class PillChip extends StatelessWidget {
       ),
     );
     return LiquidGlassPress(
-      compress: true,
+      compress: !Appearance.instance.liquidGlass,
       child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
     );
   }
@@ -671,9 +671,10 @@ class Panel extends StatelessWidget {
       ),
     );
     if (!liquid) return panel;
+    final glass = LiquidGlass(borderRadius: BorderRadius.circular(Tx.radiusLg), child: panel);
     return Padding(
       padding: margin ?? EdgeInsets.zero,
-      child: LiquidGlass(borderRadius: BorderRadius.circular(Tx.radiusLg), child: panel),
+      child: onTap == null ? glass : LiquidGlassPress(compress: true, child: glass),
     );
   }
 }
@@ -715,7 +716,8 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
             else if (canPop && liquid)
               Padding(
                 padding: const EdgeInsets.only(left: 10, right: 8),
-                child: LiquidGlassPress(
+                child: LiquidGlassAppear(
+                  child: LiquidGlassPress(
                   child: ChatGlass(
                     tint: liquidTint,
                     radius: 20,
@@ -728,6 +730,7 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
                         child: const TxIcon(TxGlyph.back, size: 24, stroke: 2.2),
                       ),
                     ),
+                  ),
                   ),
                 ),
               )
@@ -763,7 +766,7 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: action is IconButton
-                      ? LiquidGlassPress(
+                      ? LiquidGlassAppear(delay: 60, child: LiquidGlassPress(
                           child: ChatGlass(
                     tint: liquidTint,
                             radius: 20,
@@ -779,8 +782,11 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
                               ),
                             ),
                           ),
-                        )
-                      : ChatGlass(radius: 20, refraction: true, tint: liquidTint, child: action),
+                        ))
+                      : LiquidGlassAppear(
+                          delay: 60,
+                          child: LiquidGlassPress(child: ChatGlass(radius: 20, refraction: true, tint: liquidTint, child: action)),
+                        ),
                 )
             else
               ...actions,

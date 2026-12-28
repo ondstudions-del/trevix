@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.26 (compilación de Android 245)
+- El vidrio líquido es más transparente y tiene animaciones más elásticas al tocarlo y al cambiar de pestaña.
+- Al tocar una imagen elegida para publicar se abre un editor sencillo para usarla como GIF o estática y cambiar su dirección.
+
 ## UNIVERSE 6.0.25 (compilación de Android 244)
 - El carrusel clásico ocupa siempre todo el ancho del feed y recuerda la foto en la que ibas.
 - El feed se desplaza sin saltos y carga antes las siguientes publicaciones y sus imágenes.

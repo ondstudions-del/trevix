@@ -4,12 +4,16 @@ uniform vec2 uSize;
 uniform vec4 uRect;
 uniform vec4 uRadii;
 uniform vec4 uParams;
+uniform float uPress;
 uniform sampler2D uTexture;
 
 out vec4 fragColor;
 
 vec4 sampleAt(vec2 px) {
   vec2 uv = clamp(px / uSize, vec2(0.0), vec2(1.0));
+#ifdef IMPELLER_TARGET_OPENGLES
+  uv.y = 1.0 - uv.y;
+#endif
   return texture(uTexture, uv);
 }
 
@@ -31,9 +35,11 @@ void main() {
 
   // Algunos pases entregan solo la zona recortada del cristal.
   if ((origin.x > 2.0 || origin.y > 2.0) &&
-      abs(uSize.x - extent.x) < 3.0 &&
-      abs(uSize.y - extent.y) < 3.0) {
-    origin = vec2(0.0);
+      ((abs(uSize.x - extent.x) < 3.0 && abs(uSize.y - extent.y) < 3.0) ||
+       origin.x + extent.x > uSize.x + 3.0 || origin.y + extent.y > uSize.y + 3.0)) {
+    if (uSize.x >= extent.x - 3.0 && uSize.y >= extent.y - 3.0 && uSize.x - extent.x < 64.0 && uSize.y - extent.y < 64.0) {
+      origin = max((uSize - extent) * 0.5, vec2(0.0));
+    }
   }
 
   vec2 halfSize = extent * 0.5;
@@ -52,7 +58,7 @@ void main() {
   vec2 n = grad / max(length(grad), 0.0001);
 
   // Lente suave en el centro y curvatura más fuerte hacia el borde.
-  vec2 lens = -p * 0.045;
+  vec2 lens = -p * (0.03 + 0.06 * uPress);
   vec2 offset = lens - n * bend * uParams.y;
   vec2 at = px + offset;
 
@@ -77,7 +83,7 @@ void main() {
 
   float light = dot(n, normalize(vec2(-0.7, -0.7)));
   float specular = pow(max(light, 0.0), 3.0) + 0.65 * pow(max(-light, 0.0), 3.0);
-  color += vec3(1.0) * specular * bend * bend * 0.16;
+  color += vec3(1.0) * specular * bend * bend * (0.14 + 0.12 * uPress);
 
   vec4 glass = vec4(clamp(color, 0.0, 1.0), max(c.a, original.a));
   fragColor = mix(glass, original, step(1.0001, d));

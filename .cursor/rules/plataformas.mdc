@@ -7,6 +7,8 @@ alwaysApply: true
 
 Los cambios se aplican **principalmente** en la app móvil (**iOS** y **Android**).
 
+**Paridad iOS y Android:** todo cambio pensado para iOS se implementa también en Android, y todo cambio pensado para Android se implementa también en iOS. Las funciones, el diseño y las animaciones van en el código compartido de `mobile/lib`. Las diferencias por plataforma se limitan a lo que exige el sistema (permisos, cámara, notificaciones, pagos) y deben ofrecer la misma función en ambas.
+
 La **web** (PHP en treviix.app) solo se toca **si lo requiere** la función (API, modelos, migraciones, pantallas web). Si el cambio es solo de UI/flujo de la app Flutter, no hace falta tocar la web.
 
 ## Despliegue servidor (obligatorio)

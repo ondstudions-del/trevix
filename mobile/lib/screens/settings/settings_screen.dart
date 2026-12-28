@@ -638,7 +638,7 @@ class _QuickPill extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
+      child: liquid ? LiquidGlassPress(child: LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip)) : chip,
     );
   }
 }

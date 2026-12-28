@@ -14,7 +14,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trevix/core/live_gif.dart';
 import 'package:trevix/core/nav.dart';
 import 'package:trevix/core/network.dart';
+import 'package:trevix/core/post_image_edit.dart';
 import 'package:trevix/core/session.dart';
+import 'package:trevix/screens/post/post_image_editor.dart';
 import 'package:trevix/models/models.dart';
 import 'package:trevix/widgets/common.dart';
 import 'package:trevix/widgets/media.dart';
@@ -243,6 +245,66 @@ void main() {
     expect(gif.numFrames, 4);
     expect(gif.width, 480);
     expect(gif.loopCount, 0);
+  });
+
+  test('el editor gira fotos y GIF conservando la animación', () {
+    final src = img.Image(width: 40, height: 20, numChannels: 4);
+    img.fill(src, color: img.ColorRgba8(0, 0, 255, 255));
+    img.fillRect(src, x1: 0, y1: 0, x2: 9, y2: 19, color: img.ColorRgba8(255, 0, 0, 255));
+    final rgba = src.getBytes(order: img.ChannelOrder.rgba);
+    final right = img.decodeJpg(PostImageEdit.encodeStill(Uint8List.fromList(rgba), 40, 20, 1))!;
+    expect((right.width, right.height), (20, 40));
+    expect(right.getPixel(10, 2).r, greaterThan(200));
+    final left = img.decodeJpg(PostImageEdit.encodeStill(Uint8List.fromList(rgba), 40, 20, 3))!;
+    expect(left.getPixel(10, 37).r, greaterThan(200));
+
+    final encoder = img.GifEncoder(repeat: 0, numColors: 16);
+    for (var i = 0; i < 3; i++) {
+      final f = img.Image(width: 30, height: 20);
+      img.fill(f, color: img.ColorRgb8(i * 100, 50, 100));
+      encoder.addFrame(f, duration: 10);
+    }
+    final gif = img.decodeGif(PostImageEdit.rotateGif(encoder.finish()!, 1)!)!;
+    expect(gif.numFrames, 3);
+    expect((gif.width, gif.height), (20, 30));
+    expect(gif.frames.first.frameDuration, 100);
+  });
+
+  testWidgets('el editor de imagen cambia entre GIF y estática y gira la foto', (tester) async {
+    phone(tester);
+    final dir = Directory.systemTemp.createTempSync('postedit');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final still = File('${dir.path}/a.jpg')..writeAsBytesSync(img.encodeJpg(img.Image(width: 40, height: 20)));
+    final gif = File('${dir.path}/a.gif')..writeAsBytesSync(img.encodeGif(img.Image(width: 40, height: 20)));
+    PostImageResult? result;
+    await tester.pumpWidget(app(Builder(
+      builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () async {
+            result = await push<PostImageResult>(
+              context,
+              PostImageEditor(edit: PostImageEdit(still: still.path, gif: gif.path), maxBytes: 8 << 20),
+            );
+          },
+          child: const Text('abrir'),
+        ),
+      ),
+    )));
+    await tester.tap(find.text('abrir'));
+    await settle(tester);
+    expect(find.text('GIF'), findsOneWidget);
+    await tester.tap(find.text('Estática'));
+    await tester.tap(find.text('Derecha'));
+    await settle(tester);
+    expect(tester.widget<RotatedBox>(find.byType(RotatedBox).last).quarterTurns, 1);
+    await tester.tap(find.text('Arriba'));
+    await settle(tester);
+    await tester.tap(find.text('Listo'));
+    await settle(tester);
+    expect(result?.path, still.path);
+    expect(result?.edit.animated, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 }
 

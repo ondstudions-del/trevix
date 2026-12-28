@@ -264,8 +264,9 @@ Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
   return LiquidGlassPane(
     borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     sigma: 10,
+    frosted: true,
     child: ColoredBox(
-      color: Tx.alpha(Tx.surface1, Tx.isDark ? .82 : .88),
+      color: Tx.alpha(Tx.surface1, Appearance.instance.highContrast ? .9 : (Tx.isDark ? .58 : .62)),
       child: Padding(padding: padding, child: child),
     ),
   );

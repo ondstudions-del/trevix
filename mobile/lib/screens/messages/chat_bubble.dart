@@ -507,7 +507,7 @@ class ChatBubble extends StatelessWidget {
     final liquid = Appearance.instance.liquidGlass && style != 'outline' && !highlight && !bare && !Appearance.instance.highContrast;
     // Conserva el contraste del texto cuando el fondo del chat es distinto del tema.
     final mismatched = onWallpaper != Tx.isDark;
-    final liquidAlpha = mismatched ? .70 : .54;
+    final liquidAlpha = mismatched ? .62 : .42;
     final bubbleColor = switch (style) {
       'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
       _ when liquid => Tx.alpha(baseBubbleColor, liquidAlpha),

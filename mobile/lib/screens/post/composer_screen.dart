@@ -35,6 +35,8 @@ import '../../widgets/format_bar.dart';
 import '../../widgets/upload_progress.dart';
 import '../../core/video_tools.dart';
 import '../../core/live_gif.dart';
+import '../../core/post_image_edit.dart';
+import 'post_image_editor.dart';
 import '../../widgets/gif_picker.dart';
 import '../../widgets/media.dart';
 import '../../widgets/mention_field.dart';
@@ -116,6 +118,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
   late String _visibility = widget.edit?.visibility ?? 'public';
   late Community? _community = widget.community;
   final List<XFile> _images = [];
+  /// Versiones y dirección de cada imagen, por la ruta que se muestra ahora.
+  final Map<String, PostImageEdit> _imageEdits = {};
   /// Medios ya publicados al editar (se pueden quitar; solo se permiten añadir fotos nuevas).
   late final List<Media> _existingMedia = List<Media>.from(widget.edit?.media ?? const []);
   final Set<int> _removedMediaIds = {};
@@ -632,7 +636,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
     try {
       for (final e in items) {
         final live = e.livePath;
-        paths.add(live == null ? e.path : (await LiveGif.fromClip(live, maxBytes: maxImage) ?? e.path));
+        final gif = live == null ? null : await LiveGif.fromClip(live, maxBytes: maxImage);
+        if (gif != null) _imageEdits[gif] = PostImageEdit(still: e.path, gif: gif);
+        paths.add(gif ?? e.path);
       }
     } finally {
       if (mounted) {
@@ -642,6 +648,25 @@ class _ComposerScreenState extends State<ComposerScreen> {
         });
       }
     }
+  }
+
+  Future<void> _editImage(XFile image) async {
+    if (_busy || _preparingGif) return;
+    FocusScope.of(context).unfocus();
+    final edit = _imageEdits[image.path] ?? PostImageEdit.fromPath(image.path);
+    final result = await push<PostImageResult>(
+      context,
+      PostImageEditor(edit: edit, maxBytes: context.read<AppState>().limit('image_max_bytes', 8 * 1024 * 1024)),
+      fullscreen: true,
+    );
+    if (result == null || !mounted) return;
+    final i = _images.indexOf(image);
+    if (i < 0) return;
+    setState(() {
+      _imageEdits.remove(image.path);
+      _imageEdits[result.path] = result.edit;
+      _images[i] = XFile(result.path);
+    });
   }
 
   Future<void> _setVideoPath(String path, {String? poster, double? seconds, int? maxBytes}) async {
@@ -1888,8 +1913,26 @@ class _ComposerScreenState extends State<ComposerScreen> {
         ),
       for (var i = 0; i < _images.length; i++)
         _Thumb(
-          child: Image.file(File(_images[i].path), fit: BoxFit.cover, gaplessPlayback: true),
-          onRemove: () => setState(() => _images.removeAt(i)),
+          onTap: () => _editImage(_images[i]),
+          child: Stack(fit: StackFit.expand, children: [
+            Image.file(File(_images[i].path), fit: BoxFit.cover, gaplessPlayback: true),
+            Positioned(
+              left: 6,
+              bottom: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(color: Colors.black.withAlpha(150), borderRadius: BorderRadius.circular(10)),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(CupertinoIcons.pencil, color: Colors.white, size: 12),
+                  if (PostImageEdit.isGif(_images[i].path)) ...[
+                    const SizedBox(width: 3),
+                    Text('GIF', style: TxDark.body(10.5, weight: FontWeight.w700, color: Colors.white)),
+                  ],
+                ]),
+              ),
+            ),
+          ]),
+          onRemove: () => setState(() => _imageEdits.remove(_images.removeAt(i).path)),
         ),
       if (_video != null)
         _Thumb(

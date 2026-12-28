@@ -11,7 +11,7 @@ import 'liquid_refraction.dart';
 /// Vidrio líquido TREVIX: el contenido de detrás sigue reconociéndose a través del cristal.
 ImageFilter liquidGlassFilter({double sigma = 10}) {
   // Un desenfoque muy alto aplana el fondo y hace que el cristal parezca sólido.
-  final clear = math.min(sigma, 10.0) * (Appearance.instance.highContrast ? 1.0 : .8);
+  final clear = math.min(sigma, 10.0) * (Appearance.instance.highContrast ? 1.0 : .45);
   return ImageFilter.compose(
     outer: ImageFilter.blur(sigmaX: clear, sigmaY: clear, tileMode: TileMode.mirror),
     inner: const ColorFilter.matrix(<double>[
@@ -35,7 +35,11 @@ class LiquidGlassPane extends StatelessWidget {
     this.rim = true,
     this.refraction = false,
     this.backdrop = true,
+    this.frosted = false,
   });
+
+  /// Desenfoque más marcado para hojas con mucho texto.
+  final bool frosted;
 
   final Widget child;
   final BorderRadius borderRadius;
@@ -54,13 +58,14 @@ class LiquidGlassPane extends StatelessWidget {
     final dark = Tx.isDark;
     final contrast = Appearance.instance.highContrast;
     final content = padding == null ? child : Padding(padding: padding!, child: child);
+    final press = contrast ? null : LiquidPressScope.of(context);
     final surface = CustomPaint(
-      painter: _GlassLensPainter(radius: borderRadius, dark: dark, contrast: contrast),
-      foregroundPainter: rim ? _GlassRimPainter(radius: borderRadius, dark: dark, rimTop: rimTop) : null,
+      painter: _GlassLensPainter(radius: borderRadius, dark: dark, contrast: contrast, press: press),
+      foregroundPainter: rim ? _GlassRimPainter(radius: borderRadius, dark: dark, rimTop: rimTop, press: press) : null,
       child: LiquidGlassScope(child: content),
     );
     if (!backdrop) return surface;
-    final filter = liquidGlassFilter(sigma: sigma);
+    final filter = frosted ? ImageFilter.blur(sigmaX: 18, sigmaY: 18, tileMode: TileMode.mirror) : liquidGlassFilter(sigma: sigma);
     return ClipRRect(
       borderRadius: borderRadius,
       child: refraction
@@ -71,11 +76,12 @@ class LiquidGlassPane extends StatelessWidget {
 }
 
 class _GlassLensPainter extends CustomPainter {
-  const _GlassLensPainter({required this.radius, required this.dark, required this.contrast});
+  _GlassLensPainter({required this.radius, required this.dark, required this.contrast, this.press}) : super(repaint: press);
 
   final BorderRadius radius;
   final bool dark;
   final bool contrast;
+  final Animation<double>? press;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -100,17 +106,18 @@ class _GlassLensPainter extends CustomPainter {
           end: Alignment.bottomRight,
           stops: const [0, .28, .55, .82, 1],
           colors: [
-            Tx.alpha(Colors.white, dark ? .09 : .22),
-            Tx.alpha(Colors.white, dark ? .015 : .04),
+            Tx.alpha(Colors.white, dark ? .07 : .16),
+            Tx.alpha(Colors.white, dark ? .01 : .03),
             Tx.alpha(Colors.white, 0),
-            Tx.alpha(Colors.white, dark ? .01 : .025),
-            Tx.alpha(Colors.white, dark ? .06 : .16),
+            Tx.alpha(Colors.white, dark ? .01 : .02),
+            Tx.alpha(Colors.white, dark ? .05 : .12),
           ],
         ).createShader(rect),
     );
 
     // Grosor interior de la lente, difuminado hacia dentro.
-    final thickness = math.min(7.0, size.shortestSide * .16);
+    final glow = (press?.value ?? 0).clamp(0.0, 1.0);
+    final thickness = math.min(6.0 + 2 * glow, size.shortestSide * .15);
     canvas.drawRRect(
       shape.inflate(thickness * .35),
       Paint()
@@ -122,10 +129,10 @@ class _GlassLensPainter extends CustomPainter {
           end: Alignment.bottomRight,
           stops: const [0, .35, .65, 1],
           colors: [
-            Tx.alpha(Colors.white, dark ? .34 : .75),
-            Tx.alpha(Colors.white, dark ? .02 : .08),
-            Tx.alpha(Colors.white, dark ? .02 : .08),
-            Tx.alpha(Colors.white, dark ? .24 : .55),
+            Tx.alpha(Colors.white, (dark ? .28 : .62) + .15 * glow),
+            Tx.alpha(Colors.white, dark ? .02 : .06),
+            Tx.alpha(Colors.white, dark ? .02 : .06),
+            Tx.alpha(Colors.white, (dark ? .20 : .45) + .12 * glow),
           ],
         ).createShader(rect),
     );
@@ -134,15 +141,16 @@ class _GlassLensPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GlassLensPainter oldDelegate) =>
-      oldDelegate.radius != radius || oldDelegate.dark != dark || oldDelegate.contrast != contrast;
+      oldDelegate.radius != radius || oldDelegate.dark != dark || oldDelegate.contrast != contrast || oldDelegate.press != press;
 }
 
 class _GlassRimPainter extends CustomPainter {
-  const _GlassRimPainter({required this.radius, required this.dark, required this.rimTop});
+  _GlassRimPainter({required this.radius, required this.dark, required this.rimTop, this.press}) : super(repaint: press);
 
   final BorderRadius radius;
   final bool dark;
   final bool rimTop;
+  final Animation<double>? press;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -163,12 +171,14 @@ class _GlassRimPainter extends CustomPainter {
           ..color = Tx.alpha(Tx.text, .13),
       );
     }
+    final glow = (press?.value ?? 0).clamp(0.0, 1.0);
     final rim = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
+      ..strokeWidth = 1.2 + .5 * glow
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
+        transform: GradientRotation(glow * .9),
         stops: const [0, .22, .48, .72, 1],
         colors: [
           Tx.alpha(Colors.white, dark ? .88 : 1),
@@ -184,7 +194,7 @@ class _GlassRimPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GlassRimPainter oldDelegate) =>
-      oldDelegate.radius != radius || oldDelegate.dark != dark || oldDelegate.rimTop != rimTop;
+      oldDelegate.radius != radius || oldDelegate.dark != dark || oldDelegate.rimTop != rimTop || oldDelegate.press != press;
 }
 
 /// Vidrio líquido en botones, chips y secciones. Apagado, deja el hijo tal cual.
@@ -248,8 +258,8 @@ class _LiquidGlassPressState extends State<LiquidGlassPress> with TickerProvider
   Offset _start = Offset.zero;
   Offset _touch = Offset.zero;
 
-  static const _downSpring = SpringDescription(mass: 1, stiffness: 420, damping: 30);
-  static const _upSpring = SpringDescription(mass: 1, stiffness: 280, damping: 17);
+  static const _downSpring = SpringDescription(mass: 1, stiffness: 520, damping: 26);
+  static const _upSpring = SpringDescription(mass: 1, stiffness: 260, damping: 13);
 
   void _to(AnimationController c, double target, SpringDescription spring) {
     c.animateWith(SpringSimulation(spring, c.value, target, c.velocity,
@@ -267,18 +277,20 @@ class _LiquidGlassPressState extends State<LiquidGlassPress> with TickerProvider
   void _move(PointerMoveEvent e) {
     if (e.pointer != _pointer) return;
     final d = e.position - _start;
-    if (d.distance > 36) {
+    if (d.distance > 48) {
       _release();
       return;
     }
     _touch = e.localPosition;
-    _x.value = d.dx * .18;
-    _y.value = d.dy * .18;
+    _x.value = d.dx * .24;
+    _y.value = d.dy * .24;
   }
 
-  void _release() {
+  void _release({bool tap = false}) {
     if (_pointer == null) return;
     _pointer = null;
+    // Un toque rápido también muestra el rebote completo.
+    if (tap && Appearance.instance.liquidGlass && _press.value < .7) _press.value = .7;
     _to(_press, 0, _upSpring);
     _to(_x, 0, _upSpring);
     _to(_y, 0, _upSpring);
@@ -302,20 +314,20 @@ class _LiquidGlassPressState extends State<LiquidGlassPress> with TickerProvider
       onPointerDown: _down,
       onPointerMove: _move,
       onPointerUp: (e) {
-        if (e.pointer == _pointer) _release();
+        if (e.pointer == _pointer) _release(tap: (e.position - _start).distance < 12);
       },
       onPointerCancel: (e) {
         if (e.pointer == _pointer) _release();
       },
       child: AnimatedBuilder(
         animation: _motion,
-        child: widget.child,
+        child: glass ? LiquidPressScope(press: _press, child: widget.child) : widget.child,
         builder: (context, child) {
           final p = _press.value;
           final compress = widget.compress || !glass;
-          final sx = compress ? 1 - .035 * p : 1 + .10 * p;
-          final sy = compress ? 1 - .045 * p : 1 + .075 * p;
-          final stretch = glass ? (_x.value.abs() / 180).clamp(0.0, .04) : 0.0;
+          final sx = compress ? 1 - (glass ? .05 : .035) * p : 1 + .14 * p;
+          final sy = compress ? 1 - (glass ? .065 : .045) * p : 1 + .11 * p;
+          final stretch = glass ? (_x.value.abs() / 120).clamp(0.0, .07) : 0.0;
           return Transform(
             alignment: Alignment.center,
             transform: Matrix4.identity()
@@ -331,6 +343,46 @@ class _LiquidGlassPressState extends State<LiquidGlassPress> with TickerProvider
         },
       ),
     );
+  }
+}
+
+/// Aparición elástica de una gota de cristal. Solo escala, para no romper el filtro del fondo.
+class LiquidGlassAppear extends StatefulWidget {
+  const LiquidGlassAppear({super.key, required this.child, this.delay = 0});
+
+  final Widget child;
+  final int delay;
+
+  @override
+  State<LiquidGlassAppear> createState() => _LiquidGlassAppearState();
+}
+
+class _LiquidGlassAppearState extends State<LiquidGlassAppear> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: Duration(milliseconds: 420 + widget.delay));
+  late final Animation<double> _scale = Tween(begin: .72, end: 1.0).animate(
+    CurvedAnimation(parent: _c, curve: Interval(widget.delay / (420 + widget.delay), 1, curve: Curves.easeOutBack)),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (Appearance.instance.liquidGlass && !Appearance.instance.reduceMotion) {
+      _c.forward();
+    } else {
+      _c.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Appearance.instance.liquidGlass || Appearance.motionReduced(context)) return widget.child;
+    return ScaleTransition(scale: _scale, child: widget.child);
   }
 }
 
@@ -354,7 +406,7 @@ class _TouchLightPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           colors: [
-            Tx.alpha(Colors.white, (Tx.isDark ? .16 : .28) * intensity),
+            Tx.alpha(Colors.white, (Tx.isDark ? .22 : .34) * intensity),
             Tx.alpha(Colors.white, 0),
           ],
         ).createShader(Rect.fromCircle(center: position, radius: light)),

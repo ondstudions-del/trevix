@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -426,40 +427,7 @@ class _GlassNav extends StatelessWidget {
     // Una lente transparente se desliza hasta la pestaña seleccionada.
     final liquidTabs = Stack(children: [
       Positioned.fill(
-        child: IgnorePointer(
-          child: LayoutBuilder(builder: (context, constraints) {
-            final width = constraints.maxWidth / 5;
-            final selected = index.clamp(0, 4);
-            return Stack(children: [
-              AnimatedPositioned(
-                duration: reduced ? Duration.zero : const Duration(milliseconds: 340),
-                curve: Curves.easeOutCubic,
-                left: width * selected + 6,
-                top: 5,
-                bottom: 5,
-                width: (width - 12).clamp(0.0, double.infinity),
-                child: AnimatedOpacity(
-                  duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
-                  opacity: selected == 2 ? 0 : 1,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(23),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Tx.alpha(Colors.white, (Tx.isDark ? .16 : .48) * (Appearance.instance.highContrast ? 1 : .75)),
-                          Tx.alpha(Tx.purple500, Tx.isDark ? .10 : .08),
-                        ],
-                      ),
-                      border: Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .20 : .65), width: .8),
-                    ),
-                  ),
-                ),
-              ),
-            ]);
-          }),
-        ),
+        child: IgnorePointer(child: _NavLens(index: index.clamp(0, 4), reduced: reduced)),
       ),
       tabs,
     ]);
@@ -529,6 +497,79 @@ class _GlassNav extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Gota de cristal que viaja entre pestañas estirándose en el camino.
+class _NavLens extends StatefulWidget {
+  const _NavLens({required this.index, required this.reduced});
+
+  final int index;
+  final bool reduced;
+
+  @override
+  State<_NavLens> createState() => _NavLensState();
+}
+
+class _NavLensState extends State<_NavLens> with SingleTickerProviderStateMixin {
+  late final AnimationController _pos = AnimationController.unbounded(vsync: this, value: widget.index.toDouble());
+  static const _spring = SpringDescription(mass: 1, stiffness: 240, damping: 19);
+
+  @override
+  void didUpdateWidget(covariant _NavLens old) {
+    super.didUpdateWidget(old);
+    if (old.index == widget.index) return;
+    final target = widget.index.toDouble();
+    if (widget.reduced) {
+      _pos.value = target;
+    } else {
+      _pos.animateWith(SpringSimulation(_spring, _pos.value, target, _pos.velocity, tolerance: const Tolerance(distance: .002, velocity: .02)));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pos.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lens = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(23),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Tx.alpha(Colors.white, (Tx.isDark ? .16 : .48) * (Appearance.instance.highContrast ? 1 : .6)),
+            Tx.alpha(Tx.purple500, Tx.isDark ? .08 : .06),
+          ],
+        ),
+        border: Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .24 : .7), width: .9),
+      ),
+    );
+    return LayoutBuilder(builder: (context, box) {
+      final slot = box.maxWidth / 5;
+      final width = (slot - 12).clamp(0.0, double.infinity);
+      return AnimatedBuilder(
+        animation: _pos,
+        child: AnimatedOpacity(
+          duration: widget.reduced ? Duration.zero : const Duration(milliseconds: 180),
+          opacity: widget.index == 2 ? 0 : 1,
+          child: lens,
+        ),
+        builder: (context, child) {
+          final stretch = _pos.isAnimating ? (_pos.velocity.abs() * .06).clamp(0.0, .45) : 0.0;
+          final w = width * (1 + stretch);
+          final inset = 5 + 5 * stretch;
+          final center = slot * (_pos.value + .5);
+          return Stack(clipBehavior: Clip.none, children: [
+            Positioned(left: center - w / 2, top: inset, bottom: inset, width: w, child: child!),
+          ]);
+        },
+      );
+    });
   }
 }
 
@@ -646,6 +687,6 @@ class _CreateTile extends StatelessWidget {
       ),
     );
     if (!liquid) return tile;
-    return LiquidGlass(borderRadius: radius, sigma: 28, child: tile);
+    return LiquidGlassPress(compress: true, child: LiquidGlass(borderRadius: radius, sigma: 28, child: tile));
   }
 }

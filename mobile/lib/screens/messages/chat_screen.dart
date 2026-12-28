@@ -2434,8 +2434,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Color? _headerTint(String wallpaper) {
     final lightForeground = ChatWallpaper.usesLightForeground(wallpaper);
-    if (!Tx.isDark && lightForeground) return Tx.alpha(Colors.white, .78);
-    if (Tx.isDark && !lightForeground) return Tx.alpha(Tx.surface1, .78);
+    if (!Tx.isDark && lightForeground) return Tx.alpha(Colors.white, .62);
+    if (Tx.isDark && !lightForeground) return Tx.alpha(Tx.surface1, .62);
     return null;
   }
 

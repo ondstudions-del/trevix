@@ -358,17 +358,23 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
       transparent: Appearance.instance.liquidGlass,
       leading: const Padding(padding: EdgeInsets.only(left: 16, right: 8), child: Wordmark(size: 30, gradientText: true)),
       actions: [
-        IconBadgeButton(glyph: TxGlyph.reels, liquidGlass: true, onTap: () => openReels(context)),
-        Semantics(
-          label: tr('Buscar personas, grupos o comunidades'),
-          button: true,
-          child: IconBadgeButton(glyph: TxGlyph.search, liquidGlass: true, onTap: () => push(context, const SearchScreen())),
+        LiquidGlassAppear(child: IconBadgeButton(glyph: TxGlyph.reels, liquidGlass: true, onTap: () => openReels(context))),
+        LiquidGlassAppear(
+          delay: 50,
+          child: Semantics(
+            label: tr('Buscar personas, grupos o comunidades'),
+            button: true,
+            child: IconBadgeButton(glyph: TxGlyph.search, liquidGlass: true, onTap: () => push(context, const SearchScreen())),
+          ),
         ),
-        IconBadgeButton(
-          glyph: TxGlyph.send,
-          liquidGlass: true,
-          count: msgCount,
-          onTap: () => push(context, const InboxScreen()),
+        LiquidGlassAppear(
+          delay: 100,
+          child: IconBadgeButton(
+            glyph: TxGlyph.send,
+            liquidGlass: true,
+            count: msgCount,
+            onTap: () => push(context, const InboxScreen()),
+          ),
         ),
       ],
     );
@@ -720,9 +726,10 @@ class _FeedTabChip extends StatelessWidget {
       ),
       child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
     );
-    return GestureDetector(
+    final body = GestureDetector(
       onTap: onTap,
       child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
     );
+    return Appearance.instance.liquidGlass ? LiquidGlassPress(child: body) : body;
   }
 }
