@@ -205,11 +205,14 @@ class MediaGallery extends StatefulWidget {
   /// En el feed, el video se reproduce en silencio mientras la publicación está a la vista.
   final bool autoplay;
 
-  /// Marco admitido: de 9:16 (vertical) a 2.39:1 (cine).
-  static const minFrame = 9 / 16, maxFrame = 2.39;
+  /// Marco admitido para una sola pieza: de 1:2 (vertical) a 3:1 (panorámica).
+  static const minFrame = .5, maxFrame = 3.0;
 
-  /// Tope de alto proporcional a la pantalla.
-  static double feedMaxHeight(BuildContext context) => (MediaQuery.sizeOf(context).height * .68).clamp(320.0, 720.0).toDouble();
+  /// Marco común del carrusel: de 3:4 a 1.91:1.
+  static const minCarousel = .75, maxCarousel = 1.91;
+
+  /// Topes de alto compactos del feed y de las publicaciones compartidas.
+  static const feedMaxHeight = 400.0, sharedMaxHeight = 320.0;
 
   @override
   State<MediaGallery> createState() => _MediaGalleryState();
@@ -217,8 +220,7 @@ class MediaGallery extends StatefulWidget {
 
 class _MediaGalleryState extends State<MediaGallery> {
   int _index = 0;
-  final _scroll = ScrollController();
-  List<double> _starts = const [];
+  late final PageController _pages = PageController(viewportFraction: 0.86);
 
   /// Proporción real de imágenes y videos sin medidas en el servidor, por URL.
   static final Map<String, double> _measured = {};
@@ -228,8 +230,7 @@ class _MediaGalleryState extends State<MediaGallery> {
   void initState() {
     super.initState();
     DataSaver.instance.addListener(_saverChanged);
-    _scroll.addListener(_onScroll);
-    _measureAll();
+    _measureFirst();
   }
 
   void _saverChanged() {
@@ -239,7 +240,7 @@ class _MediaGalleryState extends State<MediaGallery> {
   @override
   void dispose() {
     DataSaver.instance.removeListener(_saverChanged);
-    _scroll.dispose();
+    _pages.dispose();
     super.dispose();
   }
 
@@ -247,7 +248,7 @@ class _MediaGalleryState extends State<MediaGallery> {
   void didUpdateWidget(covariant MediaGallery old) {
     super.didUpdateWidget(old);
     if (old.media.length != widget.media.length || old.media.isEmpty || widget.media.isEmpty || old.media.first.url != widget.media.first.url) {
-      _measureAll();
+      _measureFirst();
     }
   }
 
@@ -267,19 +268,19 @@ class _MediaGalleryState extends State<MediaGallery> {
     if (mounted) setState(() {});
   }
 
-  void _measureAll() {
-    for (final m in widget.media) {
-      if (m.url.isEmpty || _real(m) != null || !m.url.startsWith('http')) continue;
-      if (m.isVideo) {
-        final poster = m.posterUrl;
-        if (poster != null && poster.startsWith('http')) {
-          _measureImage(m.url, poster);
-        } else if (!DataSaver.instance.active && _probing.add(m.url)) {
-          unawaited(_probeVideo(m.url));
-        }
-      } else {
-        _measureImage(m.url, m.url);
+  void _measureFirst() {
+    if (widget.media.isEmpty) return;
+    final m = widget.media.first;
+    if (m.url.isEmpty || _real(m) != null || !m.url.startsWith('http')) return;
+    if (m.isVideo) {
+      final poster = m.posterUrl;
+      if (poster != null && poster.startsWith('http')) {
+        _measureImage(m.url, poster);
+      } else if (!DataSaver.instance.active && _probing.add(m.url)) {
+        unawaited(_probeVideo(m.url));
       }
+    } else {
+      _measureImage(m.url, m.url);
     }
   }
 
@@ -306,20 +307,6 @@ class _MediaGalleryState extends State<MediaGallery> {
       _probing.remove(url);
       unawaited(c.dispose().catchError((_) {}));
     }
-  }
-
-  void _onScroll() {
-    if (!_scroll.hasClients || _starts.isEmpty) return;
-    final p = _scroll.position;
-    var next = 0;
-    if (p.pixels >= p.maxScrollExtent - 4) {
-      next = _starts.length - 1;
-    } else {
-      for (var i = 0; i < _starts.length; i++) {
-        if (_starts[i] <= p.pixels + p.viewportDimension * .35) next = i;
-      }
-    }
-    if (next != _index) setState(() => _index = next);
   }
 
   Widget _image(Media m, double frame) {
@@ -351,6 +338,10 @@ class _MediaGalleryState extends State<MediaGallery> {
     if (media.isEmpty) return const SizedBox.shrink();
     final first = media.first;
     final onVideoTap = widget.onVideoTap;
+    final carousel = media.length > 1;
+    final ratio = carousel
+        ? (_real(first) ?? first.aspect).clamp(MediaGallery.minCarousel, MediaGallery.maxCarousel).toDouble()
+        : _frame(first);
     Widget item(Media m, int i) => m.isVideo
         ? (onVideoTap != null
             ? (widget.autoplay && !DataSaver.instance.active
@@ -358,28 +349,28 @@ class _MediaGalleryState extends State<MediaGallery> {
                     media: m,
                     onTap: onVideoTap,
                     onDoubleTap: widget.onDoubleTap,
-                    onAspect: _real(m) == null ? (r) => _remember(m.url, r) : null,
+                    fill: carousel,
+                    onAspect: i == 0 && _real(m) == null ? (r) => _remember(m.url, r) : null,
                   )
                 : ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap))
-            : InlineVideo(url: m.url, aspect: _frame(m)))
+            : InlineVideo(url: m.url, aspect: ratio, fill: carousel))
         : GestureDetector(
             onTap: () => _openImage(i),
             onDoubleTap: widget.onDoubleTap,
-            child: _image(m, _frame(m)),
+            child: carousel ? filtered(m.filter, NetImage(m.url, fit: BoxFit.cover)) : _image(m, ratio),
           );
 
     return LayoutBuilder(builder: (context, box) {
       final available = box.maxWidth.isFinite ? box.maxWidth : MediaQuery.sizeOf(context).width;
       final cap = widget.maxHeight ?? double.infinity;
-      if (media.length == 1) {
-        final ratio = _frame(first);
-        var width = available;
-        var height = width / ratio;
-        if (height > cap) {
-          height = cap;
-          width = math.min(available, height * ratio);
-        }
-        // Sin Align: en una columna el alto llega infinito y Align revienta el feed.
+      var width = available;
+      var height = width / ratio;
+      if (height > cap) {
+        height = cap;
+        width = math.min(available, height * ratio);
+      }
+      // Sin Align: en una columna el alto llega infinito y Align revienta el feed.
+      if (!carousel) {
         return SizedBox(
           width: width,
           height: height,
@@ -390,31 +381,31 @@ class _MediaGalleryState extends State<MediaGallery> {
         );
       }
 
-      // Carrusel: misma altura para todos y cada elemento con su propia proporción.
+      // Carrusel: un marco común y cada pieza lo llena.
       const gap = 8.0;
-      final ratios = [for (final m in media) _frame(m)];
-      final widest = ratios.reduce(math.max);
-      final height = math.min(cap, math.min(available / widest, available * 1.05));
-      final widths = [for (final r in ratios) height * r];
-      var x = 0.0;
-      _starts = [for (final w in widths) (x += w + gap) - w - gap];
       final current = _index.clamp(0, media.length - 1);
       return SizedBox(
-        width: available,
+        width: width,
         height: height,
-        child: Stack(children: [
-          ListView.separated(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: media.length,
-            separatorBuilder: (_, __) => const SizedBox(width: gap),
-            itemBuilder: (_, i) => SizedBox(
-              width: widths[i],
-              height: height,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(widget.radius),
-                child: ColoredBox(color: Tx.surface3, child: item(media[i], i)),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(widget.radius),
+          child: Stack(children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            right: -gap,
+            child: PageView.builder(
+              controller: _pages,
+              padEnds: false,
+              itemCount: media.length,
+              onPageChanged: (i) => setState(() => _index = i),
+              itemBuilder: (_, i) => Padding(
+                padding: const EdgeInsets.only(right: gap),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(widget.radius),
+                  child: ColoredBox(color: Tx.surface3, child: item(media[i], i)),
+                ),
               ),
             ),
           ),
@@ -453,6 +444,7 @@ class _MediaGalleryState extends State<MediaGallery> {
             ),
           ),
         ]),
+        ),
       );
     });
   }
@@ -568,8 +560,10 @@ class FeedVideoHandoff {
 
 /// Video del feed: póster hasta que la tarjeta pasa por pantalla; entonces se reproduce sin sonido.
 class FeedAutoVideo extends StatefulWidget {
-  const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap, this.onAspect});
+  const FeedAutoVideo({super.key, required this.media, required this.onTap, this.onDoubleTap, this.onAspect, this.fill = false});
 
+  /// Llena siempre el marco (carruseles).
+  final bool fill;
   final ValueChanged<double>? onAspect;
   final Media media;
   final VoidCallback onTap;
@@ -795,7 +789,7 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
         if (!playing) VideoPoster(media: widget.media),
         if (playing)
           FittedBox(
-            fit: c.value.aspectRatio < MediaGallery.minFrame - .02 || c.value.aspectRatio > MediaGallery.maxFrame + .02 ? BoxFit.contain : BoxFit.cover,
+            fit: !widget.fill && (c.value.aspectRatio < MediaGallery.minFrame - .02 || c.value.aspectRatio > MediaGallery.maxFrame + .02) ? BoxFit.contain : BoxFit.cover,
             child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
           ),
         if (playing)
@@ -811,8 +805,9 @@ class _FeedAutoVideoState extends State<FeedAutoVideo> {
 
 /// Video que se carga al tocarlo y se reproduce dentro de la tarjeta.
 class InlineVideo extends StatefulWidget {
-  const InlineVideo({super.key, required this.url, this.aspect = 16 / 9, this.autoplay = false, this.loop = true});
+  const InlineVideo({super.key, required this.url, this.aspect = 16 / 9, this.autoplay = false, this.loop = true, this.fill = false});
 
+  final bool fill;
   final String url;
   final double aspect;
   final bool autoplay;
@@ -924,7 +919,14 @@ class _InlineVideoState extends State<InlineVideo> {
       child: Container(
         color: Colors.black,
         child: Stack(alignment: Alignment.center, children: [
-          AspectRatio(aspectRatio: value.aspectRatio > 0 ? value.aspectRatio : widget.aspect, child: VideoPlayer(c)),
+          if (widget.fill && value.size.width > 0 && value.size.height > 0)
+            Positioned.fill(
+              child: ClipRect(
+                child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: value.size.width, height: value.size.height, child: VideoPlayer(c))),
+              ),
+            )
+          else
+            AspectRatio(aspectRatio: value.aspectRatio > 0 ? value.aspectRatio : widget.aspect, child: VideoPlayer(c)),
           if (!value.isPlaying)
             Container(
               width: 62,

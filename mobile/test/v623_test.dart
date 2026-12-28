@@ -16,6 +16,7 @@ import 'package:trevix/core/nav.dart';
 import 'package:trevix/core/network.dart';
 import 'package:trevix/core/session.dart';
 import 'package:trevix/models/models.dart';
+import 'package:trevix/widgets/common.dart';
 import 'package:trevix/widgets/media.dart';
 import 'package:trevix/widgets/post_card.dart';
 import 'package:trevix/widgets/post_media_viewer.dart';
@@ -124,17 +125,15 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('el feed respeta proporciones de 9:16 a 2.39:1', (tester) async {
+  testWidgets('el feed respeta cada proporción con un alto compacto', (tester) async {
     phone(tester);
     Future<Size> size(Media m) async {
       await tester.pumpWidget(MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: Builder(
-              builder: (context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                MediaGallery(media: [m], maxHeight: MediaGallery.feedMaxHeight(context)),
-              ]),
-            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              MediaGallery(media: [m], maxHeight: MediaGallery.feedMaxHeight, onVideoTap: () {}),
+            ]),
           ),
         ),
       ));
@@ -143,32 +142,44 @@ void main() {
 
     final tall = await size(_img(1080, 1920));
     expect(tall.width / tall.height, closeTo(9 / 16, .01));
-    expect(tall.height, closeTo(844 * .68, .5));
+    expect(tall.height, 400);
+
+    final video = await size(Media(type: 'video', url: '', width: 500, height: 1000));
+    expect(video.width / video.height, closeTo(.5, .01));
+    expect(video.height, 400);
 
     final wide = await size(_img(2390, 1000));
     expect(wide.width / wide.height, closeTo(2.39, .01));
+    expect(wide.width, 390);
 
     final ultra = await size(_img(4000, 1000));
-    expect(ultra.width / ultra.height, closeTo(2.39, .01));
+    expect(ultra.width / ultra.height, closeTo(3, .01));
+    await settle(tester);
   });
 
-  testWidgets('en el carrusel cada imagen conserva su proporción', (tester) async {
+  testWidgets('en el carrusel todas las páginas comparten el mismo marco', (tester) async {
     phone(tester);
     int? opened;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Align(
           alignment: Alignment.topLeft,
-          child: MediaGallery(media: [_img(900, 1600), _img(1000, 1000)], onImageTap: (i) => opened = i),
+          child: MediaGallery(
+            media: [_img(900, 1600), _img(1600, 900)],
+            maxHeight: MediaGallery.feedMaxHeight,
+            onImageTap: (i) => opened = i,
+          ),
         ),
       ),
     ));
-    final items = find.descendant(of: find.byType(ListView), matching: find.byType(ClipRRect));
-    final a = tester.getSize(items.at(0));
-    final b = tester.getSize(items.at(1));
-    expect(a.height, b.height);
-    expect(a.width / a.height, closeTo(9 / 16, .01));
-    expect(b.width / b.height, closeTo(1, .01));
+    final frame = tester.getSize(find.byType(MediaGallery));
+    expect(frame.height, 400);
+    expect(frame.width / frame.height, closeTo(.75, .01));
+    final items = find.descendant(of: find.byType(PageView), matching: find.byType(ClipRRect));
+    expect(tester.getSize(items.at(1)), tester.getSize(items.at(0)));
+    for (final image in tester.widgetList<NetImage>(find.byType(NetImage))) {
+      expect(image.fit, BoxFit.cover);
+    }
     await tester.tapAt(tester.getTopLeft(items.at(1)) + const Offset(10, 10));
     expect(opened, 1);
     await settle(tester);

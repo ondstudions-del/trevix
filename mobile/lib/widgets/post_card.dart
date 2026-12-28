@@ -824,7 +824,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               child: MediaGallery(
                 media: p.media,
                 radius: 18,
-                maxHeight: MediaGallery.feedMaxHeight(context),
+                maxHeight: MediaGallery.feedMaxHeight,
                 onImageTap: (p.locked || _needsAdultGate) ? null : _openViewer,
                 onDoubleTap: (p.locked || _needsAdultGate) ? null : () => _like(fromDoubleTap: true),
                 autoplay: !widget.detail && !p.locked && !_needsAdultGate && !(p.spoiler && !_spoilerOpen),
@@ -1314,7 +1314,7 @@ class _SharedEmbed extends StatelessWidget {
             MediaGallery(
               media: post.media,
               radius: 14,
-              maxHeight: MediaGallery.feedMaxHeight(context) * .8,
+              maxHeight: MediaGallery.sharedMaxHeight,
               onVideoTap: () => openReels(context, start: post),
               onImageTap: (i) => pushFade(context, PostMediaViewer(post: post, initial: i)),
             ),
