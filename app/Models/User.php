@@ -8,7 +8,8 @@ final class User extends Model
     private const PUBLIC_COLUMNS = 'id, username, email, display_name, bio, avatar_path, avatar_caption, avatar_alt, avatar_privacy, avatar_notify_muted, avatar_updated_at,
         cover_path, cover_caption, cover_alt, cover_privacy, cover_notify_muted, cover_updated_at, birth_date,
         country, website, is_private, is_verified, is_adult, adult_label, account_type, creator_category, show_activity, read_receipts, message_privacy,
-        connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, notify_suggestions, role, status, email_verified_at,
+        connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, notify_suggestions,
+        notify_posts, notify_stories, notify_live, notify_communities, notify_followups, role, status, email_verified_at,
         restricted_until, restriction_reason, restriction_parts,
         last_seen_at, followers_count, following_count, posts_count, created_at';
 
@@ -74,20 +75,26 @@ final class User extends Model
         'story_mention'   => 'notify_mentions',
         'event_going'     => 'notify_likes',
         'featured'        => 'notify_likes',
-        'community'          => 'notify_follows',
-        'community_request'  => 'notify_follows',
-        'community_accepted' => 'notify_follows',
-        'community_invite'   => 'notify_follows',
+        'thread_reply'       => 'notify_comments',
+        'community'          => 'notify_communities',
+        'community_request'  => 'notify_communities',
+        'community_accepted' => 'notify_communities',
+        'community_invite'   => 'notify_communities',
+        'community_comment'  => 'notify_communities',
+        'community_joined'   => 'notify_communities',
+        'community_role'     => 'notify_communities',
         'suggest_user'       => 'notify_suggestions',
         'suggest_community'  => 'notify_suggestions',
         'suggest_group'      => 'notify_suggestions',
         'suggest_post'       => 'notify_suggestions',
-        'friend_post'        => 'notify_follows',
-        'group_added'        => 'notify_follows',
-        'group_request'      => 'notify_follows',
-        'group_accepted'     => 'notify_follows',
-        'group_admin'        => 'notify_follows',
-        'live_started'       => 'notify_follows',
+        'friend_post'        => 'notify_posts',
+        'friend_story'       => 'notify_stories',
+        'group_added'        => 'notify_communities',
+        'group_request'      => 'notify_communities',
+        'group_accepted'     => 'notify_communities',
+        'group_admin'        => 'notify_communities',
+        'group_moderator'    => 'notify_communities',
+        'live_started'       => 'notify_live',
     ];
 
     public const MESSAGE_PRIVACY = ['everyone', 'following', 'nobody'];
@@ -190,7 +197,7 @@ final class User extends Model
 
     public static function updateNotificationPrefs(int $id, array $prefs): void
     {
-        $allowed = array_unique(array_merge(array_values(self::NOTIFY_COLUMNS), ['notify_suggestions']));
+        $allowed = array_unique(array_merge(array_values(self::NOTIFY_COLUMNS), ['notify_suggestions', 'notify_followups']));
         $sets = [];
         $params = [];
         foreach ($prefs as $column => $value) {

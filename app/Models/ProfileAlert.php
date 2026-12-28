@@ -23,6 +23,7 @@ final class ProfileAlert extends Model
     {
         if ($on) {
             self::execute('INSERT IGNORE INTO profile_alerts (user_id, target_id) VALUES (?, ?)', [$userId, $targetId]);
+            NotificationMute::remove($userId, 'user', $targetId);
         } else {
             self::execute('DELETE FROM profile_alerts WHERE user_id = ? AND target_id = ?', [$userId, $targetId]);
         }
@@ -57,7 +58,13 @@ final class ProfileAlert extends Model
                 'new_note'  => Note::findVisible($id, $userId) !== null,
                 'new_story' => Story::findVisible($id, $userId) !== null,
             };
-            if (!$visible) {
+            if (!$visible || NotificationMute::blocks($userId, $authorId)) {
+                continue;
+            }
+            if ($type === 'new_story' && self::fetchValue(
+                "SELECT 1 FROM notifications WHERE user_id = ? AND actor_id = ? AND type = 'story_mention' AND ref_id = ? LIMIT 1",
+                [$userId, $authorId, $id]
+            )) {
                 continue;
             }
             // Un aviso sin leer del mismo tipo/autor se reemplaza (push más clara, sin saturar la bandeja).
@@ -74,24 +81,43 @@ final class ProfileAlert extends Model
 
         // Sin la campana también se avisa a quienes siguen la cuenta (primero amigos y los más activos); cada
         // persona recibe como mucho uno de estos avisos cada 3 h (Notification::notifyFriendPost).
-        if ($type === 'new_post') {
+        if ($type === 'new_post' || $type === 'new_story') {
+            $column = $type === 'new_story' ? 'notify_stories' : 'notify_posts';
+            $friend = $type === 'new_story' ? 'friend_story' : 'friend_post';
+            $hours = $type === 'new_story' ? 6 : 3;
             $bellSet = array_flip($ids);
             $friends = array_map('intval', array_column(self::fetchAll(
                 "SELECT f1.follower_id AS uid
                  FROM follows f1
                  LEFT JOIN follows f2 ON f2.follower_id = f1.following_id AND f2.following_id = f1.follower_id
-                 JOIN users u ON u.id = f1.follower_id AND u.status = 'active' AND u.notify_follows = 1
+                 JOIN users u ON u.id = f1.follower_id AND u.status = 'active' AND u.$column = 1
                  WHERE f1.following_id = ?
+                   AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = f1.follower_id AND n.type = ?
+                                   AND n.created_at > DATE_SUB(NOW(), INTERVAL $hours HOUR))
                  ORDER BY (f2.follower_id IS NOT NULL) DESC, u.last_seen_at DESC
                  LIMIT 400",
-                [$authorId]
+                [$authorId, $friend]
             ), 'uid'));
             foreach ($friends as $friendId) {
-                if (isset($bellSet[$friendId]) || Post::findVisible($id, $friendId) === null) {
+                if (isset($bellSet[$friendId])) {
                     continue;
                 }
-                Notification::notifyFriendPost($friendId, $authorId, $id);
+                if ($type === 'new_post') {
+                    if (Post::findVisible($id, $friendId) !== null) {
+                        Notification::notifyFriendPost($friendId, $authorId, $id);
+                    }
+                } elseif (Story::findVisible($id, $friendId) !== null) {
+                    Notification::notifyFriendStory($friendId, $authorId, $id);
+                }
             }
         }
+    }
+
+    public static function subscriberIds(int $targetId, int $limit = 500): array
+    {
+        return array_map('intval', array_column(self::fetchAll(
+            'SELECT user_id FROM profile_alerts WHERE target_id = ? LIMIT ' . max(1, $limit),
+            [$targetId]
+        ), 'user_id'));
     }
 }

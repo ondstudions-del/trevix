@@ -26,7 +26,8 @@ use Trevix\Models\User;
 final class SettingsService
 {
     /** Interruptores de notificaciones: campo => columna de users. */
-    public const NOTIFY_FIELDS = ['notify_follows', 'notify_likes', 'notify_comments', 'notify_mentions', 'notify_suggestions'];
+    public const NOTIFY_FIELDS = ['notify_follows', 'notify_likes', 'notify_comments', 'notify_mentions', 'notify_suggestions',
+        'notify_posts', 'notify_stories', 'notify_live', 'notify_communities', 'notify_followups'];
 
     public const ADS_FIELDS = ['ads_personalized', 'ads_feed', 'ads_profile', 'ads_stories', 'ads_reels', 'ads_community'];
 

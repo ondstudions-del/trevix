@@ -40,10 +40,13 @@ class MediaEditItem {
 
 /// Opciones de envío del chat: comentario y vista temporal.
 class ChatMediaOptions {
-  ChatMediaOptions({this.viewSeconds = const [0, 3, 5, 10], this.stickers = true});
+  ChatMediaOptions({this.viewSeconds = const [0, 3, 5, 10], this.stickers = true, this.caption = '', this.editing = false});
   final List<int> viewSeconds;
   final bool stickers;
-  String caption = '';
+
+  /// Se edita un contenido ya enviado: no admite vista temporal.
+  final bool editing;
+  String caption;
   int? view;
 }
 
@@ -267,6 +270,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
   int _index = 0;
   late final _caption = EmojiEditingController(text: widget.chat?.caption ?? '');
   final _boundary = GlobalKey();
+  final _toolScroll = ScrollController();
   VideoPlayerController? _video;
   int _loadToken = 0;
   String _panel = '';
@@ -467,6 +471,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     _video?.dispose();
     _motion.dispose();
     _caption.dispose();
+    _toolScroll.dispose();
     super.dispose();
   }
 
@@ -542,9 +547,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
         child: TxDark.scope(
         ctx,
         StatefulBuilder(
-          builder: (ctx, set) => AlertDialog(
-            backgroundColor: TxDark.surface2,
-            title: Text(tr('Texto'), style: TxDark.display(19)),
+          builder: (ctx, set) => _dialog(
+            ctx,
+            title: tr('Texto'),
+            onDone: () => Navigator.pop(ctx, (controller.text.trim(), color)),
             content: Column(mainAxisSize: MainAxisSize.min, children: [
               TextField(
                 controller: controller,
@@ -552,8 +558,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                 maxLength: 200,
                 maxLines: 3,
                 minLines: 1,
-                style: TxDark.body(18, color: color),
-                decoration: fieldDecoration(tr('Escribe algo…')),
+                cursorColor: color.computeLuminance() < .2 ? Colors.black : Colors.white,
+                style: TxDark.body(18, weight: FontWeight.w600, color: color),
+                decoration: _dialogField(tr('Escribe algo…'), light: color.computeLuminance() < .2),
               ),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
@@ -572,10 +579,6 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                   ),
               ]),
             ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancelar'))),
-              TextButton(onPressed: () => Navigator.pop(ctx, (controller.text.trim(), color)), child: Text(tr('Listo'))),
-            ],
           ),
         ),
       )),
@@ -847,12 +850,15 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
 
   // ---- Interfaz ----
 
-  Widget _surface({required Widget child, EdgeInsets padding = EdgeInsets.zero, double radius = 20}) {
+  Widget _surface({required Widget child, EdgeInsets padding = EdgeInsets.zero, double radius = 20, Color? fill, bool frosted = false}) {
     if (Appearance.instance.liquidGlass) {
       return LiquidGlassPane(
         borderRadius: BorderRadius.circular(radius),
         padding: padding,
         sigma: 8,
+        frosted: frosted,
+        dark: true,
+        fill: fill ?? Tx.alpha(TxDark.surface1, .62),
         child: child,
       );
     }
@@ -871,7 +877,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
           child: SizedBox(
             width: 42,
             height: 42,
-            child: Icon(icon, color: onTap == null ? Colors.white30 : Colors.white, size: 20),
+            child: Icon(icon, color: onTap == null ? Colors.white.withAlpha(125) : Colors.white, size: 20),
           ),
         ),
       );
@@ -887,7 +893,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           gradient: active ? Tx.brand : null,
-          color: active ? null : Colors.white.withAlpha(28),
+          color: active ? null : (Appearance.instance.liquidGlass ? Colors.white.withAlpha(24) : Colors.white.withAlpha(28)),
+          border: active ? null : Border.all(color: Colors.white.withAlpha(Appearance.instance.liquidGlass ? 60 : 24)),
         ),
         child: badge != null
             ? Text(badge, style: TxDark.body(12.5, weight: FontWeight.w700, color: Colors.white))
@@ -1087,7 +1094,8 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
             decoration: BoxDecoration(
               gradient: selected ? Tx.brand : null,
-              color: selected ? null : TxDark.surface3,
+              color: selected ? null : Colors.white.withAlpha(30),
+              border: Border.all(color: selected ? Colors.transparent : Colors.white.withAlpha(36)),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1360,33 +1368,86 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     final chat = widget.chat;
     if (chat == null || chat.view != null) return;
     final ctrl = EmojiEditingController(text: _caption.text);
-    final ok = await showDialog<bool>(
+    final next = await showDialog<String>(
       context: context,
       builder: (ctx) => _DisposeWithDialog(
         controller: ctrl,
         child: TxDark.scope(
         ctx,
-        AlertDialog(
-          backgroundColor: TxDark.surface2,
-          title: Text(tr('Comentario'), style: TxDark.display(19)),
+        _dialog(
+          ctx,
+          title: tr('Comentario'),
+          onDone: () => Navigator.pop(ctx, ctrl.text),
           content: TextField(
             controller: ctrl,
             autofocus: true,
             maxLength: 500,
             minLines: 1,
             maxLines: 4,
-            style: TxDark.body(15),
-            decoration: fieldDecoration(tr('Añade un comentario…')),
+            cursorColor: Colors.white,
+            style: TxDark.body(15, color: Colors.white),
+            decoration: _dialogField(tr('Añade un comentario…')),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancelar'))),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Listo'))),
-          ],
         ),
       )),
     );
-    if (ok == true && mounted) setState(() => _caption.text = ctrl.text);
+    if (next != null && mounted) setState(() => _caption.text = next);
   }
+
+  /// Campo oscuro del editor; con texto negro se aclara el fondo para que se lea.
+  InputDecoration _dialogField(String hint, {bool light = false}) {
+    final border = OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Colors.white.withAlpha(50)));
+    return fieldDecoration(hint).copyWith(
+      filled: true,
+      fillColor: light ? const Color(0xFFF4F4F5) : TxDark.surface4,
+      hintStyle: TxDark.body(15, color: light ? const Color(0xFF52525B) : const Color(0xFFB4B4BC)),
+      counterStyle: TxDark.body(11, color: const Color(0xFFB4B4BC)),
+      border: border,
+      enabledBorder: border,
+    );
+  }
+
+  Widget _dialog(BuildContext ctx, {required String title, required Widget content, required VoidCallback onDone}) => Dialog(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: _surface(
+          radius: Tx.radiusXl,
+          fill: Tx.alpha(TxDark.surface2, .78),
+          frosted: true,
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 14),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: TxDark.display(19, color: Colors.white)),
+              const SizedBox(height: 14),
+              content,
+              const SizedBox(height: 12),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(tr('Cancelar'), style: TxDark.body(15, weight: FontWeight.w600, color: Colors.white)),
+                ),
+                const SizedBox(width: 8),
+                DecoratedBox(
+                  decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(40 / 2.6)),
+                  child: TextButton(
+                    onPressed: onDone,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(40 / 2.6)),
+                    ),
+                    child: Text(tr('Listo'), style: TxDark.body(15, weight: FontWeight.w700, color: Colors.white)),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      );
 
   String _viewLabel(int? o) => o == null ? tr('Normal') : (o == 0 ? tr('1 vez') : '$o s');
 
@@ -1398,9 +1459,10 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
       builder: (ctx) => SheetFrame(
+        dark: true,
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Vista temporal'), textAlign: TextAlign.center, style: Tx.display(17)),
+          Text(tr('Vista temporal'), textAlign: TextAlign.center, style: TxDark.display(17, color: Colors.white)),
           const SizedBox(height: 12),
           for (final o in <int?>[null, ...chat.viewSeconds])
             InkWell(
@@ -1412,9 +1474,9 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
                 child: Row(children: [
-                  Icon(o == null ? CupertinoIcons.chat_bubble : (o == 0 ? CupertinoIcons.eye : CupertinoIcons.timer), size: 21, color: Tx.text),
+                  Icon(o == null ? CupertinoIcons.chat_bubble : (o == 0 ? CupertinoIcons.eye : CupertinoIcons.timer), size: 21, color: Colors.white),
                   const SizedBox(width: 14),
-                  Expanded(child: Text(_viewLabel(o), style: Tx.body(16, weight: FontWeight.w500))),
+                  Expanded(child: Text(_viewLabel(o), style: TxDark.body(16, weight: FontWeight.w500, color: Colors.white))),
                   if (chat.view == o) Icon(CupertinoIcons.checkmark_alt, size: 20, color: Tx.purple500),
                 ]),
               ),
@@ -1427,7 +1489,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
   void _menu() {
     actionSheet(context, [
       SheetAction(tr('Usar original'), CupertinoIcons.photo, () => _finish(original: true)),
-    ]);
+    ], dark: true);
   }
 
   Widget _sendRow() {
@@ -1460,13 +1522,13 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                       : (caption.isEmpty ? tr('Añade un comentario…') : caption),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TxDark.body(14, color: caption.isEmpty || view != null ? TxDark.muted : Colors.white),
+                  style: TxDark.body(14, color: caption.isEmpty || view != null ? const Color(0xFFC8C8D0) : Colors.white),
                 ),
               ),
             ),
           ),
         ),
-        if (chat.viewSeconds.isNotEmpty) ...[
+        if (chat.viewSeconds.isNotEmpty && !chat.editing) ...[
           const SizedBox(width: 8),
           Tooltip(
             message: tr('Vista temporal'),
@@ -1497,7 +1559,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                   gradient: Tx.brand,
                   boxShadow: [BoxShadow(color: Tx.alpha(Tx.purple, .38), blurRadius: 18, offset: const Offset(0, 6))],
                 ),
-                child: const Icon(CupertinoIcons.paperplane_fill, color: Colors.white, size: 20),
+                child: Icon(chat.editing ? CupertinoIcons.check_mark : CupertinoIcons.paperplane_fill, color: Colors.white, size: 20),
               ),
             ),
           ),
@@ -1523,12 +1585,20 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
     ];
   }
 
-  Widget _tools() {
-    return SingleChildScrollView(
+  Widget _tools() => LayoutBuilder(builder: (context, box) {
+    final tools = _toolList();
+    const inset = 6.0;
+    final room = math.max(1.0, box.maxWidth - inset * 2);
+    final fits = room / tools.length >= 58;
+    // Si no caben todas, la última visible queda a medias para indicar que hay más.
+    final visible = math.max(1, (room / 62).floor()) + .5;
+    final width = fits ? room / tools.length : (box.maxWidth - inset) / visible;
+    Widget row = SingleChildScrollView(
+      controller: _toolScroll,
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding: const EdgeInsets.symmetric(horizontal: inset),
       child: Row(children: [
-        for (final t in _toolList())
+        for (final t in tools)
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _busy
@@ -1541,7 +1611,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                     }
                   },
             child: SizedBox(
-              width: 64,
+              width: width,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1550,14 +1620,32 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                   Text(t.$3,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TxDark.body(11, weight: FontWeight.w500, color: _panel == t.$1 ? Colors.white : TxDark.muted)),
+                      style: TxDark.body(11, weight: FontWeight.w600, color: _panel == t.$1 ? Colors.white : const Color(0xFFD4D4D8))),
                 ]),
               ),
             ),
           ),
       ]),
     );
-  }
+    if (fits) return row;
+    return ListenableBuilder(
+      listenable: _toolScroll,
+      child: row,
+      builder: (context, child) {
+        final p = _toolScroll.hasClients && _toolScroll.position.hasContentDimensions ? _toolScroll.position : null;
+        final left = p != null && p.extentBefore > 2;
+        final right = p == null || p.extentAfter > 2;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) => LinearGradient(
+            colors: [left ? Colors.transparent : Colors.white, Colors.white, Colors.white, right ? Colors.transparent : Colors.white],
+            stops: const [0, .08, .9, 1],
+          ).createShader(rect),
+          child: child,
+        );
+      },
+    );
+  });
 
   Widget _panelCard() {
     return Padding(
@@ -1683,7 +1771,7 @@ class _MediaEditorScreenState extends State<MediaEditorScreen> with SingleTicker
                       ),
                       Row(children: [
                         Expanded(child: Text(tr('Preparando el contenido…'), style: TxDark.body(13, color: TxDark.muted))),
-                        TextButton(onPressed: _cancelExport, child: Text(tr('Cancelar'))),
+                        TextButton(onPressed: _cancelExport, child: Text(tr('Cancelar'), style: TxDark.body(14, weight: FontWeight.w600, color: Colors.white))),
                       ]),
                     ]),
                   )

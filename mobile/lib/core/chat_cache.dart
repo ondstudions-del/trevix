@@ -118,9 +118,10 @@ class ChatCache {
     final conv = Conversation.fromJson(conversation);
     final list = messages.map(Message.fromJson).where((m) => !m.expired).toList();
     for (final m in list) {
-      final cached = e2ee.cached(m.id);
+      final cipher = m.cipher?.ciphertext;
+      final cached = e2ee.cached(m.id, cipher);
       if (m.payload == null && cached != null) m.payload = cached;
-      if (m.payload != null) e2ee.remember(m.id, m.payload!.raw);
+      if (m.payload != null) e2ee.remember(m.id, m.payload!.raw, cipher);
     }
     _trimMemory();
     _store[conversationId] = ChatCacheEntry(
@@ -148,8 +149,9 @@ class ChatCache {
     for (final m in slice) {
       final id = asInt(m['id']);
       if (id < 1 || m['e2ee'] is! Map) continue;
-      final opened = (m['e2ee'] as Map)['opened'];
-      final p = e2ee.cached(id);
+      final sealed = m['e2ee'] as Map;
+      final opened = sealed['opened'];
+      final p = e2ee.cached(id, asStr(sealed['ciphertext']));
       if (p != null) {
         plain['$id'] = p.raw;
       } else if (opened is Map) {
@@ -213,12 +215,13 @@ class ChatCache {
         final m = Message.fromJson(Map<String, dynamic>.from(e));
         if (m.expired) continue;
         final p = plain['${m.id}'];
-        if (p is Map) {
+        final cipher = m.cipher?.ciphertext;
+        if (p is Map && m.payload == null) {
           final raw = Map<String, dynamic>.from(p);
-          e2ee.remember(m.id, raw);
-          m.payload = E2eePayload(raw);
+          m.payload = e2ee.cached(m.id, cipher) ?? E2eePayload(raw);
+          e2ee.remember(m.id, m.payload!.raw, cipher);
         } else if (m.payload != null) {
-          e2ee.remember(m.id, m.payload!.raw);
+          e2ee.remember(m.id, m.payload!.raw, cipher);
         }
         msgs.add(m);
       }

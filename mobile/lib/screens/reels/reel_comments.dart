@@ -198,7 +198,7 @@ class _ReelCommentsState extends State<_ReelComments> {
     final controller = EmojiEditingController(text: c.body);
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TxAlertDialog(
         title: Text(tr('Editar comentario')),
         content: TextField(
           controller: controller,

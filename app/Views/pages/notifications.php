@@ -92,7 +92,7 @@ $typeIcons = [
         <ul class="notif-list">
             <?php foreach ($items as $n): ?>
                 <?php
-                $actor = $n['actor'] ?? ['username' => '', 'display_name' => 'TREVIX', 'avatar_path' => null];
+                $actor = $n['actor'] ?? ['username' => '', 'display_name' => 'TREVIX', 'avatar_path' => $n['entity']['avatar'] ?? null];
                 $actorUrl = ($n['actor'] ?? null) !== null ? profile_url($actor) : ($n['url'] ?? url('notifications.php'));
                 ?>
                 <li class="<?= cx('notif', ['is-unread' => !$n['read']]) ?>" data-notif>
@@ -130,7 +130,7 @@ $typeIcons = [
                             </div>
                         <?php endif; ?>
                     </div>
-                    <?php if (!empty($n['thumb'])): ?>
+                    <?php if (!empty($n['thumb']) && empty($n['entity'])): ?>
                         <img class="notif__thumb" src="<?= e(url($n['thumb'])) ?>" alt="" loading="lazy">
                     <?php elseif ($n['type'] === 'follow'): ?>
                         <?php View::partial('follow-button', ['user' => $actor, 'size' => 'sm', 'idle' => 'btn--light', 'compact' => true]); ?>

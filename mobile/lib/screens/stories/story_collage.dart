@@ -507,7 +507,7 @@ class _StoryCollageScreenState extends State<StoryCollageScreen> {
     if (Appearance.instance.liquidGlass) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: LiquidGlassPane(borderRadius: BorderRadius.circular(24), child: content),
+        child: MediaGlass(radius: 24, opacity: .55, child: content),
       );
     }
     return content;

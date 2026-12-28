@@ -43,7 +43,7 @@ class SettingsGroup extends StatelessWidget {
       if (footer != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-          child: Text(footer!, style: Tx.body(12.5, color: Tx.muted, height: 1.4)),
+          child: Text(footer!, style: Tx.body(12.5, color: Tx.onGlassMuted, height: 1.4)),
         ),
     ]);
   }
@@ -89,14 +89,14 @@ class SettingsRow extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: Tx.body(15.5, weight: FontWeight.w500, color: destructive ? Tx.danger : Tx.text)),
-            if (subtitle != null) Text(subtitle!, style: Tx.body(12.5, color: Tx.muted)),
+            if (subtitle != null) Text(subtitle!, style: Tx.body(12.5, color: Tx.onGlassMuted)),
           ]),
         ),
         if (value != null) ...[
           const SizedBox(width: 8),
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .38),
-            child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: Tx.body(14, color: Tx.muted)),
+            child: Text(value!, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: Tx.body(14, color: Tx.onGlassMuted)),
           ),
         ],
         if (trailing != null) ...[

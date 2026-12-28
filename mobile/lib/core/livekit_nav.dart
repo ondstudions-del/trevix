@@ -6,7 +6,9 @@ import '../screens/livekit/outgoing_call_screen.dart';
 import '../models/models.dart';
 import '../widgets/chat_glass.dart';
 import '../widgets/common.dart';
+import '../widgets/liquid_glass.dart';
 import 'api.dart';
+import 'appearance.dart';
 import 'i18n.dart';
 import 'livekit_api.dart';
 import 'nav.dart';
@@ -95,7 +97,7 @@ Future<void> showEndedLiveDialog(BuildContext context, {User? host}) async {
               const SizedBox(height: 12),
               NameLine(user: host, size: 17, weight: FontWeight.w700),
               const SizedBox(height: 2),
-              Text('@${host.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.muted)),
+              Text('@${host.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(14, color: Tx.onGlassMuted)),
               const SizedBox(height: 18),
             ],
             Text(tr('El live ha terminado'), textAlign: TextAlign.center, style: Tx.display(20, weight: FontWeight.w700)),
@@ -103,7 +105,7 @@ Future<void> showEndedLiveDialog(BuildContext context, {User? host}) async {
             Text(
               tr('Esta transmisión ya no está disponible.'),
               textAlign: TextAlign.center,
-              style: Tx.body(14, color: Tx.muted, height: 1.35),
+              style: Tx.body(14, color: Tx.onGlassMuted, height: 1.35),
             ),
             const SizedBox(height: 20),
             if (host != null) ...[
@@ -129,19 +131,29 @@ Future<void> showEndedLiveDialog(BuildContext context, {User? host}) async {
         insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 340),
-          child: ChatGlass(
-            radius: Tx.radiusLg,
-            tint: Tx.alpha(Tx.surface1, .82),
-            original: (child) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: Tx.surface1,
-                borderRadius: BorderRadius.circular(Tx.radiusLg),
-                border: Border.all(color: Tx.border),
-              ),
-              child: child,
-            ),
-            child: SingleChildScrollView(child: body),
-          ),
+          child: Appearance.instance.liquidGlass
+              ? TxDark.unscope(
+                  ctx,
+                  LiquidGlassPane(
+                    borderRadius: BorderRadius.circular(Tx.radiusLg),
+                    frosted: true,
+                    dark: Tx.isDark,
+                    fill: Tx.alpha(Tx.surface1, .72),
+                    child: SingleChildScrollView(child: body),
+                  ),
+                )
+              : ChatGlass(
+                  radius: Tx.radiusLg,
+                  original: (child) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Tx.surface1,
+                      borderRadius: BorderRadius.circular(Tx.radiusLg),
+                      border: Border.all(color: Tx.border),
+                    ),
+                    child: child,
+                  ),
+                  child: SingleChildScrollView(child: body),
+                ),
         ),
       );
     },

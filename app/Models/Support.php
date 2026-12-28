@@ -282,10 +282,17 @@ final class Support extends Model
 
     public static function close(int $id, int $staffId): bool
     {
-        return self::execute(
+        $closed = self::execute(
             "UPDATE support_tickets SET status = 'closed', closed_by = ?, closed_at = NOW() WHERE id = ? AND status = 'open'",
             [$staffId, $id]
         ) > 0;
+        $ticket = $closed ? self::findTicket($id) : null;
+        if ($ticket !== null) {
+            Notification::notifySystem((int) $ticket['user_id'], 'support_closed', $id, array_filter([
+                'conversation_id' => (int) ($ticket['conversation_id'] ?? 0),
+            ]));
+        }
+        return $closed;
     }
 
     public static function reopen(int $id): bool

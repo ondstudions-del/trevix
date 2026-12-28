@@ -24,7 +24,8 @@ final class Conversation extends Model
     /** Último mensaje que ve el participante cp (sin caducados, ocultos o vaciados para él ni anteriores a su entrada). */
     private const LAST_VISIBLE_SQL = 'SELECT MAX(lm.id) FROM messages lm WHERE lm.conversation_id = c.id
         AND (lm.expires_at IS NULL OR lm.expires_at > NOW()) AND lm.created_at >= cp.joined_at AND lm.id > COALESCE(cp.cleared_until_id, 0)
-        AND NOT EXISTS (SELECT 1 FROM message_hidden lh WHERE lh.message_id = lm.id AND lh.user_id = cp.user_id)';
+        AND NOT EXISTS (SELECT 1 FROM message_hidden lh WHERE lh.message_id = lm.id AND lh.user_id = cp.user_id)
+        AND (c.hide_actions = 0 OR lm.kind <> \'system\' OR COALESCE(lm.body, \'\') NOT REGEXP \'' . Message::GROUP_ACTION_PATTERN . '\')';
 
     /** Hay un bloqueo entre quien mira (cp) y la otra persona (u) de un chat directo. */
     private const BLOCKED_SQL = 'SELECT COUNT(*) FROM blocks b WHERE (b.blocker_id = cp.user_id AND b.blocked_id = u.id)
@@ -38,7 +39,7 @@ final class Conversation extends Model
 
     /** Columnas comunes de la bandeja y de una conversación. */
     private const FIELDS = 'c.id, c.type, c.title, c.description, c.avatar_path AS group_avatar, c.cover_path AS group_cover, c.theme,
-        c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
+        c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.hide_actions, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
         cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, cp.spam_state, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
         u.show_activity, u.last_seen_at';
 
@@ -807,6 +808,7 @@ final class Conversation extends Model
                 'send_policy'   => (($r['send_policy'] ?? 'all') === 'admins') ? 'admins' : 'all',
                 'is_verified'   => !empty($r['group_is_verified']),
                 'history_visible' => !empty($r['history_visible']),
+                'hide_actions'  => !empty($r['hide_actions']),
                 'role'          => $r['role'] ?? 'member',
                 'owner_id'      => $ids(['owner'])[0] ?? null,
                 'admin_ids'     => $ids(['owner', 'admin']),

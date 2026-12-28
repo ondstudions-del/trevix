@@ -24,6 +24,7 @@ try {
     $stats = SuggestionPushService::run();
     echo 'OK post=' . $stats['post'] . ' friend=' . $stats['friend']
         . ' group=' . $stats['group'] . ' community=' . $stats['community']
+        . ' followup=' . ($stats['followup'] ?? 0)
         . ' sent=' . $stats['sent'] . ' skipped=' . $stats['skipped'] . "\n";
 } catch (Throwable $e) {
     http_response_code(500);

@@ -267,6 +267,7 @@ class E2ee {
     _epochKeys.clear();
     _chatKeys.clear();
     _plain.clear();
+    _plainOf.clear();
     _keptEpochs.clear();
   }
 
@@ -393,6 +394,7 @@ class E2ee {
     _epochKeys.clear();
     _chatKeys.clear();
     _plain.clear();
+    _plainOf.clear();
     await _shareWithNotifications();
   }
 
@@ -730,19 +732,42 @@ class E2ee {
   }
 
   /// Ya descifrado (sin esperar). null si no está en memoria o no se pudo descifrar.
-  E2eePayload? cached(int messageId) => _plain[messageId];
+  /// Texto cifrado del que salió cada contenido: un mensaje editado no reutiliza la versión anterior.
+  final Map<int, String> _plainOf = {};
+
+  E2eePayload? cached(int messageId, [String? ciphertext]) {
+    final known = _plainOf[messageId];
+    if (ciphertext != null && known != null && known != ciphertext) return null;
+    return _plain[messageId];
+  }
+
   bool isKnown(int messageId) => _plain.containsKey(messageId);
 
   /// Mensaje ya descifrado guardado en el teléfono (el chat abre sin volver a descifrar ni pedir claves).
-  void remember(int messageId, Map<String, dynamic> raw) {
-    if (messageId > 0 && _plain[messageId] == null) _plain[messageId] = E2eePayload(raw);
+  void remember(int messageId, Map<String, dynamic> raw, [String? ciphertext]) {
+    if (messageId <= 0) return;
+    final stale = ciphertext != null && _plainOf[messageId] != null && _plainOf[messageId] != ciphertext;
+    if (_plain[messageId] == null || stale) _plain[messageId] = E2eePayload(raw);
+    if (ciphertext != null) _plainOf[messageId] = ciphertext;
+  }
+
+  void forgetMessage(int messageId) {
+    _plain.remove(messageId);
+    _plainOf.remove(messageId);
   }
 
   /// Descifra un mensaje; null si falta la clave de su época (otra clave de la cuenta o no estaba en el chat).
   Future<E2eePayload?> open(int conversationId, int messageId, int epoch, int senderId, String ciphertext) async {
-    if (_plain.containsKey(messageId) && _plain[messageId] != null) return _plain[messageId];
+    final hit = cached(messageId, ciphertext);
+    if (hit != null) {
+      _plainOf[messageId] = ciphertext;
+      return hit;
+    }
     final payload = await openText(conversationId, epoch, senderId, ciphertext);
-    if (messageId > 0) _plain[messageId] = payload;
+    if (messageId > 0) {
+      _plain[messageId] = payload;
+      _plainOf[messageId] = ciphertext;
+    }
     return payload;
   }
 

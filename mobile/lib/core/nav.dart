@@ -88,7 +88,46 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.of(context).padding.top + 8;
-    final anim = CurvedAnimation(parent: _c, curve: Curves.easeOutBack);
+    final reduced = Appearance.motionReduced(context);
+    final liquid = Appearance.instance.liquidGlass;
+    final anim = CurvedAnimation(parent: _c, curve: liquid ? const LiquidSpringCurve() : Curves.easeOutBack);
+    if (liquid) {
+      // Fondo mínimo para leerse sobre fotos y videos.
+      final toast = LiquidGlassPane(
+        borderRadius: BorderRadius.circular(18),
+        frosted: true,
+        fill: Tx.alpha(Tx.surface2, Tx.isDark ? .62 : .64),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: widget.error
+              ? BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: Tx.alpha(Tx.danger, .6)))
+              : null,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(widget.error ? CupertinoIcons.exclamationmark_circle_fill : CupertinoIcons.checkmark_circle_fill,
+                size: 20, color: widget.error ? Tx.danger : Tx.success),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(widget.message,
+                  style: Tx.body(14, weight: FontWeight.w500).copyWith(decoration: TextDecoration.none)),
+            ),
+          ]),
+        ),
+      );
+      // Sin opacidad, para que el desenfoque del cristal siga funcionando.
+      return Positioned(
+        top: top,
+        left: 16,
+        right: 16,
+        child: IgnorePointer(
+          child: reduced
+              ? Center(child: toast)
+              : SlideTransition(
+                  position: Tween(begin: const Offset(0, -1.4), end: Offset.zero).animate(anim),
+                  child: Center(child: toast),
+                ),
+        ),
+      );
+    }
     return Positioned(
       top: top,
       left: 16,
@@ -97,23 +136,18 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         child: FadeTransition(
           opacity: _c,
           child: SlideTransition(
-            position: Tween(begin: const Offset(0, -.6), end: Offset.zero).animate(anim),
+            position: Tween(begin: Offset(0, reduced ? 0 : -.6), end: Offset.zero).animate(anim),
             child: Center(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
                 child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: Appearance.instance.liquidGlass ? (Appearance.instance.highContrast ? 36 : 24) : 18,
-                    sigmaY: Appearance.instance.liquidGlass ? (Appearance.instance.highContrast ? 36 : 24) : 18,
-                  ),
+                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                     decoration: BoxDecoration(
-                      color: Appearance.instance.liquidGlass
-                          ? Tx.alpha(Colors.white, Appearance.instance.highContrast ? (Tx.isDark ? .08 : .18) : (Tx.isDark ? .06 : .13))
-                          : Tx.alpha(Tx.surface3, .86),
+                      color: Tx.alpha(Tx.surface3, .86),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: widget.error ? Tx.alpha(Tx.danger, .5) : (Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .4 : .7) : Tx.borderStrong)),
+                      border: Border.all(color: widget.error ? Tx.alpha(Tx.danger, .5) : Tx.borderStrong),
                     ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(widget.error ? CupertinoIcons.exclamationmark_circle_fill : CupertinoIcons.checkmark_circle_fill,
@@ -160,6 +194,66 @@ Future<bool> confirm(BuildContext context, String title, String message, {String
   return ok ?? false;
 }
 
+/// Diálogo con los mismos datos que [AlertDialog]; con vidrio líquido lleva cristal desenfocado.
+class TxAlertDialog extends StatelessWidget {
+  const TxAlertDialog({super.key, this.title, this.content, this.actions, this.backgroundColor});
+
+  final Widget? title;
+  final Widget? content;
+  final List<Widget>? actions;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Appearance.instance.liquidGlass) {
+      return AlertDialog(backgroundColor: backgroundColor, title: title, content: content, actions: actions);
+    }
+    final radius = BorderRadius.circular(Tx.radiusXl);
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: radius),
+      child: TxDark.unscope(
+        context,
+        LiquidGlassPane(
+          borderRadius: radius,
+          frosted: true,
+          dark: Tx.isDark,
+          fill: Tx.alpha(Tx.surface2, Tx.isDark ? .7 : .72),
+          child: Material(
+            type: MaterialType.transparency,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 280),
+              child: IntrinsicWidth(
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (title != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                      child: DefaultTextStyle(style: Tx.display(19), child: title!),
+                    ),
+                  if (content != null)
+                    Flexible(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(24, title == null ? 24 : 16, 24, 8),
+                        child: DefaultTextStyle(style: Tx.body(15), child: content!),
+                      ),
+                    ),
+                  if (actions != null && actions!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                      child: OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, children: actions!),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class SheetAction {
   const SheetAction(this.label, this.icon, this.onTap, {this.destructive = false});
 
@@ -170,20 +264,22 @@ class SheetAction {
 }
 
 /// Hoja inferior con acciones.
-Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {String? title}) {
+Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {String? title, bool dark = false}) {
   // Un doble toque cerraría la hoja y, con el segundo «pop», la pantalla de debajo.
   var chosen = false;
+  final ink = dark ? TxDark.text : Tx.text;
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
     builder: (ctx) => SheetFrame(
+      dark: dark,
       child: SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (title != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-            child: Text(title, style: Tx.display(17), textAlign: TextAlign.center),
+            child: Text(title, style: Tx.display(17, color: ink), textAlign: TextAlign.center),
           ),
         for (final (i, a) in actions.indexed)
           TxEntrance(
@@ -200,9 +296,9 @@ Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {Strin
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
               child: Row(children: [
-                Icon(a.icon, size: 22, color: a.destructive ? Tx.danger : Tx.text),
+                Icon(a.icon, size: 22, color: a.destructive ? Tx.danger : ink),
                 const SizedBox(width: 14),
-                Expanded(child: Text(a.label, style: Tx.body(16, weight: FontWeight.w500, color: a.destructive ? Tx.danger : Tx.text))),
+                Expanded(child: Text(a.label, style: Tx.body(16, weight: FontWeight.w500, color: a.destructive ? Tx.danger : ink))),
               ]),
             ),
           ),
@@ -215,18 +311,22 @@ Future<void> actionSheet(BuildContext context, List<SheetAction> actions, {Strin
 
 /// Marco común de las hojas inferiores: vidrio oscuro, asa y bordes redondeados.
 class SheetFrame extends StatelessWidget {
-  const SheetFrame({super.key, required this.child, this.padding = const EdgeInsets.only(bottom: 12)});
+  const SheetFrame({super.key, required this.child, this.padding = const EdgeInsets.only(bottom: 12), this.dark = false});
 
   final Widget child;
   final EdgeInsets padding;
 
+  /// Hoja siempre oscura para editores y visores.
+  final bool dark;
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final sheet = Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         child: _sheetSurface(
+          dark: dark,
           padding: padding,
           child: SafeArea(
               top: false,
@@ -236,7 +336,7 @@ class SheetFrame extends StatelessWidget {
                     margin: const EdgeInsets.only(top: 10, bottom: 10),
                     width: 38,
                     height: 5,
-                    decoration: BoxDecoration(color: Tx.surface4, borderRadius: BorderRadius.circular(3)),
+                    decoration: BoxDecoration(color: dark ? Colors.white30 : (Appearance.instance.liquidGlass ? Tx.alpha(Tx.muted, .45) : Tx.surface4), borderRadius: BorderRadius.circular(3)),
                   ),
                 ),
                 Flexible(child: child),
@@ -245,30 +345,32 @@ class SheetFrame extends StatelessWidget {
         ),
       ),
     );
+    return dark ? TxDark.scope(context, sheet) : TxDark.unscope(context, sheet);
   }
 }
 
-Widget _sheetSurface({required Widget child, required EdgeInsets padding}) {
+Widget _sheetSurface({required Widget child, required EdgeInsets padding, bool dark = false}) {
   final liquid = Appearance.instance.liquidGlass;
   if (!liquid) {
     return Container(
       decoration: BoxDecoration(
-        color: Tx.surface2,
-        border: Border(top: BorderSide(color: Tx.borderStrong)),
+        color: dark ? TxDark.surface2 : Tx.surface2,
+        border: Border(top: BorderSide(color: dark ? TxDark.borderStrong : Tx.borderStrong)),
       ),
       padding: padding,
       child: child,
     );
   }
   // El centro del vidrio es casi transparente: un relleno de superficie deja leer el texto de la hoja.
+  final isDark = dark || Tx.isDark;
   return LiquidGlassPane(
     borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     sigma: 10,
     frosted: true,
-    child: ColoredBox(
-      color: Tx.alpha(Tx.surface1, Appearance.instance.highContrast ? .9 : (Tx.isDark ? .58 : .62)),
-      child: Padding(padding: padding, child: child),
-    ),
+    dark: isDark,
+    fill: Tx.alpha(dark ? TxDark.surface2 : Tx.surface1, Appearance.instance.highContrast ? .92 : (dark ? .74 : (isDark ? .52 : .56))),
+    padding: padding,
+    child: child,
   );
 }
 
@@ -298,7 +400,7 @@ Future<String?> prompt(
           Text(title, style: Tx.display(18)),
           if (message != null) ...[
             const SizedBox(height: 6),
-            Text(message, style: Tx.body(14, color: Tx.muted)),
+            Text(message, style: Tx.body(14, color: Tx.onGlassMuted)),
           ],
           const SizedBox(height: 14),
           TextField(
@@ -317,8 +419,14 @@ Future<String?> prompt(
             height: 50,
             child: FilledButton(
               onPressed: valid ? () => Navigator.pop(ctx, controller.text.trim()) : null,
-              style: FilledButton.styleFrom(backgroundColor: Tx.purple, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-              child: Text(action ?? tr('Guardar'), style: Tx.body(16, weight: FontWeight.w600)),
+              style: FilledButton.styleFrom(
+                backgroundColor: Tx.brandColors.core,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Tx.alpha(Tx.brandColors.core, .55),
+                disabledForegroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: Text(action ?? tr('Guardar'), style: Tx.body(16, weight: FontWeight.w600, color: Colors.white)),
             ),
           ),
         ]);
@@ -326,6 +434,10 @@ Future<String?> prompt(
     ),
   ).whenComplete(() => Future.delayed(const Duration(milliseconds: 400), controller.dispose));
 }
+
+Color get _fieldBorder => Appearance.instance.liquidGlass
+    ? (Appearance.instance.highContrast ? Tx.borderStrong : Tx.alpha(Tx.text, Tx.isDark ? .16 : .14))
+    : Tx.border;
 
 /// Estilo de los campos de texto.
 InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Widget? suffix, String? label}) => InputDecoration(
@@ -335,14 +447,16 @@ InputDecoration fieldDecoration(String hint, {String? error, Widget? prefix, Wid
       errorMaxLines: 3,
       prefixIcon: prefix,
       suffixIcon: suffix,
-      counterStyle: Tx.body(11, color: Tx.subtle),
-      hintStyle: Tx.body(15, color: Tx.subtle),
-      labelStyle: Tx.body(15, color: Tx.muted),
+      counterStyle: Tx.body(11, color: Appearance.instance.liquidGlass ? Tx.muted : Tx.subtle),
+      hintStyle: Tx.body(15, color: Appearance.instance.liquidGlass ? Tx.onGlassMuted : Tx.subtle),
+      labelStyle: Tx.body(15, color: Tx.onGlassMuted),
       filled: true,
-      fillColor: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, (Tx.isDark ? .05 : .16) * (Appearance.instance.highContrast ? 1 : .75)) : Tx.surface3,
+      fillColor: Appearance.instance.liquidGlass
+          ? (Appearance.instance.highContrast ? Tx.surface3 : Tx.alpha(Tx.text, Tx.isDark ? .06 : .04))
+          : Tx.surface3,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Tx.isDark ? .34 : .62) : Tx.border)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: _fieldBorder)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: _fieldBorder)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.purple500, width: 1.4)),
       errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.danger)),
       focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Tx.danger, width: 1.4)),

@@ -487,7 +487,7 @@ class _InboxScreenState extends State<InboxScreen> {
                         style: Tx.body(15.5),
                         decoration: InputDecoration(
                           hintText: tr('Buscar'),
-                          hintStyle: Tx.body(15.5, color: Tx.subtle),
+                          hintStyle: Tx.body(15.5, color: _glassSubtle),
                           border: InputBorder.none,
                           isDense: true,
                         ),
@@ -585,7 +585,7 @@ class _InboxScreenState extends State<InboxScreen> {
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                  child: Row(children: [
+                  child: _FilterRow(children: [
                     _FilterChip(label: tr('Todos los chats'), selected: _filter == _Filter.all, onTap: () => setState(() => _filter = _Filter.all)),
                     _FilterChip(
                       label: unread > 0 ? tr('No leídos ({n})', {'n': unread}) : tr('No leídos'),
@@ -807,8 +807,8 @@ class _ActiveItem extends StatelessWidget {
         child: Column(children: [
           avatar,
           const SizedBox(height: 7),
-          EmojiText(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.muted)),
-          if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: Tx.subtle)),
+          EmojiText(label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: Tx.body(11.5, height: 1.15, color: Tx.onGlassMuted)),
+          if (subtitle != null && subtitle!.isNotEmpty) Text(subtitle!, maxLines: 1, textAlign: TextAlign.center, style: Tx.body(10, color: _glassSubtle)),
         ]),
       ),
     );
@@ -833,7 +833,8 @@ class _FilterChip extends StatelessWidget {
         enabled: Appearance.instance.liquidGlass,
         child: ChatGlass(
           radius: 18,
-          tint: selected ? Tx.alpha(Tx.accent, .20) : null,
+          tint: selected ? Colors.transparent : null,
+          backdrop: false,
           original: (child) => AnimatedContainer(
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -845,11 +846,78 @@ class _FilterChip extends StatelessWidget {
             child: child,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Tx.accent : Tx.muted)),
+          child: Text(label,
+              style: Tx.body(13.5,
+                  weight: FontWeight.w600,
+                  color: selected ? Tx.accent : (Appearance.instance.liquidGlass ? Tx.onGlassMuted : Tx.muted))),
         ),
         ),
       ),
     );
+  }
+}
+
+/// Fila de filtros; con vidrio líquido, la selección viaja como una gota.
+class _FilterRow extends StatefulWidget {
+  const _FilterRow({required this.children});
+
+  final List<_FilterChip> children;
+
+  @override
+  State<_FilterRow> createState() => _FilterRowState();
+}
+
+class _FilterRowState extends State<_FilterRow> {
+  final _stack = GlobalKey();
+  final _keys = <GlobalKey>[];
+  Rect? _rect;
+
+  void _measure() {
+    if (!mounted) return;
+    final host = _stack.currentContext?.findRenderObject();
+    final i = widget.children.indexWhere((c) => c.selected);
+    final chip = i < 0 || i >= _keys.length ? null : _keys[i].currentContext?.findRenderObject();
+    Rect? next;
+    if (host is RenderBox && chip is RenderBox && host.hasSize && chip.hasSize) {
+      final at = chip.localToGlobal(Offset.zero, ancestor: host);
+      next = at & Size((chip.size.width - 8).clamp(1.0, double.infinity), chip.size.height);
+    }
+    if (next != _rect) setState(() => _rect = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final children = widget.children;
+    if (!Appearance.instance.liquidGlass) return Row(children: children);
+    while (_keys.length < children.length) {
+      _keys.add(GlobalKey());
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+    final rect = _rect;
+    final above = Appearance.instance.highContrast;
+    final drop = rect == null
+        ? null
+        : LiquidDroplet(
+            rect: rect,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Tx.alpha(Tx.accent, Tx.isDark ? .30 : .20), Tx.alpha(Tx.brandColors.secondary, Tx.isDark ? .20 : .12)],
+                  ),
+                  border: Border.all(color: Tx.alpha(Tx.accent, .35)),
+                ),
+              ),
+            ),
+          );
+    return Stack(key: _stack, clipBehavior: Clip.none, children: [
+      if (drop != null && !above) drop,
+      Row(children: [for (var i = 0; i < children.length; i++) KeyedSubtree(key: _keys[i], child: children[i])]),
+      if (drop != null && above) drop,
+    ]);
   }
 }
 
@@ -877,7 +945,7 @@ class ConversationTile extends StatelessWidget {
     final unread = c.unread > 0 && !c.muted;
     final match = term.isNotEmpty ? c.searchMatch : null;
     final preview = c.blocked ? tr('No disponible') : (c.preview.isEmpty ? (c.isGroup ? tr('Grupo creado') : tr('Empieza la conversación')) : c.preview);
-    final textColor = unread ? Tx.text : Tx.muted;
+    final textColor = unread ? Tx.text : Tx.onGlassMuted;
     final accent = ChatPalette.of(c.theme).accent;
     final timeLabel = c.lastMessageAt != null ? timeAgo(c.lastMessageAt) : '';
     final receipt = outgoingReceiptFor(
@@ -973,7 +1041,7 @@ class ConversationTile extends StatelessWidget {
               const SizedBox(width: 8),
               Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
                 if (timeLabel.isNotEmpty)
-                  Text(timeLabel, style: Tx.body(11.5, weight: unread ? FontWeight.w700 : FontWeight.w500, color: unread ? accent : Tx.subtle)),
+                  Text(timeLabel, style: Tx.body(11.5, weight: unread ? FontWeight.w700 : FontWeight.w500, color: unread ? accent : _glassSubtle)),
                 if (c.showPetStreakChip) ...[
                   const SizedBox(height: 6),
                   PetStreakChip(
@@ -1014,3 +1082,5 @@ class ConversationTile extends StatelessWidget {
     );
   }
 }
+
+Color get _glassSubtle => Appearance.instance.liquidGlass ? Tx.muted : Tx.subtle;

@@ -41,6 +41,9 @@ final class Message extends Model
             AND (m.created_at < vp.joined_at OR m.id <= COALESCE(vp.cleared_until_id, 0)
                  OR EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = vp.user_id)))';
 
+    /** Avisos de acciones que un grupo puede ocultar; los avisos de cifrado y de llamadas siguen visibles. */
+    public const GROUP_ACTION_PATTERN = '^(group:|disappear:|theme$|wallpaper$|bubble_style$)';
+
     /**
      * @param array{path:string, mime_type:string, duration?:int, duration_seconds?:?int, size_bytes?:int, width?:?int, height?:?int, poster_path?:?string}|null $media
      *        imagen, video (con su miniatura), nota de voz o archivo cifrado
@@ -259,7 +262,7 @@ final class Message extends Model
             $params[] = $beforeId;
         }
         $rows = self::fetchAll(
-            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE
+            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE . self::actionsFilter($conversationId)
             . ($beforeId ? ' AND m.id < ?' : '') . ' ORDER BY m.id DESC LIMIT ' . ($limit + 1),
             $params
         );
@@ -291,13 +294,14 @@ final class Message extends Model
     public static function around(int $conversationId, int $messageId, int $half, int $viewerId): array
     {
         $half = max(1, min(50, $half));
+        $actions = self::actionsFilter($conversationId);
         $before = self::fetchAll(
-            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE
+            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE . $actions
             . ' AND m.id < ? ORDER BY m.id DESC LIMIT ' . ($half + 1),
             [$conversationId, $viewerId, $messageId]
         );
         $after = self::fetchAll(
-            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE
+            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE . $actions
             . ' AND m.id >= ? ORDER BY m.id ASC LIMIT ' . ($half + 1),
             [$conversationId, $viewerId, $messageId]
         );
@@ -311,10 +315,28 @@ final class Message extends Model
     public static function since(int $conversationId, int $afterId, int $limit = 100, int $viewerId = 0): array
     {
         return self::withAttachments(self::fetchAll(
-            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE
+            'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE . self::actionsFilter($conversationId)
             . ' AND m.id > ? ORDER BY m.id ASC LIMIT ' . max(1, min(200, $limit)),
             [$conversationId, $viewerId, $afterId]
         ), $viewerId);
+    }
+
+    /** Condición extra que deja fuera los avisos de acciones si el grupo los oculta. */
+    private static function actionsFilter(int $conversationId): string
+    {
+        return (int) self::fetchValue('SELECT hide_actions FROM conversations WHERE id = ? LIMIT 1', [$conversationId]) === 1
+            ? " AND (m.kind <> 'system' OR COALESCE(m.body, '') NOT REGEXP '" . self::GROUP_ACTION_PATTERN . "')"
+            : '';
+    }
+
+    /** Id de la última acción del grupo posterior a $afterId, aunque esté oculta: la app refresca con él los datos del grupo. */
+    public static function lastGroupAction(int $conversationId, int $afterId): int
+    {
+        return (int) self::fetchValue(
+            "SELECT id FROM messages WHERE conversation_id = ? AND id > ? AND kind = 'system'
+             AND body REGEXP '" . self::GROUP_ACTION_PATTERN . "' ORDER BY id DESC LIMIT 1",
+            [$conversationId, $afterId]
+        );
     }
 
     /** Mensajes ya cargados (ids entre $fromId y $toId) que cambiaron desde $since: reacciones, fijados o borrados. */
@@ -511,6 +533,23 @@ final class Message extends Model
             [$body, $id, $senderId]
         );
         return $changed === 1;
+    }
+
+    /** Reemplaza el video de un mensaje propio. Conserva la conversación, la respuesta y las reacciones. */
+    public static function replaceVideo(array $message, int $senderId, ?string $body, array $media, ?int $epoch): bool
+    {
+        $size = (int) ($media['size_bytes'] ?? (@filesize(BASE_PATH . '/' . $media['path']) ?: 0));
+        return self::execute(
+            'UPDATE messages SET body = ?, e2ee_epoch = ?, media_path = ?, media_mime = ?, media_duration = ?, media_size = ?,
+                    media_width = ?, media_height = ?, media_poster = ?,
+                    edited_at = GREATEST(NOW(), COALESCE(edited_at, created_at) + INTERVAL 1 SECOND), updated_at = NOW()
+             WHERE id = ? AND sender_id = ? AND deleted_at IS NULL AND media_path = ? AND view_once = 0 AND forwarded = 0',
+            [
+                $body, $epoch, $media['path'], $media['mime_type'] ?? null, $media['duration'] ?? $media['duration_seconds'] ?? null, $size,
+                $media['width'] ?? null, $media['height'] ?? null, $media['poster_path'] ?? null,
+                (int) $message['id'], $senderId, (string) $message['media_path'],
+            ]
+        ) === 1;
     }
 
     /** Solo quien lo envió puede eliminarlo. Devuelve false si no era suyo o ya estaba eliminado. */

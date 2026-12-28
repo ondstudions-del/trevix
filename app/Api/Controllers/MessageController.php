@@ -134,6 +134,7 @@ final class MessageController extends ApiController
             } catch (\Throwable $e) {
                 error_log('TREVIX pet streak poll: ' . $e->getMessage());
             }
+            $hideActions = $conversation['type'] === 'group' ? !empty($conversation['group']['hide_actions']) : null;
             Reply::ok(Present::messages($messages, $name), [
                 'last_id' => $lastId,
                 'deleted' => $from > 0 ? Message::deletedSince($conversationId, $from) : [],
@@ -163,6 +164,8 @@ final class MessageController extends ApiController
                 'e2ee'    => $conversation['e2ee'],
                 'key_epoch' => $conversation['key_epoch'],
                 'read_states' => $this->readStates($conversation, $uid),
+                'hide_actions' => $hideActions,
+                'group_action_id' => $hideActions ? Message::lastGroupAction($conversationId, $after) : null,
                 'pet'     => $pet,
             ]);
         }
@@ -678,6 +681,31 @@ final class MessageController extends ApiController
     public function edit(string $id): never
     {
         Reply::ok($this->presentOwn(MessageService::edit($this->uid(), (int) $id, Input::str('body'))));
+    }
+
+    /**
+     * POST /messages/{id}/video — reemplaza un video propio en el mismo mensaje. Sin cifrar: «video», «poster» y {body}.
+     * Cifrado: «file» y {e2ee_epoch, ciphertext}.
+     */
+    public function replaceVideo(string $id): never
+    {
+        $this->rejectOversized();
+        $user = $this->user();
+        $message = Message::findVisible((int) $id, (int) $user['id']);
+        if ($message === null) {
+            throw new ActionError('No puedes editar este video.', 403);
+        }
+        $this->conversation((int) $message['conversation_id']);
+        $updated = ($message['e2ee_epoch'] ?? null) !== null
+            ? MessageService::replaceVideo($user, (int) $id, [
+                'epoch'      => Input::int('e2ee_epoch'),
+                'ciphertext' => Input::str('ciphertext'),
+            ], MediaUpload::collect('file'))
+            : MessageService::replaceVideo($user, (int) $id, ['body' => Input::str('body', false)], MediaUpload::collect('video'), MediaUpload::collect('poster'));
+        Reply::ok([
+            'conversation_id' => (int) $updated['conversation_id'],
+            'message'         => $this->presentOwn($updated),
+        ]);
     }
 
     /** DELETE /messages/{id} — solo los propios; queda como «mensaje eliminado». */

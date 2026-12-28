@@ -78,7 +78,7 @@ final class StoryService
         // Solo reciben el aviso las personas mencionadas que pueden ver la historia.
         foreach ($layers['mentions'] as $mentionedId) {
             if (Story::findVisible($storyId, $mentionedId) !== null) {
-                Notification::notify($mentionedId, $uid, 'story_mention');
+                Notification::notifyRef($mentionedId, $uid, 'story_mention', $storyId);
             }
         }
         if (!$private) {

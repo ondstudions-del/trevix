@@ -32,11 +32,14 @@ import '../../widgets/skeleton.dart';
 import '../../widgets/emoji_text.dart';
 
 class PostScreen extends StatefulWidget {
-  const PostScreen({super.key, required this.postId, this.initial, this.focusComment = false});
+  const PostScreen({super.key, required this.postId, this.initial, this.focusComment = false, this.commentId});
 
   final int postId;
   final Post? initial;
   final bool focusComment;
+
+  /// Comentario de un aviso: su hilo se muestra primero.
+  final int? commentId;
 
   @override
   State<PostScreen> createState() => _PostScreenState();
@@ -46,7 +49,17 @@ class _PostScreenState extends State<PostScreen> {
   late Post? _post = widget.initial;
   Object? _error;
   bool _deleted = false;
-  late final Paged<Comment> _comments = Paged<Comment>('posts/${widget.postId}/comments', Comment.fromJson);
+  late final Paged<Comment> _comments = Paged<Comment>('posts/${widget.postId}/comments', Comment.fromJson, onMeta: _pinComment);
+  bool _pinned = false;
+
+  void _pinComment(Map<String, dynamic> _) {
+    final id = widget.commentId;
+    if (id == null || _pinned) return;
+    final i = _comments.items.indexWhere((c) => c.id == id || c.replies.any((r) => r.id == id));
+    if (i < 0) return;
+    _pinned = true;
+    _comments.items.insert(0, _comments.items.removeAt(i));
+  }
   final _input = EmojiEditingController();
   final _focus = FocusNode();
   Comment? _replyTo;
@@ -198,7 +211,7 @@ class _PostScreenState extends State<PostScreen> {
     final controller = EmojiEditingController(text: c.body);
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TxAlertDialog(
         title: Text(tr('Editar comentario')),
         content: TextField(
           controller: controller,
@@ -556,7 +569,12 @@ class _CommentTileState extends State<CommentTile> {
         _translatedBody = body;
         _showTranslation = !t.sameLanguage;
       });
-      if (t.sameLanguage) toast(context, tr('Este comentario ya está en {lang}.', {'lang': languageName(Lang.instance.code)}));
+      toast(
+        context,
+        t.sameLanguage
+            ? tr('Este comentario ya está en {lang}.', {'lang': languageName(Lang.instance.code)})
+            : tr('Traducido del {lang} con IX', {'lang': languageName(t.sourceLang)}),
+      );
     } catch (e) {
       if (mounted) toastError(context, e);
     }
@@ -570,7 +588,13 @@ class _CommentTileState extends State<CommentTile> {
       SheetAction(tr('Responder'), CupertinoIcons.reply, () => widget.onReply(comment)),
       if (canEdit) SheetAction(tr('Editar'), CupertinoIcons.pencil, () => widget.onEdit!(comment)),
       if (comment.body.trim().isNotEmpty)
-        SheetAction(tr('Ver traducción'), CupertinoIcons.globe, _translate),
+        SheetAction(
+          _translating
+              ? tr('Traduciendo…')
+              : (_showTranslation && _translatedBody == comment.body.trim() ? tr('Ver original') : tr('Traducir')),
+          CupertinoIcons.globe,
+          _translate,
+        ),
       SheetAction(tr('Ver perfil'), CupertinoIcons.person, () => openProfile(context, comment.user.username)),
       if (widget.onHide != null) SheetAction(tr('Ocultar comentario'), CupertinoIcons.eye_slash, () => widget.onHide!(comment)),
       if (comment.canDelete) SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => widget.onDelete(comment), destructive: true),
@@ -581,7 +605,7 @@ class _CommentTileState extends State<CommentTile> {
 
   @override
   Widget build(BuildContext context) {
-    final body = (_showTranslation && _translatedBody == comment.body && _translation != null) ? _translation!.body : comment.body;
+    final body = (_showTranslation && _translatedBody == comment.body.trim() && _translation != null) ? _translation!.body : comment.body;
     final avatar = widget.isReply ? 32.0 : 36.0;
     final replyName = widget.replyToName;
     return Padding(
@@ -614,18 +638,6 @@ class _CommentTileState extends State<CommentTile> {
                       ])),
                     ),
                   if (body.isNotEmpty) RichBody(body, style: Tx.body(15, height: 1.35)),
-                ],
-                if (comment.body.trim().isNotEmpty && _translation?.sameLanguage != true) ...[
-                  const SizedBox(height: 5),
-                  GestureDetector(
-                    onTap: _translate,
-                    child: Text(
-                      _translating
-                          ? tr('Traduciendo…')
-                          : (_showTranslation && _translation != null ? tr('Ver original') : tr('Ver traducción')),
-                      style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.accent),
-                    ),
-                  ),
                 ],
                 if (comment.gift != null) ...[
                   const SizedBox(height: 8),

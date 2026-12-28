@@ -37,6 +37,9 @@ object Push {
     // El sonido de un canal no se puede cambiar después de crearlo: los tonos propios usan canales nuevos.
     const val CHANNEL_MESSAGES = "trevix_mensajes_tono"
     const val CHANNEL_ACTIVITY = "trevix_actividad_tono"
+    const val CHANNEL_LIVE = "trevix_envivo_tono"
+    const val CHANNEL_SUGGESTIONS = "trevix_sugerencias_tono"
+    const val CHANNEL_SYSTEM = "trevix_sistema_tono"
     const val CHANNEL_CALLS = "trevix_llamadas_tono"
     const val CHANNEL_CALL_ONGOING = "trevix_llamada_en_curso"
     private val OLD_CHANNELS = listOf("trevix_mensajes", "trevix_actividad", "trevix_llamadas")
@@ -55,7 +58,8 @@ object Push {
     @Volatile var appVisible = false
     @Volatile var activeChat = 0L
 
-    private class Line(val sender: String, val text: String, val time: Long)
+    private class Line(val sender: String, val text: String, val time: Long, val avatar: String = "", val senderId: Long = 0)
+    private val pictures = LruCache<String, Bitmap>(6)
 
     private val history = HashMap<Long, MutableList<Line>>()
     private val avatars = LruCache<String, Bitmap>(40)
@@ -226,6 +230,20 @@ object Push {
                 setSound(tone(c, CHANNEL_ACTIVITY), activity)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 90)
+            },
+            NotificationChannel(CHANNEL_LIVE, "Transmisiones en vivo", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Cuando alguien que sigues empieza un live"
+                setSound(tone(c, CHANNEL_LIVE), activity)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120, 80, 120)
+            },
+            NotificationChannel(CHANNEL_SUGGESTIONS, "Sugerencias", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Personas, grupos, comunidades y publicaciones sugeridas"
+                setSound(tone(c, CHANNEL_SUGGESTIONS), activity)
+            },
+            NotificationChannel(CHANNEL_SYSTEM, "Sistema y seguimiento", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Tu cuenta, reportes, soporte y anuncios de TREVIX"
+                setSound(tone(c, CHANNEL_SYSTEM), activity)
             },
             NotificationChannel(CHANNEL_CALLS, "Llamadas", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Llamadas y videollamadas entrantes"
@@ -400,7 +418,13 @@ object Push {
             return
         }
         if (kind == "message") {
-            showMessage(c, conversation, title, text, avatar, link, item.optBoolean("encrypted"))
+            val group = item.optBoolean("is_group")
+            val sender = item.str("sender").ifEmpty { title }
+            val body = if (group) (if (clear != null) item.str("lead") + clear else item.str("body").ifEmpty { text }) else text
+            val senderAvatar = if (group) item.str("sender_avatar") else item.str("avatar_url")
+            if (group && senderAvatar.isNotEmpty()) avatar(senderAvatar)
+            showMessage(c, conversation, title, Line(sender, body, System.currentTimeMillis(), senderAvatar, item.optLong("sender_id")),
+                avatar, link, item.optBoolean("encrypted"), group)
             return
         }
         val key = item.str("key")
@@ -421,7 +445,14 @@ object Push {
         showActivity(c, item, title, text, avatar, link, key)
     }
 
-    /** Seguidores, likes, comentarios…: foto grande, texto natural y agrupadas. */
+    private fun channelFor(group: String) = when (group) {
+        "live" -> CHANNEL_LIVE
+        "suggestions" -> CHANNEL_SUGGESTIONS
+        "system" -> CHANNEL_SYSTEM
+        else -> CHANNEL_ACTIVITY
+    }
+
+    /** Seguidores, likes, comentarios…: foto, vista previa del contenido y acciones rápidas. */
     private fun showActivity(
         c: Context,
         item: JSONObject,
@@ -432,91 +463,140 @@ object Push {
         key: String,
     ) {
         val headline = item.str("headline").ifEmpty { "$title $text".trim() }
-        val type = item.str("type")
-        val contentTitle = when {
-            type == "follow" || type == "follow_accepted" || type == "follow_request" -> title
-            title.isNotEmpty() && title != "TREVIX" -> title
-            else -> "TREVIX"
-        }
-        val contentText = when {
-            type == "follow" -> text.ifEmpty { "te ha seguido." }
-            type == "follow_request" -> text.ifEmpty { "quiere seguirte." }
-            text.isNotEmpty() -> text
-            else -> headline
-        }
+        val group = item.str("group").ifEmpty { "activity" }
+        val label = item.str("label").ifEmpty { "Actividad" }
+        val system = title == "TREVIX" && item.str("label").isNotEmpty()
+        val contentTitle = if (system) label else title
+        val contentText = text.ifEmpty { headline }
         val now = System.currentTimeMillis()
         val id = key.hashCode()
-        val openPi = open(c, link.ifEmpty { "notifications.php" }, id)
-        fun post(bmp: Bitmap?) {
-            val b = builder(c, CHANNEL_ACTIVITY)
+        val openPi = open(c, link, id)
+        val actionIcon = Icon.createWithResource(c, R.drawable.ic_stat_trevix)
+        val imageUrl = item.str("image_url")
+        val notificationId = if (item.str("kind") == "request") 0L else item.optLong("id")
+
+        fun post(bmp: Bitmap?, picture: Bitmap?) {
+            val b = builder(c, channelFor(group))
                 .setContentTitle(contentTitle)
                 .setContentText(contentText)
-                .setStyle(
-                    Notification.BigTextStyle()
-                        .bigText(contentText)
-                        .setBigContentTitle(contentTitle)
-                        .setSummaryText(
-                            when (type) {
-                                "follow", "follow_accepted" -> "Nuevo seguidor"
-                                "follow_request" -> "Solicitud"
-                                "like", "comment_like", "note_like", "profile_photo_like" -> "Me gusta"
-                                "comment", "reply", "profile_photo_comment" -> "Comentario"
-                                "mention", "story_mention" -> "Mención"
-                                "live_started" -> "En vivo"
-                                else -> "Actividad"
-                            },
-                        ),
-                )
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setWhen(now)
                 .setShowWhen(true)
-                .setCategory(Notification.CATEGORY_SOCIAL)
-                .setGroup(GROUP_ACTIVITY)
+                .setCategory(if (group == "system") Notification.CATEGORY_STATUS else Notification.CATEGORY_SOCIAL)
                 .setContentIntent(openPi)
-            if (bmp != null) b.setLargeIcon(bmp)
-            if (Build.VERSION.SDK_INT >= 28 && bmp != null) {
-                val person = Person.Builder()
-                    .setName(contentTitle)
-                    .setIcon(Icon.createWithBitmap(bmp))
-                    .setImportant(true)
-                    .build()
-                b.addPerson(person)
+            if (!system) b.setSubText(label)
+            if (group == "live") {
+                b.setColor(0xFFE11D48.toInt())
+                if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(15 * 60 * 1000L)
+            } else {
+                b.setGroup(GROUP_ACTIVITY)
             }
-            val actionIcon = Icon.createWithResource(c, R.drawable.ic_stat_trevix)
-            b.addAction(Notification.Action.Builder(actionIcon, "Abrir", openPi).build())
+            if (picture != null) {
+                b.setStyle(Notification.BigPictureStyle().bigPicture(picture).setBigContentTitle(contentTitle).setSummaryText(contentText))
+            } else {
+                b.setStyle(Notification.BigTextStyle().bigText(contentText).setBigContentTitle(contentTitle))
+            }
+            if (bmp != null) b.setLargeIcon(bmp) else if (picture != null) b.setLargeIcon(circle(picture))
+            if (Build.VERSION.SDK_INT >= 28 && bmp != null) {
+                b.addPerson(Person.Builder().setName(contentTitle).setIcon(Icon.createWithBitmap(bmp)).setImportant(true).build())
+            }
+            val actions = item.optJSONArray("actions")
+            if (actions == null || actions.length() == 0) {
+                b.addAction(Notification.Action.Builder(actionIcon, "Abrir", openPi).build())
+            } else {
+                for (i in 0 until minOf(actions.length(), 3)) {
+                    val a = actions.optJSONObject(i) ?: continue
+                    val action = a.str("id")
+                    val reply = action == "comment_reply"
+                    val flags = if (reply && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE
+                        else if (reply) 0 else PendingIntent.FLAG_IMMUTABLE
+                    val intent = Intent(c, PushReceiver::class.java)
+                        .setAction(PushReceiver.ACTION)
+                        .putExtra("notification", notificationId)
+                        .putExtra("action", action)
+                        .putExtra("actor", item.optLong("actor_id"))
+                        .putExtra("notify_id", id)
+                        .putExtra("link", link)
+                    val pi = PendingIntent.getBroadcast(c, "$key:$action".hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or flags)
+                    val ab = Notification.Action.Builder(actionIcon, a.str("label"), pi)
+                    if (reply) ab.addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Escribe una respuesta…").build())
+                    if (Build.VERSION.SDK_INT >= 31) ab.setAuthenticationRequired(true)
+                    b.addAction(ab.build())
+                }
+            }
             manager(c).notify(TAG_ACTIVITY, id, b.build())
             postActivitySummary(c)
         }
-        post(avatarBmp)
-        val avatarUrl = item.str("avatar_url")
-        if (avatarUrl.isNotEmpty() && avatarBmp == null) {
-            Thread {
-                val bmp = avatar(avatarUrl) ?: return@Thread
-                val live = manager(c).activeNotifications.any { it.tag == TAG_ACTIVITY && it.id == id }
-                if (live) post(bmp)
-            }.start()
+        post(avatarBmp, picture(imageUrl))
+    }
+
+    private fun picture(url: String): Bitmap? {
+        if (url.isEmpty()) return null
+        pictures.get(url)?.let { return it }
+        return try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 6_000
+            conn.readTimeout = 8_000
+            val bytes = try {
+                conn.inputStream.use { it.readBytes() }
+            } finally {
+                conn.disconnect()
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 720) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?.also { pictures.put(url, it) }
+        } catch (_: Exception) {
+            null
         }
     }
 
     /** Resumen del grupo de actividad (Android 7+). */
     private fun postActivitySummary(c: Context) {
         if (Build.VERSION.SDK_INT < 24) return
-        val active = manager(c).activeNotifications.count { it.tag == TAG_ACTIVITY && it.notification.group == GROUP_ACTIVITY }
-        if (active < 2) {
-            manager(c).cancel(TAG_ACTIVITY, GROUP_ACTIVITY.hashCode())
+        val summaryId = GROUP_ACTIVITY.hashCode()
+        val active = manager(c).activeNotifications.filter { it.tag == TAG_ACTIVITY && it.id != summaryId && it.notification.group == GROUP_ACTIVITY }
+        if (active.size < 2) {
+            manager(c).cancel(TAG_ACTIVITY, summaryId)
             return
+        }
+        val style = Notification.InboxStyle().setSummaryText("${active.size} avisos nuevos")
+        for (n in active.sortedByDescending { it.postTime }.take(5)) {
+            val e = n.notification.extras
+            val who = e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val what = e.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+            style.addLine("$who: $what")
         }
         val summary = builder(c, CHANNEL_ACTIVITY)
             .setContentTitle("TREVIX")
-            .setContentText("$active avisos nuevos")
-            .setStyle(Notification.InboxStyle().setSummaryText("$active avisos nuevos"))
+            .setContentText("${active.size} avisos nuevos")
+            .setStyle(style)
             .setGroup(GROUP_ACTIVITY)
             .setGroupSummary(true)
+            .apply { if (Build.VERSION.SDK_INT >= 26) setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN) }
             .setAutoCancel(true)
-            .setContentIntent(open(c, "notifications.php", GROUP_ACTIVITY.hashCode()))
+            .setContentIntent(open(c, "notifications.php", summaryId))
             .build()
-        manager(c).notify(TAG_ACTIVITY, GROUP_ACTIVITY.hashCode(), summary)
+        manager(c).notify(TAG_ACTIVITY, summaryId, summary)
+    }
+
+    fun dismissActivity(c: Context, id: Int) {
+        manager(c).cancel(TAG_ACTIVITY, id)
+        postActivitySummary(c)
+    }
+
+    fun actionFailed(c: Context, id: Int, link: String) {
+        ensureChannels(c)
+        val b = builder(c, CHANNEL_ACTIVITY)
+            .setContentTitle("No se pudo completar la acción")
+            .setContentText("Toca para abrir TREVIX e intentarlo de nuevo.")
+            .setAutoCancel(true)
+            .setContentIntent(open(c, link.ifEmpty { "notifications.php" }, id))
+        manager(c).notify(TAG_ACTIVITY, id, b.build())
     }
 
     /** Mensaje de un chat privado: un solo aviso discreto (sin quién ni qué, sin «Responder») que se reemplaza. */
@@ -534,11 +614,12 @@ object Push {
     }
 
     /** [encrypted]: chat cifrado de extremo a extremo; «Responder» solo si este teléfono tiene la clave (E2ee). */
-    private fun showMessage(c: Context, conversation: Long, title: String, text: String, avatar: Bitmap?, link: String, encrypted: Boolean) {
-        val now = System.currentTimeMillis()
+    private fun showMessage(c: Context, conversation: Long, title: String, line: Line, avatar: Bitmap?, link: String, encrypted: Boolean, group: Boolean) {
+        val now = line.time
+        val text = if (group) "${line.sender}: ${line.text}" else line.text
         val lines = synchronized(history) {
-            val list = history.getOrPut(conversation) { mutableListOf() }
-            list.add(Line(title, text, now))
+            val list = history.getOrPut(conversation) { restore(c, conversation) }
+            list.add(line)
             while (list.size > 6) list.removeAt(0)
             list.toList()
         }
@@ -554,16 +635,19 @@ object Push {
             .setNumber(lines.size)
         if (avatar != null) b.setLargeIcon(avatar)
         if (Build.VERSION.SDK_INT >= 28) {
-            val icon = avatar?.let { Icon.createWithBitmap(it) }
             val style = Notification.MessagingStyle(Person.Builder().setName("Tú").build())
+            if (group) style.setConversationTitle(title).setGroupConversation(true)
             for (l in lines) {
-                val sender = Person.Builder().setName(l.sender).apply { if (icon != null) setIcon(icon) }.build()
+                val face = avatarCached(l.avatar) ?: if (group) null else avatar
+                val sender = Person.Builder().setName(l.sender).setKey("${l.senderId}:${l.sender}")
+                    .apply { if (face != null) setIcon(Icon.createWithBitmap(face)) }.build()
                 style.addMessage(Notification.MessagingStyle.Message(l.text, l.time, sender))
             }
             b.setStyle(style)
         } else if (Build.VERSION.SDK_INT >= 24) {
             @Suppress("DEPRECATION")
             val style = Notification.MessagingStyle("Tú")
+            if (group) style.setConversationTitle(title)
             @Suppress("DEPRECATION")
             for (l in lines) style.addMessage(l.text, l.time, l.sender)
             b.setStyle(style)
@@ -594,6 +678,22 @@ object Push {
         manager(c).notify("chat:$conversation", 0, b.build())
     }
 
+    /** Recupera los mensajes ya visibles de un chat si el proceso se reinició. */
+    private fun restore(c: Context, conversation: Long): MutableList<Line> {
+        val out = mutableListOf<Line>()
+        try {
+            val shown = manager(c).activeNotifications.firstOrNull { it.tag == "chat:$conversation" && it.id == 0 } ?: return out
+            if (Build.VERSION.SDK_INT < 30) return out
+            val bundles = shown.notification.extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return out
+            for (m in Notification.MessagingStyle.Message.getMessagesFromBundleArray(bundles)) {
+                val who = m.senderPerson?.name?.toString() ?: continue
+                out.add(Line(who, m.text?.toString().orEmpty(), m.timestamp))
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
     /** Aviso del panel de administración (por Firebase). La misma clave reemplaza al anterior en vez de repetirlo. */
     fun showBroadcast(c: Context, key: String, title: String, body: String, link: String) {
         if (body.isEmpty()) return
@@ -601,14 +701,14 @@ object Push {
         val intent = if (link.isNotEmpty()) open(c, link, key.hashCode()) else c.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
             PendingIntent.getActivity(c, key.hashCode(), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
-        val b = builder(c, CHANNEL_ACTIVITY)
+        val b = builder(c, if (key.startsWith("live:")) CHANNEL_LIVE else CHANNEL_SYSTEM)
             .setContentTitle(title.ifEmpty { "TREVIX" })
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
-            .setCategory(Notification.CATEGORY_PROMO)
+            .setCategory(if (key.startsWith("live:")) Notification.CATEGORY_SOCIAL else Notification.CATEGORY_STATUS)
         if (intent != null) b.setContentIntent(intent)
         manager(c).notify(TAG_BROADCAST, key.hashCode(), b.build())
     }

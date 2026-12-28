@@ -15,6 +15,8 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/media.dart';
 import '../../widgets/settings_tiles.dart';
+import 'chat_video.dart' show ChatVideoCover, chatVideoSeconds;
+import 'chat_video_viewer.dart';
 final _urlPattern = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -24,9 +26,12 @@ final _urlPattern = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
 /// Fotos, notas de voz, GIF y archivos cifrados del chat, y enlaces. Tocar algo que no es foto vuelve al chat en
 /// ese mensaje (devuelve su id).
 class SharedContentScreen extends StatefulWidget {
-  const SharedContentScreen({super.key, required this.conversation});
+  const SharedContentScreen({super.key, required this.conversation, this.onBackToChat});
 
   final Conversation conversation;
+
+  /// Cierra también la información del chat.
+  final VoidCallback? onBackToChat;
 
   @override
   State<SharedContentScreen> createState() => _SharedContentScreenState();
@@ -81,7 +86,67 @@ class _SharedContentScreenState extends State<SharedContentScreen> {
     if (_loaded[type] != true) _load();
   }
 
+  Future<void> _openVideo(Message m, Rect? origin) async {
+    final c = widget.conversation;
+    final own = ChatVideoHost.of(_id);
+    final host = own ??
+        ChatVideoHost(
+          nameOf: (x) => x.isMine ? tr('Tú') : (c.isGroup ? (x.sender?.displayName ?? tr('Alguien')) : c.title),
+          allowSave: !c.isGroup || (c.group?.canShareOut ?? true),
+        );
+    final gallery = ChatVideoGallery(_items['media']!, m, olderThan: asIntOrNull(_next['media']?['before']));
+    final jump = await openChatVideos(
+      context,
+      gallery: gallery,
+      host: host,
+      origin: origin,
+      onLeave: () {
+        if (mounted) Navigator.of(context).pop();
+        widget.onBackToChat?.call();
+      },
+    );
+    if (!mounted) return;
+    if (jump != null) {
+      Navigator.of(context).pop(jump);
+      return;
+    }
+    setState(() {});
+  }
+
   Widget _tile(Message m) {
+    if (m.hasVideo) {
+      return Builder(builder: (tile) {
+        final seconds = chatVideoSeconds(m);
+        return GestureDetector(
+          onTap: () {
+            final box = tile.findRenderObject();
+            _openVideo(m, box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null);
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Stack(fit: StackFit.expand, children: [
+              ChatVideoCover(message: m),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(6, 12, 6, 4),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xAA000000)]),
+                  ),
+                  child: Row(children: [
+                    const Icon(CupertinoIcons.videocam_fill, size: 13, color: Colors.white),
+                    const SizedBox(width: 4),
+                    if (seconds > 0) Text(clock(seconds), style: TxDark.body(11, weight: FontWeight.w600, color: Colors.white)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        );
+      });
+    }
     Widget child;
     VoidCallback? onTap = () => Navigator.of(context).pop(m.id);
     final p = m.payload;

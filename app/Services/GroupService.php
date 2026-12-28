@@ -212,6 +212,12 @@ final class GroupService
                 $historyOn = $on;
             }
         }
+        if (array_key_exists('hide_actions', $changes)) {
+            $hide = filter_var($changes['hide_actions'], FILTER_VALIDATE_BOOLEAN);
+            if ($hide !== !empty($group['hide_actions'])) {
+                $fields['hide_actions'] = $hide ? 1 : 0;
+            }
+        }
         $theme = null;
         if (array_key_exists('theme', $changes)) {
             $theme = (string) $changes['theme'];
@@ -336,6 +342,8 @@ final class GroupService
             Group::removeMember($groupId, $targetId);
             Conversation::notice($groupId, $uid, 'group:remove:' . $targetId);
         });
+        \Trevix\Models\Notification::deleteFromGroup($targetId, $groupId);
+        \Trevix\Models\Notification::notifySystem($targetId, 'group_removed', $groupId, ['name' => (string) ($group['title'] ?? '')]);
     }
 
     /** Salir del grupo. Si sale el dueño, el grupo pasa a otra persona; si no queda nadie, se borra. */
@@ -397,6 +405,9 @@ final class GroupService
             Group::setRole($groupId, $targetId, $on ? 'moderator' : 'member');
             Conversation::notice($groupId, $uid, ($on ? 'group:mod:' : 'group:unmod:') . $targetId);
         });
+        if ($on) {
+            \Trevix\Models\Notification::notifyGroupEvent($targetId, $uid, 'group_moderator', $groupId);
+        }
     }
 
     /** Nuevo enlace de invitación (el anterior deja de funcionar). */
@@ -474,6 +485,7 @@ final class GroupService
             throw new ActionError('Esta solicitud ya no está pendiente.', 404);
         }
         self::action($uid);
+        \Trevix\Models\Notification::removeForGroup($groupId, $targetId, 'group_request');
         if (!$approve) {
             Group::deleteRequest($groupId, $targetId);
             return 'Rechazaste la solicitud.';

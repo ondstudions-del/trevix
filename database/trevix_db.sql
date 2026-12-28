@@ -644,6 +644,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     visibility       ENUM('private', 'public') NULL COMMENT 'Grupos: public = se entra directo con el enlace',
     send_policy      ENUM('all', 'admins') NOT NULL DEFAULT 'all' COMMENT 'Grupos: all = todos escriben; admins = solo administradores',
     history_visible  TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Grupos: los nuevos miembros ven los mensajes anteriores',
+    hide_actions     TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Grupos: no muestra los avisos de acciones en el chat',
     invite_code      CHAR(16)        NULL COMMENT 'Enlace de invitación del grupo',
     created_by       BIGINT UNSIGNED NULL,
     last_message_id  BIGINT UNSIGNED NULL,

@@ -249,7 +249,7 @@ class UploadProgressBar extends StatelessWidget {
                     key: ValueKey(status.stage),
                     maxLines: failed ? 3 : 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Tx.body(12.5, color: failed ? Tx.danger : (done ? Tx.success : Tx.muted)),
+                    style: Tx.body(12.5, color: failed ? Tx.danger : (done ? Tx.success : Tx.onGlassMuted)),
                   ),
                 ),
               ]),
@@ -258,13 +258,13 @@ class UploadProgressBar extends StatelessWidget {
             if (done)
               const Icon(CupertinoIcons.checkmark_circle_fill, color: Tx.success, size: 23)
             else if (!failed)
-              Text('$pct %', style: Tx.body(13, weight: FontWeight.w600, color: Tx.muted)),
+              Text('$pct %', style: Tx.body(13, weight: FontWeight.w600, color: Tx.onGlassMuted)),
             if (failed && onDismiss != null)
               IconButton(
                 tooltip: tr('Cerrar'),
                 visualDensity: VisualDensity.compact,
                 onPressed: onDismiss,
-                icon: Icon(CupertinoIcons.xmark, size: 17, color: Tx.muted),
+                icon: Icon(CupertinoIcons.xmark, size: 17, color: Tx.onGlassMuted),
               ),
           ]),
           if (!failed) ...[
@@ -314,6 +314,9 @@ class UploadProgressBar extends StatelessWidget {
     if (Appearance.instance.liquidGlass) {
       return LiquidGlassPane(
         borderRadius: BorderRadius.circular(Tx.radiusLg),
+        frosted: true,
+        dark: Tx.isDark,
+        fill: Tx.alpha(Tx.surface1, .72),
         padding: padding,
         child: semantic,
       );

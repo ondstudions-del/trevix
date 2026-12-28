@@ -30,11 +30,32 @@ public class TrevixFcmPlugin: NSObject, FlutterPlugin, MessagingDelegate {
       register(args, result)
     case "activate":
       result(nil)
+    case "labels":
+      TrevixNoticeHub.shared.registerCategories(args.compactMapValues { $0 as? String })
+      result(nil)
+    case "ready_replies":
+      TrevixNoticeHub.shared.channel = channel
+      result(nil)
+    case "take_replies":
+      result(TrevixNoticeHub.shared.takeReplies())
+    case "queue_reply":
+      TrevixNoticeHub.shared.queueReply(args.compactMapValues { $0 as? String })
+      result(nil)
+    case "consume_pending_link":
+      result(TrevixNoticeHub.shared.takeLink())
+    case "badge":
+      TrevixNoticeHub.setBadge((args["count"] as? NSNumber)?.intValue ?? 0)
+      result(nil)
     case "delete":
+      TrevixNoticeHub.shared.channel = nil
+      TrevixNoticeHub.shared.clearSession()
+      TrevixNoticeHub.shared.clearPending()
+      TrevixNoticeHub.setBadge(0)
       guard FirebaseApp.app() != nil else { return result(nil) }
       Messaging.messaging().deleteToken { _ in DispatchQueue.main.async { result(nil) } }
     case "activeChat":
       activeChat = (args["id"] as? NSNumber)?.intValue ?? 0
+      if activeChat > 0 { TrevixNoticeHub.shared.clearThread("chat-\(activeChat)") }
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -47,6 +68,9 @@ public class TrevixFcmPlugin: NSObject, FlutterPlugin, MessagingDelegate {
     let sender = args["sender_id"] as? String ?? ""
     let project = args["project_id"] as? String ?? ""
     guard !appId.isEmpty, !apiKey.isEmpty, !sender.isEmpty else { return result(nil) }
+    TrevixNoticeHub.shared.ensureInstalled()
+    TrevixNoticeHub.shared.channel = channel
+    TrevixNoticeHub.shared.saveSession(token: args["token"] as? String ?? "", api: args["api"] as? String ?? "")
     if FirebaseApp.app() == nil {
       let options = FirebaseOptions(googleAppID: appId, gcmSenderID: sender)
       options.apiKey = apiKey
@@ -123,6 +147,7 @@ public class TrevixFcmPlugin: NSObject, FlutterPlugin, MessagingDelegate {
       completionHandler()
       return
     }
+    TrevixNoticeHub.shared.handled = true
     if !link.isEmpty, let url = URL(string: "trevix://open/" + link) {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
         UIApplication.shared.open(url, options: [:], completionHandler: nil)

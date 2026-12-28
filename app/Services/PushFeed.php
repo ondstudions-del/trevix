@@ -7,6 +7,7 @@ use Trevix\Api\Present;
 use Trevix\Models\Conversation;
 use Trevix\Models\Message;
 use Trevix\Models\Notification;
+use Trevix\Models\NotificationCatalog;
 use Trevix\Models\Push;
 
 /**
@@ -47,6 +48,15 @@ final class PushFeed
             $action = self::sentence(t((string) $n['text']));
             $excerpt = $n['excerpt'] !== null && $n['excerpt'] !== '' ? ' «' . $n['excerpt'] . '»' : '';
             // Título = persona; texto = acción clara («te ha seguido.»). headline = una sola línea para alertas.
+            if ($type === 'live_started' && empty($n['live_active'])) {
+                continue;
+            }
+            $entity = $n['entity'] ?? null;
+            $avatar = $actor !== null ? ($actor['avatar_url'] ?? null) : Present::file($entity['avatar'] ?? null);
+            $image = empty($n['sensitive']) && $entity === null ? Present::file($n['thumb'] ?? null) : null;
+            if ($image !== null && $image === $avatar) {
+                $image = null;
+            }
             $items[] = [
                 'kind'       => 'activity',
                 'key'        => 'n' . $n['id'],
@@ -55,7 +65,15 @@ final class PushFeed
                 'title'      => $name,
                 'text'       => $action . $excerpt,
                 'headline'   => self::activityHeadline($type, $name, $action),
-                'avatar_url' => $actor['avatar_url'] ?? null,
+                'label'      => $n['label'],
+                'group'      => $n['group'],
+                'content'    => $n['content'],
+                'avatar_url' => $avatar,
+                'image_url'  => $image,
+                'actions'    => self::actions($n['actions'], $type),
+                'actor_id'   => $actor['id'] ?? null,
+                'post_id'    => $n['post_id'],
+                'ref_id'     => $n['ref_id'],
                 'link'       => $n['link'],
                 'at'         => Present::date($n['created_at']),
             ];
@@ -73,6 +91,10 @@ final class PushFeed
                 'title'      => $name,
                 'text'       => t('Quiere seguirte.'),
                 'headline'   => t('{name} quiere seguirte', ['name' => $name]),
+                'label'      => NotificationCatalog::label('follow_request', null),
+                'group'      => 'follows',
+                'actions'    => self::actions(['accept', 'reject'], 'follow_request'),
+                'actor_id'   => (int) $user['id'],
                 'avatar_url' => $user['avatar_url'],
                 'link'       => 'notifications.php?tab=requests',
                 'at'         => null,
@@ -153,6 +175,9 @@ final class PushFeed
         $group = $m['conversation_type'] === 'group';
         $sealed = self::sealed($m, (int) $m['sender_id']);
         $clear = $sealed !== null ? E2eeEscrow::summaryFor($uid, $m, (int) $m['sender_id']) : null;
+        $reply = (int) ($m['reply_sender_id'] ?? 0) === $uid;
+        $lead = $reply ? t('Te respondió') . ': ' : (!empty($m['forwarded']) ? t('Reenviado') . ': ' : '');
+        $body = $clear ?? self::messageText($m);
         return [
             'kind'            => 'message',
             'key'             => 'm' . $m['id'],
@@ -161,8 +186,16 @@ final class PushFeed
             'title'           => $group
                 ? (string) $m['group_title']
                 : (trim((string) ($m['nickname'] ?? '')) !== '' ? (string) $m['nickname'] : $user['display_name']),
-            'text'            => ($group ? $user['display_name'] . ': ' : '') . ($clear ?? self::messageText($m)),
-            'prefix'          => $group ? $user['display_name'] . ': ' : '',
+            'text'            => ($group ? $user['display_name'] . ': ' : '') . $lead . $body,
+            'prefix'          => ($group ? $user['display_name'] . ': ' : '') . $lead,
+            'lead'            => $lead,
+            'is_group'        => $group,
+            'sender_id'       => (int) $m['sender_id'],
+            'sender'          => $group ? (string) $user['display_name'] : (trim((string) ($m['nickname'] ?? '')) !== '' ? (string) $m['nickname'] : (string) $user['display_name']),
+            'sender_avatar'   => $group ? $user['avatar_url'] : null,
+            'body'            => $lead . $body,
+            'attachment'      => self::attachment($m),
+            'reply_to_me'     => $reply,
             'avatar_url'      => $group ? (Present::file($m['group_avatar']) ?? $user['avatar_url']) : $user['avatar_url'],
             'link'            => 'messages.php?c=' . (int) $m['conversation_id'],
             'encrypted'       => $m['e2ee_epoch'] !== null,
@@ -187,12 +220,50 @@ final class PushFeed
     private static function messageText(array $m): string
     {
         $summary = Message::summary($m);
+        $attachment = self::attachment($m);
+        if ($attachment === 'poll') {
+            $poll = json_decode((string) $m['poll'], true);
+            $q = trim((string) ($poll['q'] ?? ''));
+            $summary = t('📊 Encuesta') . ($q !== '' ? ': ' . mb_strimwidth($q, 0, 80, '…') : '');
+        } elseif (in_array($attachment, ['image', 'video', 'voice', 'location', 'post'], true)) {
+            $icon = match ($attachment) {
+                'image' => '📷', 'video' => '🎥', 'voice' => '🎤', 'location' => '📍', default => '🔗',
+            };
+            $seconds = (int) ($m['media_duration'] ?? 0);
+            if ($attachment === 'voice' && $seconds > 0) {
+                $summary .= sprintf(' (%d:%02d)', intdiv($seconds, 60), $seconds % 60);
+            }
+            $summary = $icon . ' ' . $summary;
+        }
         return match (true) {
             ($m['context'] ?? null) === 'story_reaction' => t('Reaccionó a tu historia: {text}', ['text' => $m['body']]),
             ($m['context'] ?? null) === 'note_reply'     => t('Respondió a tu nota: {text}', ['text' => $summary]),
             $m['story_id'] !== null                      => t('Respondió a tu historia: {text}', ['text' => $summary]),
             default                                      => $summary,
         };
+    }
+
+    private static function attachment(array $m): ?string
+    {
+        $mime = (string) ($m['media_mime'] ?? '');
+        return match (true) {
+            !empty($m['poll'])                         => 'poll',
+            !empty($m['view_once'])                    => 'view_once',
+            ($m['location_lat'] ?? null) !== null      => 'location',
+            !empty($m['shared_post_id'])               => 'post',
+            !empty($m['media_path']) && str_starts_with($mime, 'audio/') => 'voice',
+            !empty($m['media_path']) && str_starts_with($mime, 'video/') => 'video',
+            !empty($m['media_path'])                   => 'image',
+            ($m['gif_kind'] ?? null) !== null          => (string) $m['gif_kind'],
+            !empty($m['song_id'])                      => 'song',
+            default                                    => null,
+        };
+    }
+
+    /** @param list<string> $actions @return list<array{id: string, label: string}> */
+    private static function actions(array $actions, string $type): array
+    {
+        return array_map(static fn (string $a): array => ['id' => $a, 'label' => NotificationCatalog::actionLabel($a, $type)], $actions);
     }
 
     private static function sentence(string $text): string
@@ -210,14 +281,10 @@ final class PushFeed
         if ($name === '' || $name === 'TREVIX') {
             return self::sentence($action);
         }
-        // Campana del perfil / live / amigos / grupos: «Carlos publicó un reel nuevo».
-        if (in_array($type, ['new_post', 'friend_post', 'suggest_post', 'new_note', 'new_story', 'live_started', 'group_added', 'group_request', 'group_accepted', 'group_admin'], true)) {
-            return $name . ' ' . mb_strtolower(mb_substr($action, 0, 1)) . mb_substr($action, 1);
+        // Los textos de los avisos continúan el nombre de la persona: «Carlos publicó un reel nuevo».
+        if (str_starts_with($type, 'xmas_')) {
+            return $name . ' · ' . self::sentence($action);
         }
-        // Acciones que ya empiezan en 2.ª persona («te ha…»): «Carlos te ha seguido».
-        if (preg_match('/^(te |le |ha |reaccion)/iu', $action) === 1) {
-            return $name . ' ' . mb_strtolower(mb_substr($action, 0, 1)) . mb_substr($action, 1);
-        }
-        return $name . ' · ' . self::sentence($action);
+        return $name . ' ' . mb_strtolower(mb_substr($action, 0, 1)) . mb_substr($action, 1);
     }
 }

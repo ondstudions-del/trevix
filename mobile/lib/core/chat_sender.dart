@@ -7,6 +7,7 @@ import '../models/models.dart';
 import 'api.dart';
 import 'chat_media.dart';
 import 'e2ee.dart';
+import 'i18n.dart';
 import 'video_tools.dart';
 
 /// Lo que se va a enviar en un mensaje.
@@ -98,7 +99,25 @@ class ChatSender {
     return _plain(id, to, out, onProgress: onProgress);
   }
 
-  static Future<Sent> _plain(int? id, String? to, Outgoing out, {void Function(double)? onProgress}) async {
+  /// Reemplaza un video ya enviado. Si el mensaje está cifrado, el archivo y el comentario se vuelven a cifrar aquí.
+  static Future<Message> replaceVideo(Message message, {required int myId, required Outgoing out, void Function(double)? onProgress}) async {
+    final path = 'messages/${message.id}/video';
+    final cid = message.conversationId;
+    final sent = message.encrypted
+        ? await _encrypted(cid, myId, out, onProgress: onProgress, path: path)
+        : await _plain(cid, null, out, onProgress: onProgress, path: path);
+    final updated = sent.message;
+    if (updated == null) throw ApiException(500, 'server_error', tr('No se pudo guardar el video.'));
+    final key = updated.mediaKey;
+    await ChatMedia.evict(cid, updated.id, except: key);
+    updated.localPath = (await ChatMedia.cachedOf(updated))?.path;
+    updated.localPosterPath = out.posterPath;
+    final payload = updated.payload;
+    if (payload != null) e2ee.remember(updated.id, payload.raw, updated.cipher?.ciphertext);
+    return updated;
+  }
+
+  static Future<Sent> _plain(int? id, String? to, Outgoing out, {void Function(double)? onProgress, String? path}) async {
     final fields = <String, dynamic>{
       'body': out.voicePath != null ? '' : out.text,
       if (out.gif != null) 'gif_id': out.gif!.id,
@@ -110,7 +129,7 @@ class ChatSender {
       if (out.viewOnce && out.viewSeconds != null) 'view_seconds': '${out.viewSeconds}',
       if (id == null) 'to': to,
     };
-    final path = id == null ? 'messages' : 'conversations/$id/messages';
+    path ??= id == null ? 'messages' : 'conversations/$id/messages';
     final uploads = <Upload>[
       if (out.voicePath != null)
         Upload('voice', out.voicePath!, filename: 'nota.m4a')
@@ -129,13 +148,13 @@ class ChatSender {
     if (message != null && !out.viewOnce) {
       final source = out.imagePath ?? out.videoPath ?? out.voicePath;
       if (source != null && cid > 0) {
-        await ChatMedia.keep(cid, message.id, source, ChatMedia.mimeFor(source));
+        await ChatMedia.keep(cid, message.id, source, ChatMedia.mimeFor(source), key: message.mediaKey);
       }
     }
     return Sent(cid, message);
   }
 
-  static Future<Sent> _encrypted(int id, int myId, Outgoing out, {void Function(double)? onProgress}) async {
+  static Future<Sent> _encrypted(int id, int myId, Outgoing out, {void Function(double)? onProgress, String? path}) async {
     SealedFile? sealed;
     final source = out.imagePath ?? out.videoPath ?? out.voicePath;
     final payload = <String, dynamic>{'t': 'text', 'b': out.text};
@@ -194,7 +213,7 @@ class ChatSender {
         try {
           final res = sealed != null
               ? await api.upload(
-                  'conversations/$id/messages',
+                  path ?? 'conversations/$id/messages',
                   fields: fields,
                   files: [Upload('file', sealed.path, filename: 'cifrado.bin')],
                   onProgress: onProgress,
@@ -204,7 +223,9 @@ class ChatSender {
           final message = data['message'] is Map ? Message.fromJson(asMap(data['message'])) : null;
           if (message != null) {
             message.payload = E2eePayload({'v': 1, ...payload});
-            if (source != null && !out.viewOnce) await ChatMedia.keep(id, message.id, source, ChatMedia.mimeFor(source));
+            if (source != null && !out.viewOnce) {
+              await ChatMedia.keep(id, message.id, source, ChatMedia.mimeFor(source), key: message.mediaKey);
+            }
           }
           return Sent(id, message);
         } on ApiException catch (e) {

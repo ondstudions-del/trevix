@@ -383,10 +383,20 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     final header = Appearance.instance.liquidGlass
         ? GestureDetector(
             behavior: HitTestBehavior.opaque,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(height: topPad),
-              MediaQuery.removePadding(context: context, removeTop: true, child: bar),
-            ]),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Tx.alpha(Tx.bg, .72), Tx.alpha(Tx.bg, .3), Tx.alpha(Tx.bg, 0)],
+                  stops: const [0, .7, 1],
+                ),
+              ),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                SizedBox(height: topPad),
+                MediaQuery.removePadding(context: context, removeTop: true, child: LiquidGlassGroup(child: bar)),
+              ]),
+            ),
           )
         : Column(mainAxisSize: MainAxisSize.min, children: [
             Container(height: topPad, color: Tx.bg),
@@ -724,7 +734,7 @@ class _FeedTabChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: selected || liquid ? Colors.transparent : Tx.border),
       ),
-      child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
+      child: Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : (liquid ? Tx.onGlassMuted : Tx.muted))),
     );
     final body = GestureDetector(
       onTap: onTap,

@@ -15,6 +15,7 @@ use Trevix\Models\Community;
 use Trevix\Models\Message;
 use Trevix\Models\Notification;
 use Trevix\Models\Post;
+use Trevix\Models\PushDevice;
 use Trevix\Models\Report;
 use Trevix\Models\Song;
 use Trevix\Models\Story;
@@ -78,7 +79,9 @@ final class Moderation
         if (!Post::setModerationStatus($target['row'], 'hidden')) {
             throw new DomainException('La publicación ya no está publicada.');
         }
-        self::finish($actor, 'post.hide', 'post', (int) $target['row']['id'], $note, self::author($target));
+        self::finish($actor, 'post.hide', 'post', (int) $target['row']['id'], $note, self::author($target) + [
+            'excerpt' => self::excerpt((string) ($target['excerpt'] ?? '')),
+        ]);
     }
 
     public static function restorePost(array $actor, array $target, ?string $note): void
@@ -87,6 +90,7 @@ final class Moderation
         if (!Post::setModerationStatus($target['row'], 'published')) {
             throw new DomainException('La publicación no estaba oculta.');
         }
+        Notification::notifySystem((int) $target['author']['id'], 'content_restored', (int) $target['row']['id'], ['body' => self::excerpt((string) ($target['excerpt'] ?? ''))]);
         AuditLog::record((int) $actor['id'], 'post.restore', 'post', (int) $target['row']['id'], array_filter([
             'author' => $target['author']['username'], 'note' => $note,
         ]));
@@ -293,9 +297,11 @@ final class Moderation
         }
         self::requireReason($reason);
         $until = $days !== null ? date('Y-m-d H:i:s', time() + $days * 86400) : null;
+        $devices = PushDevice::forUsers([(int) $target['id']]);
         if (!User::suspend((int) $target['id'], $until, $reason)) {
             throw new DomainException('No se pudo suspender esta cuenta.');
         }
+        PushNotifier::accountBlocked((int) $target['id'], $devices, $until === null, $reason, $until);
         ApiToken::revokeAllFor((int) $target['id']);
         self::finish($actor, 'user.suspend', 'user', (int) $target['id'], $reason, [
             'username' => $target['username'], 'days' => $days, 'until' => $until,
@@ -360,9 +366,11 @@ final class Moderation
         if ($target['status'] === 'suspended' && empty($target['suspended_until'])) {
             throw new DomainException('Esta cuenta ya está baneada.');
         }
+        $devices = PushDevice::forUsers([(int) $target['id']]);
         if (!User::suspend((int) $target['id'], null, $reason)) {
             throw new DomainException('No se pudo banear esta cuenta.');
         }
+        PushNotifier::accountBlocked((int) $target['id'], $devices, true, $reason, null);
         ApiToken::revokeAllFor((int) $target['id']);
         self::finish($actor, 'user.ban', 'user', (int) $target['id'], $reason, ['username' => $target['username']]);
     }
@@ -467,6 +475,7 @@ final class Moderation
         if (!User::unsuspend((int) $target['id'])) {
             throw new DomainException('La cuenta no estaba suspendida.');
         }
+        Notification::notifySystem((int) $target['id'], 'account_restored', (int) $target['id']);
         AuditLog::record((int) $actor['id'], 'user.unsuspend', 'user', (int) $target['id'], array_filter([
             'username' => $target['username'], 'note' => $note,
         ]));
@@ -500,6 +509,7 @@ final class Moderation
         if (!Warning::revoke($warningId, (int) $actor['id'])) {
             throw new DomainException('Esta advertencia ya estaba retirada.');
         }
+        Notification::notifySystem((int) $target['id'], 'warning_revoked', $warningId);
         AuditLog::record((int) $actor['id'], 'user.warning_revoke', 'user', (int) $target['id'], array_filter([
             'username' => $target['username'], 'warning' => $warningId, 'note' => $note,
         ]));
@@ -521,6 +531,7 @@ final class Moderation
             throw new DomainException('Debe quedar al menos un administrador activo.');
         }
         User::setRole((int) $target['id'], $role);
+        Notification::notifySystem((int) $target['id'], 'role_changed', (int) $target['id'], ['role' => $role]);
         AuditLog::record((int) $actor['id'], 'user.role', 'user', (int) $target['id'], [
             'username' => $target['username'], 'from' => $target['role'], 'to' => $role,
         ]);
@@ -533,6 +544,7 @@ final class Moderation
             throw new DomainException($verified ? 'La cuenta ya está verificada.' : 'La cuenta no está verificada.');
         }
         User::setVerified((int) $target['id'], $verified);
+        Notification::notifySystem((int) $target['id'], $verified ? 'verified_granted' : 'verified_removed', (int) $target['id']);
         AuditLog::record((int) $actor['id'], $verified ? 'user.verify' : 'user.unverify', 'user', (int) $target['id'], [
             'username' => $target['username'],
         ]);
@@ -549,6 +561,7 @@ final class Moderation
         if (!Community::setModerationStatus((int) $community['id'], 'suspended')) {
             throw new DomainException('La comunidad ya estaba suspendida.');
         }
+        self::notifyCommunity($community, 'suspend', $reason);
         self::finish($actor, 'community.suspend', 'community', (int) $community['id'], $reason, ['name' => $community['name']]);
     }
 
@@ -558,6 +571,7 @@ final class Moderation
         if (!Community::setModerationStatus((int) $community['id'], 'active')) {
             throw new DomainException('La comunidad no estaba suspendida.');
         }
+        self::notifyCommunity($community, 'restore', null);
         AuditLog::record((int) $actor['id'], 'community.restore', 'community', (int) $community['id'], array_filter([
             'name' => $community['name'], 'note' => $note,
         ]));
@@ -567,10 +581,31 @@ final class Moderation
     {
         self::requireAdmin($actor);
         self::requireReason($reason);
+        $managers = Community::managerIds((int) $community['id']);
         Community::delete($community);
+        self::notifyCommunity($community, 'delete', $reason, $managers);
         self::finish($actor, 'community.delete', 'community', (int) $community['id'], $reason, [
             'name' => $community['name'], 'slug' => $community['slug'], 'members' => (int) $community['members_count'],
         ]);
+    }
+
+    /** Avisa a quienes administran la comunidad de una medida del equipo. */
+    private static function notifyCommunity(array $community, string $action, ?string $reason, ?array $managers = null): void
+    {
+        $id = (int) $community['id'];
+        $managers ??= Community::managerIds($id);
+        if (!empty($community['owner_id'])) {
+            $managers[] = (int) $community['owner_id'];
+        }
+        $meta = array_filter([
+            'action' => $action,
+            'name'   => (string) $community['name'],
+            'reason' => $reason,
+            'slug'   => in_array($action, ['suspend', 'delete'], true) ? null : ($community['slug'] ?? null),
+        ]);
+        foreach (array_unique($managers) as $uid) {
+            Notification::notifySystem((int) $uid, 'community_status', $id, $meta);
+        }
     }
 
     public static function verifyCommunity(array $actor, array $community, bool $verified): void
@@ -588,6 +623,7 @@ final class Moderation
                 $verified ? null : 'Quitada por el equipo'
             );
         }
+        self::notifyCommunity($community, $verified ? 'verify' : 'unverify', null);
         AuditLog::record((int) $actor['id'], $verified ? 'community.verify' : 'community.unverify', 'community', (int) $community['id'], [
             'name' => $community['name'],
         ]);
@@ -668,6 +704,18 @@ final class Moderation
         AuditLog::record((int) $actor['id'], $action, $type, $targetId, array_filter($details + [
             'note' => $note, 'reports' => $closed,
         ], static fn ($v) => $v !== null && $v !== '' && $v !== 0));
+
+        $author = (int) ($details['author_id'] ?? 0);
+        $body = array_filter(['what' => $type, 'body' => (string) ($details['excerpt'] ?? '')]);
+        if ($action === 'post.hide') {
+            Notification::notifySystem($author, 'content_hidden', $targetId, $body);
+        } elseif (in_array($action, ['post.delete', 'comment.delete', 'story.delete', 'message.delete'], true)) {
+            Notification::notifySystem($author, 'content_removed', $targetId, $body);
+        } elseif ($action === 'user.restrict') {
+            Notification::notifySystem($targetId, 'account_restricted', $targetId, ['reason' => (string) $note, 'until' => (string) ($details['until'] ?? '')]);
+        } elseif ($action === 'user.unrestrict') {
+            Notification::notifySystem($targetId, 'account_unrestricted', $targetId);
+        }
     }
 
     /** Autor del contenido moderado para la auditoría (el id permite contarle la falta aunque cambie de usuario). */

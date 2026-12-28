@@ -8,9 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:google_fonts/src/google_fonts_base.dart' as gf;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:trevix/core/api.dart';
+import 'package:trevix/core/i18n.dart';
 import 'package:trevix/core/live_gif.dart';
 import 'package:trevix/core/nav.dart';
 import 'package:trevix/core/network.dart';
@@ -22,6 +26,7 @@ import 'package:trevix/widgets/common.dart';
 import 'package:trevix/widgets/media.dart';
 import 'package:trevix/widgets/post_card.dart';
 import 'package:trevix/widgets/post_media_viewer.dart';
+import 'package:trevix/widgets/post_music.dart';
 
 Post _post({bool pinned = false}) => Post.fromJson({
       'id': 7,
@@ -229,6 +234,57 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });
+
+  for (final detail in [false, true]) {
+    testWidgets('el texto normal va sin marco y Traducir está en el menú (detalle: $detail)', (tester) async {
+      phone(tester);
+      final previous = api.replaceClientForTesting(MockClient((req) async => http.Response(
+            jsonEncode({
+              'ok': true,
+              'data': req.url.path.endsWith('/translation') ? {'body': 'Este es el mejor día', 'source_lang': 'en'} : <String, dynamic>{},
+              'meta': <String, dynamic>{},
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          )));
+      addTearDown(() => api.replaceClientForTesting(previous));
+      final post = Post.fromJson({
+        'id': 91,
+        'body': 'This is the best day of my life',
+        'created_at': DateTime.now().toIso8601String(),
+        'user': {'id': 2, 'display_name': 'Ana', 'username': 'ana'},
+      });
+      final state = AppState();
+      final choice = Lang.instance.choice;
+      addTearDown(() => Lang.instance.choice = choice);
+      Lang.instance.choice = 'es';
+      Lang.instance.code = 'es';
+      await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(home: Scaffold(body: SingleChildScrollView(child: PostCard(post: post, detail: detail)))),
+      ));
+      await settle(tester);
+      expect(find.byType(PostNoteBubble), findsNothing);
+      expect(find.text('Ver traducción'), findsNothing);
+      expect(find.text('Traducir'), findsNothing);
+      expect(tester.getTopLeft(find.textContaining('This is the best', findRichText: true).first).dx, 60);
+
+      await tester.tap(find.descendant(of: find.byType(PostCard), matching: find.byType(IconButton)).first);
+      await settle(tester);
+      await tester.ensureVisible(find.text('Traducir'));
+      await tester.pump();
+      await tester.tap(find.text('Traducir'));
+      await settle(tester);
+      expect(find.textContaining('Este es el mejor día', findRichText: true), findsWidgets);
+      expect(find.text('Ver original'), findsNothing);
+
+      await tester.tap(find.descendant(of: find.byType(PostCard), matching: find.byType(IconButton)).first);
+      await settle(tester);
+      expect(find.text('Ver original'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
 
   test('las fotos live se codifican como GIF en bucle', () {
     final dir = Directory.systemTemp.createTempSync('livegif');

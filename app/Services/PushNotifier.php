@@ -297,18 +297,48 @@ final class PushNotifier
         if (!PushDevice::claimCursor((int) $device['id'], $raw, $feed['cursor']) || $feed['items'] === []) {
             return [];
         }
+        // Las versiones anteriores a 6.0.27 no actualizan el contador: se les quedaría fijo en el icono.
+        $badge = [];
+        if (preg_match('/\d+(?:\.\d+)+/', (string) ($device['app_version'] ?? ''), $m) === 1 && version_compare($m[0], '6.0.27', '>=')) {
+            $badge['badge'] = \Trevix\Models\Notification::unreadCount($uid) + \Trevix\Models\Conversation::unreadCount($uid);
+        }
         $out = [];
         foreach (array_slice($feed['items'], -self::IOS_MAX) as $item) {
-            $out[] = self::iosMessage((string) $device['fcm_token'], $item);
+            $out[] = self::iosMessage((string) $device['fcm_token'], $item + $badge);
         }
         return $out;
+    }
+
+    /** Categoría de iOS que determina los botones del aviso. */
+    public static function iosCategory(array $item): ?string
+    {
+        $kind = (string) ($item['kind'] ?? '');
+        if ($kind === 'message') {
+            return 'tx_message';
+        }
+        $actions = array_column((array) ($item['actions'] ?? []), 'id');
+        if (in_array('read', $actions, true) && count($actions) > 1) {
+            $actions = array_values(array_diff($actions, ['read']));
+        }
+        return match (implode(',', $actions)) {
+            'accept,reject'                 => 'tx_request',
+            'comment_reply,comment_like'    => 'tx_comment',
+            'like'                          => 'tx_post',
+            'like,not_interested'           => 'tx_suggest_post',
+            'follow'                        => 'tx_follow',
+            'follow,not_interested'         => 'tx_suggest_user',
+            'join'                          => 'tx_invite',
+            'join,not_interested'           => 'tx_suggest_join',
+            'read'                          => 'tx_read',
+            default                         => null,
+        };
     }
 
     /** Aviso visible de iPhone. thread-id agrupa por chat; apns-collapse-id evita verlo dos veces. */
     public static function iosMessage(string $token, array $item): array
     {
         $kind = (string) ($item['kind'] ?? 'trevix');
-        $thread = isset($item['conversation_id']) ? 'chat-' . (int) $item['conversation_id'] : $kind;
+        $thread = isset($item['conversation_id']) ? 'chat-' . (int) $item['conversation_id'] : (string) ($item['group'] ?? $kind);
         $private = $kind === 'private';
         $chat = $private || isset($item['conversation_id']);
         $activity = in_array($kind, ['activity', 'request'], true);
@@ -317,23 +347,50 @@ final class PushNotifier
             $title = trim((string) ($item['title'] ?? ''));
             $body = trim((string) ($item['text'] ?? ''));
             if ($title === '' || $title === 'TREVIX') {
-                $title = 'TREVIX';
-                $body = trim((string) ($item['headline'] ?? $body));
+                $title = !empty($item['label']) ? (string) $item['label'] : 'TREVIX';
             }
         } else {
             $title = (string) ($item['title'] ?? 'TREVIX');
             $body = (string) ($item['text'] ?? '');
         }
+        $title = mb_strimwidth($title, 0, 80, '…');
+        $body = mb_strimwidth($body, 0, 240, '…');
+        $alert = ['title' => $title, 'body' => $body];
+        if ($activity && !empty($item['label']) && $title !== $item['label']) {
+            $alert['subtitle'] = (string) $item['label'];
+        }
+        $data = [
+            'trevix_link' => (string) ($item['link'] ?? ''),
+            'trevix_key'  => (string) $item['key'],
+            'trevix_kind' => $kind,
+        ];
+        foreach (['id', 'actor_id', 'conversation_id', 'type'] as $field) {
+            if (isset($item[$field]) && $item[$field] !== '') {
+                $data['trevix_' . $field] = (string) $item[$field];
+            }
+        }
+        $image = (string) (($item['image_url'] ?? null) ?: ($private ? '' : ($item['avatar_url'] ?? '')));
+        if ($image !== '') {
+            $data['trevix_image'] = $image;
+        }
+        $aps = [
+            'alert'             => $alert,
+            'sound'             => $chat ? 'trevix_mensaje.wav' : 'trevix_aviso.wav',
+            'thread-id'         => mb_substr($thread, 0, 64),
+            'mutable-content'   => 1,
+            'interruption-level'=> 'active',
+        ];
+        $category = self::iosCategory($item);
+        if ($category !== null) {
+            $aps['category'] = $category;
+        }
+        if (isset($item['badge'])) {
+            $aps['badge'] = max(0, (int) $item['badge']);
+        }
         return [
             'token'        => $token,
-            'notification' => [
-                'title' => mb_strimwidth($title, 0, 80, '…'),
-                'body'  => mb_strimwidth($body, 0, 240, '…'),
-            ],
-            'data' => [
-                'trevix_link' => (string) ($item['link'] ?? ''),
-                'trevix_key'  => (string) $item['key'],
-            ],
+            'notification' => ['title' => $title, 'body' => $body],
+            'data'         => $data,
             'apns' => [
                 'headers' => [
                     'apns-priority'    => '10',
@@ -343,12 +400,7 @@ final class PushNotifier
                 ],
                 // Tonos propios que la app copia a Library/Sounds; si aún no están (app antigua), suena el del sistema.
                 'payload' => [
-                    'aps' => [
-                        'sound'             => $chat ? 'trevix_mensaje.wav' : 'trevix_aviso.wav',
-                        'thread-id'         => $thread,
-                        'mutable-content'   => 1,
-                        'interruption-level'=> 'active',
-                    ],
+                    'aps' => $aps,
                 ],
             ],
         ];
@@ -362,6 +414,44 @@ final class PushNotifier
             'data'    => ['type' => 'show', 'key' => $key, 'title' => $title, 'body' => $body, 'link' => $link],
             'android' => ['priority' => 'HIGH', 'collapse_key' => $key, 'ttl' => '259200s'],
         ];
+    }
+
+    /**
+     * Suspensión o baneo: los dispositivos se leyeron antes de cerrar las sesiones y el aviso sale directamente.
+     *
+     * @param list<array> $devices
+     */
+    public static function accountBlocked(int $userId, array $devices, bool $ban, string $reason, ?string $until): void
+    {
+        $type = $ban ? 'account_banned' : 'account_suspended';
+        $meta = array_filter(['reason' => mb_strimwidth($reason, 0, 200, '…'), 'until' => $until]);
+        try {
+            \Trevix\Models\Notification::recordAccountBlock($userId, $type, $meta);
+        } catch (Throwable $e) {
+            error_log('[Push] ' . $e->getMessage());
+        }
+        if ($devices === [] || !self::enabled()) {
+            return;
+        }
+        Deferred::run(static function () use ($userId, $devices, $ban, $type, $meta): void {
+            $locale = Lang::locale();
+            $messages = [];
+            try {
+                foreach ($devices as $device) {
+                    Lang::use((string) ($device['locale'] ?? Lang::DEFAULT) ?: Lang::DEFAULT);
+                    $key = $type . '-' . $userId;
+                    $title = $ban ? t('Tu cuenta de TREVIX fue baneada') : t('Tu cuenta de TREVIX fue suspendida');
+                    $body = (string) \Trevix\Models\NotificationCatalog::excerpt($type, [], $meta);
+                    $token = (string) $device['fcm_token'];
+                    $messages['b' . $device['id']] = $device['platform'] === 'android'
+                        ? self::androidShow($token, $key, $title, $body, '')
+                        : self::iosMessage($token, ['key' => $key, 'kind' => 'trevix', 'group' => 'system', 'title' => $title, 'text' => $body, 'link' => '']);
+                }
+            } finally {
+                Lang::use($locale);
+            }
+            self::record(Fcm::sendMany($messages), []);
+        });
     }
 
     /** Envío del panel, por tandas (continúa desde last_device_id si se interrumpió). */
@@ -384,7 +474,7 @@ final class PushNotifier
         $batch = max(50, min(1000, (int) Config::get('app.push.batch', 500)));
         try {
             while (true) {
-                $devices = PushDevice::batch($platform, $after, $batch, $userId);
+                $devices = PushDevice::batch($platform, $after, $batch, $userId, $userId === null);
                 if ($devices === []) {
                     break;
                 }
@@ -395,11 +485,16 @@ final class PushNotifier
                     $token = (string) $device['fcm_token'];
                     $messages['d' . $id] = $device['platform'] === 'android'
                         ? self::androidShow($token, $key, (string) $campaign['title'], (string) $campaign['body'], $link)
-                        : self::iosMessage($token, ['key' => $key, 'kind' => 'trevix', 'title' => $campaign['title'], 'text' => $campaign['body'], 'link' => $link]);
+                        : self::iosMessage($token, ['key' => $key, 'kind' => 'trevix', 'group' => 'system', 'title' => $campaign['title'], 'text' => $campaign['body'], 'link' => $link]);
                     $owner['d' . $id] = $id;
                     $after = $id;
                 }
                 $result = self::record(Fcm::sendMany($messages), $owner);
+                \Trevix\Models\Notification::recordAnnouncement(array_column($devices, 'user_id'), $campaignId, array_filter([
+                    'title' => (string) $campaign['title'],
+                    'body'  => (string) $campaign['body'],
+                    'link'  => $link,
+                ]));
                 PushCampaign::progress($campaignId, $after, $result['sent'], $result['failed']);
             }
             PushCampaign::finish($campaignId, 'done');

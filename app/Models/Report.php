@@ -215,21 +215,48 @@ final class Report extends Model
     /** Marca como "en revisión" los reportes abiertos de un objetivo. */
     public static function markReviewing(string $type, int $targetId, int $reviewerId): int
     {
-        return self::execute(
+        $pending = self::fetchAll("SELECT id, reporter_id FROM reports WHERE target_type = ? AND target_id = ? AND status = 'open'", [$type, $targetId]);
+        $changed = self::execute(
             "UPDATE reports SET status = 'reviewing', reviewed_by = ?, reviewed_at = NOW()
              WHERE target_type = ? AND target_id = ? AND status = 'open'",
             [$reviewerId, $type, $targetId]
         );
+        self::tellReporters($changed > 0 ? $pending : [], 'report_reviewing', $type, $reviewerId);
+        return $changed;
+    }
+
+    /** Seguimiento del reporte para quien lo envió, sin revelar notas internas. */
+    private static function tellReporters(array $rows, string $notice, string $type, int $reviewerId): void
+    {
+        foreach (array_slice($rows, 0, 200) as $r) {
+            $uid = (int) $r['reporter_id'];
+            if ($uid < 1 || $uid === $reviewerId) {
+                continue;
+            }
+            try {
+                self::execute(
+                    "DELETE FROM notifications WHERE user_id = ? AND ref_id = ? AND type IN ('report_reviewing', 'report_resolved', 'report_dismissed')",
+                    [$uid, (int) $r['id']]
+                );
+                Notification::notifySystem($uid, $notice, (int) $r['id'], ['target' => $type]);
+            } catch (\Throwable $e) {
+                error_log('[Report] ' . $e->getMessage());
+            }
+        }
     }
 
     /** Cierra (resueltos o descartados) los reportes pendientes de un objetivo. Devuelve cuántos cerró. */
     public static function close(string $type, int $targetId, string $status, int $reviewerId, ?string $note): int
     {
-        return self::execute(
+        $pending = self::fetchAll("SELECT id, reporter_id FROM reports WHERE target_type = ? AND target_id = ? AND status IN ('open', 'reviewing')", [$type, $targetId]);
+        $final = $status === 'dismissed' ? 'dismissed' : 'resolved';
+        $closed = self::execute(
             "UPDATE reports SET status = ?, reviewed_by = ?, reviewed_at = NOW(), resolution_note = ?
              WHERE target_type = ? AND target_id = ? AND status IN ('open', 'reviewing')",
-            [$status === 'dismissed' ? 'dismissed' : 'resolved', $reviewerId, $note, $type, $targetId]
+            [$final, $reviewerId, $note, $type, $targetId]
         );
+        self::tellReporters($closed > 0 ? $pending : [], 'report_' . $final, $type, $reviewerId);
+        return $closed;
     }
 
     // -------------------------------------------------------------------------

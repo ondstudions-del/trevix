@@ -287,42 +287,29 @@ class _CoverVinylState extends State<_CoverVinyl> with SingleTickerProviderState
   }
 }
 
-/// Nota corta de solo texto, con el marco discontinuo.
+/// Texto de una publicación temporal dentro de una burbuja discontinua.
 class PostNoteBubble extends StatelessWidget {
-  const PostNoteBubble({super.key, required this.child, this.temporary = false});
+  const PostNoteBubble({super.key, required this.child});
 
   final Widget child;
-  final bool temporary;
 
   @override
   Widget build(BuildContext context) {
-    if (temporary) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(58, 6, 16, 0),
-        child: SizedBox(
-          width: double.infinity,
-          child: CustomPaint(
-            painter: _TemporaryBubblePainter(
-              fill: Appearance.instance.liquidGlass
-                  ? Tx.alpha(Tx.isDark ? Colors.white : Tx.text, Tx.isDark ? .07 : .045)
-                  : (Tx.isDark ? Tx.surface2 : Tx.surface3),
-              border: Tx.alpha(Tx.text, Appearance.instance.highContrast ? .8 : .42),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-              child: child,
-            ),
-          ),
-        ),
-      );
-    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
-      child: CustomPaint(
-        painter: _DashPainter(color: Tx.borderStrong),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: child,
+      padding: const EdgeInsets.fromLTRB(58, 6, 16, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _TemporaryBubblePainter(
+            fill: Appearance.instance.liquidGlass
+                ? Tx.alpha(Tx.isDark ? Colors.white : Tx.text, Tx.isDark ? .07 : .045)
+                : (Tx.isDark ? Tx.surface2 : Tx.surface3),
+            border: Tx.alpha(Tx.text, Appearance.instance.highContrast ? .8 : .42),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: child,
+          ),
         ),
       ),
     );
@@ -434,33 +421,4 @@ class _TemporaryIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TemporaryIconPainter old) => old.color != color;
-}
-
-class _DashPainter extends CustomPainter {
-  _DashPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(22));
-    final path = Path()..addRRect(rrect);
-    for (final metric in path.computeMetrics()) {
-      var dist = 0.0;
-      const dash = 5.0;
-      const gap = 4.0;
-      while (dist < metric.length) {
-        final next = (dist + dash).clamp(0.0, metric.length);
-        canvas.drawPath(metric.extractPath(dist, next), paint);
-        dist += dash + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashPainter old) => old.color != color;
 }

@@ -25,8 +25,8 @@ Future<void> openProfile(BuildContext context, String username) {
   return push<void>(context, ProfileScreen(username: username));
 }
 
-void openPost(BuildContext context, int id, {Post? post, bool comment = false}) =>
-    push(context, PostScreen(postId: id, initial: post, focusComment: comment));
+void openPost(BuildContext context, int id, {Post? post, bool comment = false, int? commentId}) =>
+    push(context, PostScreen(postId: id, initial: post, focusComment: comment, commentId: commentId));
 
 /// Abre la publicación o el visor de reels si el contenido es video/reel.
 Future<void> openPostOrReel(BuildContext context, int id) async {
@@ -65,7 +65,8 @@ Future<void> openEvent(BuildContext context, int id) async {
 
 void openHashtag(BuildContext context, String tag) => push(context, HashtagScreen(tag: tag));
 
-void openCommunity(BuildContext context, String key) => push(context, CommunityScreen(slugOrId: key));
+void openCommunity(BuildContext context, String key, {bool requests = false}) =>
+    push(context, CommunityScreen(slugOrId: key, requests: requests));
 
 void openSong(BuildContext context, int id, {Song? song}) => push(context, SongScreen(songId: id, initial: song));
 

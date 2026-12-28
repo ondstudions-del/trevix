@@ -157,12 +157,15 @@ class _SecretSheetState<T> extends State<_SecretSheet<T>> {
             child: FilledButton(
               onPressed: _valid && !_busy ? _submit : null,
               style: FilledButton.styleFrom(
-                backgroundColor: widget.destructive ? Tx.danger : Tx.purple,
+                backgroundColor: widget.destructive ? Tx.danger : Tx.brandColors.core,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Tx.alpha(widget.destructive ? Tx.danger : Tx.brandColors.core, .55),
+                disabledForegroundColor: Colors.white,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
               child: _busy
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-                  : Text(widget.action, style: Tx.body(16, weight: FontWeight.w600)),
+                  : Text(widget.action, style: Tx.body(16, weight: FontWeight.w600, color: Colors.white)),
             ),
           ),
         ]),

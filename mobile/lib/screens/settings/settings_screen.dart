@@ -288,7 +288,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         NameLine(user: u, size: 16),
                         const SizedBox(height: 2),
-                        Text('@${u.username}', style: Tx.body(13, color: Tx.muted)),
+                        Text('@${u.username}', style: Tx.body(13, color: Tx.onGlassMuted)),
                         Text(me.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: Tx.subtle)),
                       ]),
                     ),
@@ -323,7 +323,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(tr('Confirmar correo'), style: Tx.body(14, weight: FontWeight.w700)),
-                          Text(tr('Confirma tu correo para proteger tu cuenta.'), style: Tx.body(12.5, color: Tx.muted, height: 1.3)),
+                          Text(tr('Confirma tu correo para proteger tu cuenta.'), style: Tx.body(12.5, color: Tx.onGlassMuted, height: 1.3)),
                         ]),
                       ),
                       if (_sendingMail)
@@ -346,7 +346,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               decoration: InputDecoration(
                 hintText: tr('Buscar en ajustes…'),
                 hintStyle: Tx.body(15, color: Tx.subtle),
-                prefixIcon: Icon(CupertinoIcons.search, color: Tx.muted, size: 18),
+                prefixIcon: Icon(CupertinoIcons.search, color: Tx.onGlassMuted, size: 18),
                 suffixIcon: q.isEmpty
                     ? null
                     : IconButton(
@@ -395,7 +395,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: hits.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 36),
-                      child: Center(child: Text(tr('Nada coincide con tu búsqueda.'), style: Tx.body(14.5, color: Tx.muted))),
+                      child: Center(child: Text(tr('Nada coincide con tu búsqueda.'), style: Tx.body(14.5, color: Tx.onGlassMuted))),
                     )
                   : SettingsGroup(
                       title: tr('Resultados'),
@@ -552,7 +552,7 @@ class _ExpandableGroup extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(meta.title, style: Tx.body(15.5, weight: FontWeight.w600)),
-                  Text(meta.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted)),
+                  Text(meta.subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.onGlassMuted)),
                 ]),
               ),
               AnimatedRotation(

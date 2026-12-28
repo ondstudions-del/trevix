@@ -19,6 +19,7 @@ import 'core/share_in.dart';
 import 'core/perf.dart';
 import 'core/theme.dart';
 import 'core/twemoji.dart';
+import 'widgets/liquid_refraction.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ Future<void> main() async {
     AdultConsent.instance.load(),
     TwemojiCatalog.ensureLoaded(),
   ]);
+  if (Appearance.instance.liquidGlass) unawaited(LiquidRefraction.preload());
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   if (Platform.isAndroid) {
     // De borde a borde como en el iPhone: barras del sistema transparentes sobre el fondo de la app.

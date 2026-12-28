@@ -263,8 +263,14 @@ Future<({String question, List<String> options})?> editStoryPoll(BuildContext co
             height: 50,
             child: FilledButton(
               onPressed: valid ? () => Navigator.pop(ctx, (question: q.text.trim(), options: [first, second])) : null,
-              style: FilledButton.styleFrom(backgroundColor: Tx.purple, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-              child: Text(tr('Añadir'), style: Tx.body(16, weight: FontWeight.w600)),
+              style: FilledButton.styleFrom(
+                backgroundColor: Tx.brandColors.core,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Tx.alpha(Tx.brandColors.core, .55),
+                disabledForegroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: Text(tr('Añadir'), style: Tx.body(16, weight: FontWeight.w600, color: Colors.white)),
             ),
           ),
         ]);
@@ -323,8 +329,14 @@ Future<({String url, String label})?> editStoryLink(BuildContext context, {Strin
             height: 50,
             child: FilledButton(
               onPressed: link == null ? null : () => Navigator.pop(ctx, (url: link, label: l.text.trim())),
-              style: FilledButton.styleFrom(backgroundColor: Tx.purple, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-              child: Text(tr('Añadir'), style: Tx.body(16, weight: FontWeight.w600)),
+              style: FilledButton.styleFrom(
+                backgroundColor: Tx.brandColors.core,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Tx.alpha(Tx.brandColors.core, .55),
+                disabledForegroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: Text(tr('Añadir'), style: Tx.body(16, weight: FontWeight.w600, color: Colors.white)),
             ),
           ),
         ]);

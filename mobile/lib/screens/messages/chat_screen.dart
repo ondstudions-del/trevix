@@ -43,6 +43,7 @@ import 'dart:ui' show ImageFilter;
 
 import '../../core/appearance.dart';
 import '../../widgets/chat_glass.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/common.dart';
 import '../../widgets/emoji_picker.dart';
 import '../../widgets/gift_banner.dart';
@@ -59,6 +60,7 @@ import 'chat_media_library.dart';
 import 'chat_search_screen.dart';
 import 'chat_style.dart';
 import 'chat_video.dart';
+import 'chat_video_viewer.dart';
 import 'e2ee_screens.dart';
 import 'forward_screen.dart';
 import 'reactions_sheet.dart';
@@ -111,6 +113,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Timer? _poll;
   Timer? _expiry;
   bool _polling = false;
+  int _groupActionId = 0;
   String _since = '';
   Map<String, dynamic>? _rawConversation;
 
@@ -394,6 +397,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _messages
         ..clear()
         ..addAll(cached.messages);
+      _dropHiddenActions();
       _older = cached.older;
       _seenId = cached.seenId;
       _since = cached.since;
@@ -415,7 +419,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     for (final m in list.reversed) {
       if (m.localPath != null || m.id <= 0) continue;
       if (m.imageUrl == null && m.video == null && m.voice == null && m.file == null) continue;
-      final hit = await ChatMedia.cached(cid, m.id);
+      final hit = await ChatMedia.cached(cid, m.id, key: m.mediaKey);
       if (hit != null) {
         m.localPath = hit.path;
         changed = true;
@@ -496,6 +500,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       for (final m in list) {
         final old = previous[m.id];
         if (old == null) continue;
+        if (!old.sameContent(m) && m.editedAt != null) {
+          if (old.payload != null && m.payload == null) e2ee.forgetMessage(m.id);
+          unawaited(ChatMedia.evict(m.conversationId, m.id, except: m.mediaKey));
+          continue;
+        }
         m.payload ??= old.payload;
         m.localPath ??= old.localPath;
         m.localPosterPath ??= old.localPosterPath;
@@ -515,6 +524,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ..clear()
           ..addAll(keptOlder)
           ..addAll(list);
+        _dropHiddenActions();
         _older = keptOlder.isEmpty ? history.next : _older;
         _seenId = asInt(history.meta['seen_id'], conv.partnerLastReadId);
         _since = asStr(history.meta['now']);
@@ -567,12 +577,61 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final res = await api.get('conversations/$_id');
       if (!mounted) return;
       final conv = Conversation.fromJson(res.map);
+      final wasHidden = _conversation?.group?.hideActions ?? false;
       setState(() {
         _mergePetState(res.map['pet']);
         _conversation = conv;
+        _dropHiddenActions();
       });
       _decrypt(conv.pinned);
+      final hidden = conv.group?.hideActions ?? false;
+      if (wasHidden && !hidden) {
+        unawaited(_load(revalidate: true));
+      } else {
+        final cachedGroup = _rawConversation?['group'];
+        if (cachedGroup is Map && asBool(cachedGroup['hide_actions']) != hidden) {
+          _rawConversation = Map<String, dynamic>.from(res.map);
+          unawaited(ChatCache.saveFromApi(
+            conversationId: conv.id,
+            conversation: res.map,
+            messages: [for (final m in _messages) if (m.raw != null) m.raw!],
+            older: _older,
+            since: _since,
+            seenId: _seenId,
+          ));
+        }
+      }
     } catch (_) {}
+  }
+
+  /// Quita de la lista los avisos de acciones si el grupo los oculta.
+  void _dropHiddenActions() {
+    if (_conversation?.group?.hideActions ?? false) _messages.removeWhere((m) => m.isGroupAction);
+  }
+
+  /// Refleja en el chat abierto los cambios de acciones del grupo que llegan en el sondeo. Devuelve true si ya recargó.
+  bool _syncGroupActions(Map<String, dynamic> meta) {
+    final group = _conversation?.group;
+    if (group == null || meta['hide_actions'] == null) return false;
+    final hide = asBool(meta['hide_actions']);
+    final actionId = asInt(meta['group_action_id']);
+    final previousAction = _groupActionId;
+    if (actionId > previousAction) _groupActionId = actionId;
+    if (hide != group.hideActions) {
+      _lastActivity = DateTime.now();
+      setState(() {
+        group.hideActions = hide;
+        _dropHiddenActions();
+      });
+      unawaited(hide ? _reloadConversation() : _load(revalidate: true));
+      return true;
+    }
+    if (hide && actionId > previousAction) {
+      _lastActivity = DateTime.now();
+      unawaited(_reloadConversation());
+      return true;
+    }
+    return false;
   }
 
   void _mergePetState(dynamic raw) {
@@ -653,15 +712,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (id == null) return;
     var changed = false;
     for (final m in list.toList()) {
-      m.payload ??= e2ee.cached(m.id);
+      final c = m.cipher;
+      m.payload ??= e2ee.cached(m.id, c?.ciphertext);
       if (m.payload != null) {
-        e2ee.remember(m.id, m.payload!.raw);
+        e2ee.remember(m.id, m.payload!.raw, c?.ciphertext);
         m.undecryptable = false;
       }
-      final c = m.cipher;
       if (c != null && m.payload == null && !m.undecryptable) {
         if (!e2ee.ready) continue;
         final p = await e2ee.open(id, m.id, c.epoch, m.senderId ?? 0, c.ciphertext);
+        if (m.cipher?.ciphertext != c.ciphertext) continue;
         if (p != null) {
           m.payload = p;
         } else {
@@ -746,6 +806,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final onlineChanged = nextOnline != _online;
       if (fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged) _lastActivity = DateTime.now();
       final hasDelta = fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged || pinned.isNotEmpty || keyChanged || onlineChanged;
+      final edited = <Message>[];
       if (hasDelta || asInt(res.meta['seen_id'], _seenId) != _seenId) {
         setState(() {
           _othersTyping = typing;
@@ -758,7 +819,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           _messages.addAll(fresh);
           for (final m in _messages) {
             final change = updated[m.id];
-            if (change != null) m.updateFrom(change);
+            if (change != null && _applyChange(m, change)) edited.add(m);
             if (deleted.contains(m.id) && !m.deleted) m.markDeleted();
           }
           final pinnedIds = pinned.map((m) => m.id).toSet();
@@ -797,11 +858,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
       if (keyChanged) e2ee.invalidate(_id!);
       if (typingChanged) _startPolling();
-      if (fresh.isNotEmpty || pinned.isNotEmpty) _decrypt([...fresh, ...pinned]);
+      if (fresh.isNotEmpty || pinned.isNotEmpty || edited.isNotEmpty) {
+        _decrypt([...edited, ...fresh, ...pinned]).then((_) {
+          if (edited.isNotEmpty && mounted) _persistCache();
+        });
+      }
       if (fresh.isNotEmpty) unawaited(_hydrateLocalMedia(fresh));
       if (hasDelta) _persistCache();
       if (fresh.any((m) => !m.isMine)) TxHaptic.message();
-      if (fresh.any((m) => m.isSystem) && _isGroup) _reloadConversation();
+      if (_isGroup && !_syncGroupActions(res.meta) && fresh.any((m) => m.isSystem)) _reloadConversation();
       final giftIn = fresh.where((m) => !m.isMine && m.gift != null && m.context == 'gift').toList();
       if (giftIn.isNotEmpty && mounted) {
         final m = giftIn.last;
@@ -838,6 +903,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (e.code == 'private_locked' && mounted) _privateLocked();
     } catch (_) {}
     _polling = false;
+  }
+
+  /// Aplica un cambio del servidor. Devuelve true si el contenido se editó y hay que volver a cargarlo.
+  bool _applyChange(Message m, Message change) {
+    final before = m.editedAt;
+    final after = change.editedAt;
+    if (before != null && after != null && after.isBefore(before) && !change.deleted) return false;
+    final same = m.sameContent(change);
+    m.updateFrom(change);
+    if (same || change.sameContent(m) == false || after == null || change.deleted) return false;
+    if (m.cipher != null && m.payload == null) e2ee.forgetMessage(m.id);
+    if (m.video != null || m.file != null) unawaited(ChatMedia.evict(m.conversationId, m.id, except: m.mediaKey));
+    return true;
   }
 
   void _dropExpired() {
@@ -1071,7 +1149,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final price = item.price?.formatted ?? Money.local(50).formatted;
       final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => TxAlertDialog(
           backgroundColor: Tx.surface1,
           title: Text(tr('Desbloquear emote'), style: Tx.body(18, weight: FontWeight.w700)),
           content: Text(
@@ -1163,7 +1241,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) {
         return StatefulBuilder(builder: (ctx, setLocal) {
-          return AlertDialog(
+          return TxAlertDialog(
             backgroundColor: Tx.surface1,
             title: Text(tr('Nueva encuesta'), style: Tx.body(18, weight: FontWeight.w700)),
             content: SingleChildScrollView(
@@ -1684,7 +1762,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return ChatGlass(
       radius: 14,
       backdrop: false,
-      tint: darkText ? Tx.alpha(Colors.white, .62) : Tx.alpha(Tx.surface1, .42),
+      tint: onWallpaper != Tx.isDark
+          ? (darkText ? Tx.alpha(Colors.white, .75) : Tx.alpha(Tx.surface1, .75))
+          : (darkText ? Tx.alpha(Colors.white, .45) : Tx.alpha(Tx.surface1, .35)),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       child: Text(
         label,
@@ -1716,6 +1796,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           child: ChatBubble(
             message: m,
             palette: palette,
+            bubbleStyle: _conversation?.bubbleStyle ?? 'classic',
             first: true,
             last: true,
             avatarSlot: _isGroup,
@@ -1727,7 +1808,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             },
           ),
         ),
-        if (m.uploadProgress != null && !m.failed)
+        if (m.uploadProgress != null && !m.failed && (m.video == null || m.viewOnce != null))
           Padding(
             padding: const EdgeInsets.only(left: 48, right: 12, top: 4),
             child: ClipRRect(
@@ -2046,7 +2127,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final controller = EmojiEditingController(text: m.body ?? '');
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TxAlertDialog(
         title: Text(tr('Editar mensaje')),
         content: TextField(
           controller: controller,
@@ -2077,6 +2158,112 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  // ---------- Videos ----------
+
+  ChatVideoHost _videoHost() => ChatVideoHost(
+        nameOf: _nameOf,
+        allowSave: _canShareOut,
+        canForward: _forwardable,
+        onReply: _canWrite
+            ? (m) {
+                if (mounted) _reply(m);
+              }
+            : null,
+        onForward: (m) {
+          if (mounted) _openForward([m]);
+        },
+        onEdit: _canWrite ? _editVideo : null,
+      );
+
+  Future<void> _openVideo(Message m, Duration position, Rect? origin) async {
+    final first = _messages.isEmpty ? m.id : _messages.first.id;
+    final gallery = ChatVideoGallery(_messages, m, olderThan: _older != null ? first : null);
+    final jump = await openChatVideos(context, gallery: gallery, host: _videoHost(), position: position, origin: origin);
+    if (!mounted) return;
+    setState(() {});
+    if (jump != null) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      if (mounted) _jumpTo(jump);
+    }
+  }
+
+  bool _canEditVideo(Message m) => _id != null && _canWrite && canEditChatVideo(m);
+
+  Future<Message?> _editVideo(BuildContext from, Message original) async {
+    final m = _messages.where((x) => x.id == original.id).firstOrNull ?? original;
+    if (!_canEditVideo(m) || !from.mounted) return null;
+    if (m.encrypted && !e2ee.ready && !await ensureE2ee(from)) return null;
+    if (!mounted || !from.mounted) return null;
+    Directory? work;
+    try {
+      final source = await chatVideoTask(from, tr('Preparando el video…'), (_) async {
+        final file = await chatVideoFile(m);
+        final mime = ChatMedia.mimeFor(file.path);
+        final ext = mime.startsWith('video/') ? ChatMedia.extFor(mime) : 'mp4';
+        work = await (await getTemporaryDirectory()).createTemp('edit_video_');
+        return (await file.copy('${work!.path}/video.$ext')).path;
+      });
+      if (!mounted || !from.mounted) return null;
+      final options = ChatMediaOptions(stickers: context.read<AppState>().feature('gifs'), caption: m.text, editing: true);
+      var item = MediaEditItem(path: source, isVideo: true);
+      while (from.mounted) {
+        final result = await editMedia(from, [item], chat: options, confirmLabel: tr('Guardar'));
+        if (result == null || result.isEmpty || !mounted || !from.mounted) return null;
+        final edited = result.first;
+        final caption = options.caption.trim();
+        if (edited.path == source && caption == m.text.trim()) return null;
+        final size = await File(edited.path).length();
+        if (!mounted || !from.mounted) return null;
+        if (size > chatVideoMaxBytes) {
+          toast(from, tr('El video pesa {size} MB y el máximo es 1 GB. Recórtalo para enviarlo.', {'size': (size / 1048576).round()}), error: true);
+          item = MediaEditItem(path: edited.path, isVideo: true);
+          continue;
+        }
+        final updated = await chatVideoTask(from, tr('Guardando video…'), (progress) async {
+          final info = await VideoTools.info(edited.path);
+          final poster = edited.poster ?? await VideoTools.poster(edited.path, info.seconds);
+          return ChatSender.replaceVideo(m, myId: _myId, onProgress: progress, out: Outgoing(
+            text: caption,
+            videoPath: edited.path,
+            videoSeconds: (edited.seconds ?? info.seconds ?? 0).round(),
+            videoWidth: info.width,
+            videoHeight: info.height,
+            posterPath: poster,
+          ));
+        });
+        m.updateFrom(updated);
+        if (!identical(m, original)) original.updateFrom(updated);
+        if (mounted) {
+          final i = _messages.indexWhere((x) => x.id == m.id);
+          setState(() {
+            if (i >= 0 && !identical(_messages[i], m)) _messages[i].updateFrom(updated);
+            final c = _conversation;
+            for (final p in c?.pinned ?? const <Message>[]) {
+              if (p.id == m.id) p.updateFrom(updated);
+            }
+          });
+          _persistCache();
+        }
+        if (from.mounted) toast(from, tr('Video actualizado.'));
+        return original;
+      }
+      return null;
+    } catch (e) {
+      if (from.mounted) toastError(from, e);
+      return null;
+    } finally {
+      final dir = work;
+      if (dir != null) {
+        // El reproductor del editor se libera unos instantes después.
+        Future<void>.delayed(const Duration(seconds: 2), () async {
+          try {
+            await dir.delete(recursive: true);
+          } catch (_) {}
+        });
+      }
+    }
+  }
+
   void _messageMenu(Message m) {
     if (m.isSystem || _id == null) return;
     final text = m.text;
@@ -2084,6 +2271,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final actions = <SheetAction>[
       if (!m.deleted && _canWrite) SheetAction(tr('Responder'), CupertinoIcons.reply, () => _reply(m)),
       if (_canEdit(m)) SheetAction(tr('Editar'), CupertinoIcons.pencil, () => _editMessage(m)),
+      if (_canEditVideo(m)) SheetAction(tr('Editar video'), CupertinoIcons.slider_horizontal_3, () => _editVideo(context, m)),
       if (_forwardable(m))
         SheetAction(
           _canShareOut ? tr('Reenviar…') : tr('Reenviar en este grupo…'),
@@ -2286,7 +2474,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _openInfo() async {
     final c = _conversation;
     if (c == null) return;
+    final host = _videoHost();
+    ChatVideoHost.attach(c.id, host);
     final result = await push<ChatInfoResult>(context, ChatInfoScreen(conversation: c));
+    ChatVideoHost.detach(c.id, host);
     if (!mounted) return;
     if (result?.left == true) {
       Navigator.of(context).pop();
@@ -2423,7 +2614,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Expanded(
               child: Text(
                 n == 1 ? tr('1 mensaje enviado sin leer') : tr('{n} mensajes enviados sin leer', {'n': n}),
-                style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.muted),
+                style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.onGlassMuted),
               ),
             ),
           ]),
@@ -2434,8 +2625,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Color? _headerTint(String wallpaper) {
     final lightForeground = ChatWallpaper.usesLightForeground(wallpaper);
-    if (!Tx.isDark && lightForeground) return Tx.alpha(Colors.white, .62);
-    if (Tx.isDark && !lightForeground) return Tx.alpha(Tx.surface1, .62);
+    if (!Tx.isDark && lightForeground) return Tx.alpha(Colors.white, .5);
+    if (Tx.isDark && !lightForeground) return Tx.alpha(Tx.surface1, .5);
     return null;
   }
 
@@ -2556,8 +2747,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 12,
                                 weight: (isIx ? ixThinking : _othersTyping.isNotEmpty) ? FontWeight.w600 : FontWeight.w400,
                                 color: isIx
-                                    ? (ixThinking ? Tx.accent : Tx.muted)
-                                    : (_othersTyping.isNotEmpty ? accent : (_online && !_isGroup ? Tx.success : Tx.subtle)),
+                                    ? (ixThinking ? Tx.accent : Tx.onGlassMuted)
+                                    : (_othersTyping.isNotEmpty
+                                        ? accent
+                                        : (_online && !_isGroup ? Tx.success : (Appearance.instance.liquidGlass ? Tx.onGlassMuted : Tx.subtle))),
                               ),
                             ),
                           ),
@@ -2594,6 +2787,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           !(_messages.isEmpty && _pending.isEmpty && _othersTyping.isEmpty && !_ixAwaitingReply);
       final underHeader = glass && !hasBanners && hasMessages;
       _messageTopInset = underHeader ? top : 0;
+      final floating = glass && hasMessages;
+      _messageBottomInset = floating ? _dockHeight : 0;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -2617,65 +2812,70 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             if (!isIx && _unreadSent > 0) _unreadSentBanner(),
             if (!isIx && _pet != null && _pet!.isInvite) PetInviteCard(pet: _pet!, onAccept: _acceptPet, onDecline: _declinePet),
             Expanded(
-              child: glass
-                  ? _body()
-                  : (isIx && resolvedWallpaper == 'none' ? _IxBackdrop(child: _body()) : ChatWallpaper(name: resolvedWallpaper, child: _body())),
+              child: _dockLayout(
+                floating: floating,
+                body: glass
+                    ? _body()
+                    : (isIx && resolvedWallpaper == 'none' ? _IxBackdrop(child: _body()) : ChatWallpaper(name: resolvedWallpaper, child: _body())),
+                dock: [
+                  if (blocked != null && !_selecting)
+                    Padding(
+                      padding: glass ? EdgeInsets.fromLTRB(8, 4, 8, 6 + MediaQuery.of(context).padding.bottom) : EdgeInsets.zero,
+                      child: ChatGlass(
+                      radius: 24,
+                      refraction: true,
+                      tint: _headerTint(resolvedWallpaper),
+                      original: (child) => Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.of(context).padding.bottom),
+                        decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
+                        child: child,
+                      ),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: SizedBox(
+                      width: double.infinity,
+                      child: Row(children: [
+                        Icon(CupertinoIcons.lock_fill, size: 16, color: Tx.subtle),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(blocked, style: Tx.body(13.5, color: Tx.onGlassMuted))),
+                        if (c?.blockedByMe ?? false)
+                          TextButton(onPressed: _unblock, child: Text(tr('Desbloquear'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent))),
+                      ]),
+                      ),
+                      ),
+                    )
+                  else ...[
+                    if (isIx && !_selecting && !_typing && !_recording && _voicePath == null && _messages.isNotEmpty) _IxQuickPrompts(onSelect: _sendIxPrompt),
+                    if (!isIx && !_selecting && _pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
+                      PetAttentionTipsBar(
+                        tips: _pet!.attentionTips,
+                        highlight: _pet!.needsAttentionToday,
+                        onOpen: _openPetPanel,
+                        onDismiss: () {
+                          setState(() => _petTipsDismissed = true);
+                          unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
+                        },
+                      ),
+                    if (!_selecting && c != null && c.spam)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                        padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                        decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.border)),
+                        child: Row(children: [
+                          Icon(CupertinoIcons.exclamationmark_shield, size: 18, color: Tx.warning),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(tr('Este chat está en Spam.'), style: Tx.body(13, color: Tx.muted))),
+                          TextButton(
+                            onPressed: () => _notSpam(c),
+                            child: Text(tr('No es spam'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.accent)),
+                          ),
+                        ]),
+                      ),
+                    if (_selecting) _selectionBar() else _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
+                  ],
+                ],
+              ),
             ),
-            if (blocked != null && !_selecting)
-              Padding(
-                padding: glass ? EdgeInsets.fromLTRB(8, 4, 8, 6 + MediaQuery.of(context).padding.bottom) : EdgeInsets.zero,
-                child: ChatGlass(
-                radius: 24,
-                refraction: true,
-                tint: _headerTint(resolvedWallpaper),
-                original: (child) => Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.fromLTRB(20, 14, 20, 14 + MediaQuery.of(context).padding.bottom),
-                  decoration: BoxDecoration(color: Tx.surface1, border: Border(top: BorderSide(color: Tx.border))),
-                  child: child,
-                ),
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: SizedBox(
-                width: double.infinity,
-                child: Row(children: [
-                  Icon(CupertinoIcons.lock_fill, size: 16, color: Tx.subtle),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(blocked, style: Tx.body(13.5, color: Tx.muted))),
-                  if (c?.blockedByMe ?? false)
-                    TextButton(onPressed: _unblock, child: Text(tr('Desbloquear'), style: Tx.body(14, weight: FontWeight.w600, color: Tx.accent))),
-                ]),
-                ),
-                ),
-              )
-            else ...[
-              if (isIx && !_selecting && !_typing && !_recording && _voicePath == null && _messages.isNotEmpty) _IxQuickPrompts(onSelect: _sendIxPrompt),
-              if (!isIx && !_selecting && _pet != null && _pet!.showPet && _pet!.attentionTips.isNotEmpty && !_petTipsDismissed)
-                PetAttentionTipsBar(
-                  tips: _pet!.attentionTips,
-                  highlight: _pet!.needsAttentionToday,
-                  onOpen: _openPetPanel,
-                  onDismiss: () {
-                    setState(() => _petTipsDismissed = true);
-                    unawaited(SharedPreferences.getInstance().then((p) => p.setBool(_petTipsDismissedKey, true)));
-                  },
-                ),
-              if (!_selecting && c != null && c.spam)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-                  padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-                  decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(Tx.radiusMd), border: Border.all(color: Tx.border)),
-                  child: Row(children: [
-                    Icon(CupertinoIcons.exclamationmark_shield, size: 18, color: Tx.warning),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(tr('Este chat está en Spam.'), style: Tx.body(13, color: Tx.muted))),
-                    TextButton(
-                      onPressed: () => _notSpam(c),
-                      child: Text(tr('No es spam'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.accent)),
-                    ),
-                  ]),
-                ),
-              if (_selecting) _selectionBar() else _composer(busyWallpaper: ChatWallpaper.usesLightForeground(resolvedWallpaper)),
-            ],
           ]),
           if (!isIx && _pet != null && _pet!.showPet)
             PetFloatingBubble(
@@ -2691,6 +2891,32 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       );
       }),
       ),
+    );
+  }
+
+  double _dockHeight = 64;
+  double _messageBottomInset = 0;
+
+  /// Con vidrio líquido la barra de escribir flota sobre la conversación.
+  Widget _dockLayout({required bool floating, required Widget body, required List<Widget> dock}) {
+    if (!Appearance.instance.liquidGlass) {
+      return Column(children: [Expanded(child: body), ...dock]);
+    }
+    final controls = _MeasureHeight(
+      onHeight: (h) {
+        if (mounted && (h - _dockHeight).abs() > .5) setState(() => _dockHeight = h);
+      },
+      child: LiquidGlassGroup(child: Column(mainAxisSize: MainAxisSize.min, children: dock)),
+    );
+    // La misma estructura siempre, para que el campo no pierda el foco.
+    return LayoutBuilder(
+      builder: (context, box) => Stack(fit: StackFit.expand, children: [
+        Column(children: [
+          Expanded(child: body),
+          if (!floating) SizedBox(height: _dockHeight.clamp(0.0, box.maxHeight).toDouble()),
+        ]),
+        Positioned(left: 0, right: 0, bottom: 0, child: controls),
+      ]),
     );
   }
 
@@ -2828,7 +3054,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
       slivers: [
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(10, showE2eeTop ? 2 : 10, 10, 14),
+          padding: EdgeInsets.fromLTRB(10, showE2eeTop ? 2 : 10, 10, 14 + _messageBottomInset),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               addAutomaticKeepAlives: false,
@@ -2853,7 +3079,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         Positioned.fill(child: Align(alignment: Alignment.topCenter, child: list)),
         Positioned(
           right: 12,
-          bottom: 12,
+          bottom: 12 + _messageBottomInset,
           child: ValueListenableBuilder<bool>(
             valueListenable: _showJumpDown,
             builder: (context, show, _) => _JumpDownButton(visible: show, onTap: _jumpToLatest),
@@ -2931,6 +3157,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         senderRole: _isGroup && m.sender != null ? _conversation?.group?.roleOf(m.sender!.id) : null,
                         allowSave: _canShareOut,
                         bubbleStyle: _conversation?.bubbleStyle ?? 'classic',
+                        onVideo: _openVideo,
                         avatarSlot: _isGroup || isIx,
                         ticks: !isIx,
                         read: _isGroup ? (seenBy != null && seenBy.isNotEmpty) : (_user != null && m.id <= _seenId),
@@ -2980,7 +3207,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       child: ChatGlass(
         radius: 26,
         refraction: true,
-        tint: _headerTint(ChatWallpaper.resolve(_conversation?.wallpaper)),
+        tint: _headerTint(ChatWallpaper.resolve(_conversation?.wallpaper)) ?? Tx.alpha(Tx.isDark ? TxDark.surface1 : Colors.white, .28),
         original: (child) => ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
@@ -3007,7 +3234,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                         Text(reply.isMine ? tr('Respondiéndote a ti') : tr('Respondiendo a {name}', {'name': _nameOf(reply)}),
                             style: Tx.body(12.5, weight: FontWeight.w700)),
-                        Text(reply.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
+                        Text(reply.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.onGlassMuted)),
                       ]),
                     ),
                     IconButton(onPressed: () => setState(() => _replyTo = null), icon: Icon(CupertinoIcons.xmark, color: Tx.muted, size: 18)),
@@ -3032,7 +3259,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       curve: Curves.easeOutCubic,
                       constraints: const BoxConstraints(minHeight: 38),
                       decoration: BoxDecoration(
-                        color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Appearance.instance.highContrast ? (Tx.isDark ? .06 : .35) : (Tx.isDark ? .045 : .26)) : (Tx.isDark ? const Color(0xFF232328) : Colors.white),
+                        color: Appearance.instance.liquidGlass ? Tx.alpha(Colors.white, Appearance.instance.highContrast ? (Tx.isDark ? .06 : .35) : (Tx.isDark ? .03 : .12)) : (Tx.isDark ? const Color(0xFF232328) : Colors.white),
                         borderRadius: BorderRadius.circular(19),
                         border: Border.all(
                           width: .8,
@@ -3060,7 +3287,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             ],
                             decoration: InputDecoration(
                               hintText: isIx ? tr('Pregúntale a IX…') : tr('Mensaje'),
-                              hintStyle: Tx.body(15.5, color: Tx.subtle),
+                              hintStyle: Tx.body(15.5, color: Appearance.instance.liquidGlass ? Tx.onGlassMuted : Tx.subtle),
                               counterText: '',
                               border: InputBorder.none,
                               isDense: true,
@@ -3213,9 +3440,9 @@ class _JumpDownButton extends StatelessWidget {
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedScale(
-        scale: visible ? 1 : .6,
-        duration: const Duration(milliseconds: 220),
-        curve: visible ? Curves.easeOutBack : Curves.easeOutCubic,
+        scale: visible ? 1 : (Appearance.instance.liquidGlass ? .4 : .6),
+        duration: Appearance.motionReduced(context) ? Duration.zero : const Duration(milliseconds: 260),
+        curve: visible ? (Appearance.instance.liquidGlass ? const LiquidSpringCurve() : Curves.easeOutBack) : Curves.easeOutCubic,
         child: AnimatedOpacity(
           opacity: visible ? 1 : 0,
           duration: const Duration(milliseconds: 180),
@@ -3224,6 +3451,7 @@ class _JumpDownButton extends StatelessWidget {
             child: ChatGlass(
               radius: 20,
               refraction: true,
+              tint: Tx.alpha(Tx.isDark ? TxDark.surface1 : Colors.white, .45),
               original: (child) => ClipOval(
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -3698,7 +3926,7 @@ class _IxQuickPrompts extends StatelessWidget {
             onTap: () => onSelect(item.$3),
             child: ChatGlass(
               radius: 16,
-              backdrop: false,
+              tint: Tx.alpha(Tx.surface1, .6),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               original: (child) => Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -3803,4 +4031,40 @@ class _IxThinkingBubbleState extends State<_IxThinkingBubble> with SingleTickerP
       ),
     );
   }
+}
+
+/// Avisa de la altura de su contenido tras cada cambio de tamaño.
+class _MeasureHeight extends StatefulWidget {
+  const _MeasureHeight({required this.onHeight, required this.child});
+
+  final ValueChanged<double> onHeight;
+  final Widget child;
+
+  @override
+  State<_MeasureHeight> createState() => _MeasureHeightState();
+}
+
+class _MeasureHeightState extends State<_MeasureHeight> {
+  void _report() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final size = context.size;
+      if (size != null) widget.onHeight(size.height);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _report();
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _report();
+          return true;
+        },
+        child: SizeChangedLayoutNotifier(child: widget.child),
+      );
 }

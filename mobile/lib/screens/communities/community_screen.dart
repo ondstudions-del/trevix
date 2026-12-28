@@ -27,9 +27,12 @@ import 'community_widgets.dart';
 
 import '../../widgets/emoji_text.dart';
 class CommunityScreen extends StatefulWidget {
-  const CommunityScreen({super.key, required this.slugOrId});
+  const CommunityScreen({super.key, required this.slugOrId, this.requests = false});
 
   final String slugOrId;
+
+  /// Abre las solicitudes pendientes al entrar (desde un aviso).
+  final bool requests;
 
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
@@ -78,6 +81,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
       });
       if (_posts == null) {
         _makePosts();
+        if (widget.requests && (c.access?.manager ?? false) && c.pendingRequests > 0) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _members(c);
+          });
+        }
       } else if (changedAccess) {
         _posts!.refresh();
       }

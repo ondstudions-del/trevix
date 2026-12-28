@@ -1461,9 +1461,27 @@ class NotificationItem {
     this.entity,
     this.read = false,
     this.createdAt,
+    this.content,
+    this.group = 'activity',
+    this.label = '',
+    this.link = '',
+    this.liveActive = false,
+    this.joined = false,
+    this.actions = const [],
+    this.communityName,
+    this.sensitive = false,
   });
 
   factory NotificationItem.fromJson(Json j) => NotificationItem(
+        content: asStrOrNull(j['content']),
+        group: asStr(j['group'], 'activity'),
+        label: asStr(j['label']),
+        link: asStr(j['link']),
+        liveActive: asBool(j['live_active']),
+        joined: asBool(j['joined']),
+        actions: [for (final a in j['actions'] is List ? j['actions'] as List : const []) if (a != null) '$a'],
+        communityName: asStrOrNull(j['community_name']),
+        sensitive: asBool(j['sensitive']),
         entity: j['entity'] is Map ? asMap(j['entity']) : null,
         id: asInt(j['id']),
         type: asStr(j['type']),
@@ -1497,8 +1515,30 @@ class NotificationItem {
   bool read;
   final DateTime? createdAt;
 
+  /// Tipo de contenido: photo, video, reel, album, poll, event, live…
+  final String? content;
+
+  /// activity, comments, follows, content, live, communities, suggestions o system.
+  final String group;
+  final String label;
+
+  /// Destino calculado por el servidor (post.php?id=…).
+  final String link;
+  final bool liveActive;
+  bool joined;
+  List<String> actions;
+  final String? communityName;
+  final bool sensitive;
+
   bool get isMusic => type.startsWith('song_');
   bool get isEntityVerification => type.startsWith('entity_verification_');
+  bool get isSuggestion => type.startsWith('suggest_');
+  bool get isSystem => group == 'system' || (actor == null && entity == null && !isMusic);
+  bool get isVideo => content == 'video' || content == 'reel';
+  bool get isLive => type == 'live_started';
+  bool get canDismiss => isSuggestion || (postId ?? 0) > 0;
+  bool get canMute => actor != null && !isSystem;
+  bool get accountStatus => link == 'appeals.php' || type == 'warning';
 }
 
 class Conversation {
@@ -1699,6 +1739,7 @@ class GroupInfo {
     this.moderatorIds = const [],
     this.ownerId,
     this.historyVisible = false,
+    this.hideActions = false,
     this.canShareOut = true,
     this.membersCount = 0,
     this.inviteUrl,
@@ -1719,6 +1760,7 @@ class GroupInfo {
         moderatorIds: j['moderator_ids'] is List ? (j['moderator_ids'] as List).map(asInt).toList() : const <int>[],
         ownerId: j['owner_id'] == null ? null : asInt(j['owner_id']),
         historyVisible: asBool(j['history_visible']),
+        hideActions: asBool(j['hide_actions']),
         canShareOut: j['can_share_out'] == null ? true : asBool(j['can_share_out']),
         membersCount: asInt(j['members_count']),
         inviteUrl: asStrOrNull(j['invite_url']),
@@ -1742,6 +1784,9 @@ class GroupInfo {
 
   /// Los nuevos miembros ven los mensajes anteriores a su entrada.
   final bool historyVisible;
+
+  /// No muestra en el chat los avisos de acciones del grupo.
+  bool hideActions;
 
   /// En los privados solo los administradores sacan mensajes del grupo (reenviar fuera, compartir, guardar).
   final bool canShareOut;
@@ -2176,7 +2221,7 @@ class Message {
   }
 
   /// JSON del servidor tal como llegó (para guardar el chat en el teléfono).
-  final Json? raw;
+  Json? raw;
 
   final int id;
   final int conversationId;
@@ -2246,6 +2291,14 @@ class Message {
       : Gif(id: '', kind: asStr(g['kind'], 'sticker'), url: asStr(g['media_url']), width: asInt(g['width']), height: asInt(g['height']), title: asStr(g['name']));
 
   bool get isSystem => kind == 'system';
+
+  /// Aviso de una acción del grupo que los administradores pueden ocultar.
+  bool get isGroupAction {
+    final code = systemCode;
+    return isSystem &&
+        code != null &&
+        (code.startsWith('group:') || code.startsWith('disappear:') || const {'theme', 'wallpaper', 'bubble_style'}.contains(code));
+  }
   bool get isStoryReaction => context == 'story_reaction';
   bool get expired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
   bool get encrypted => cipher != null;
@@ -2309,9 +2362,32 @@ class Message {
   }
 
   /// Copia los cambios que llegan del sondeo (reacciones, fijado o eliminado).
+  /// Video que se puede reproducir en el chat.
+  bool get hasVideo => !deleted && !isSystem && viewOnce == null && !mediaCleared && (video != null || (payload?.type == 'video' && file != null));
+
+  /// El contenido guardado cambió desde [other] (por ejemplo, un video editado).
+  bool sameContent(Message other) =>
+      cipher?.ciphertext == other.cipher?.ciphertext && video?.url == other.video?.url && editedAt == other.editedAt;
+
+  /// Nombre del archivo en la caché del teléfono; cambia con cada edición.
+  String get mediaKey => editedAt == null ? '$id' : '${id}_${editedAt!.millisecondsSinceEpoch ~/ 1000}';
+
   void updateFrom(Message other) {
+    final edited = !other.deleted &&
+        other.editedAt != null &&
+        (other.editedAt != editedAt || other.cipher?.ciphertext != cipher?.ciphertext || other.video?.url != video?.url);
     if ((other.body ?? '') != (body ?? '')) body = other.body;
     if (other.editedAt != null) editedAt = other.editedAt;
+    if (edited) {
+      raw = other.raw ?? raw;
+      cipher = other.cipher;
+      payload = other.payload;
+      undecryptable = false;
+      file = other.file;
+      video = other.video;
+      localPath = other.localPath;
+      localPosterPath = other.localPosterPath;
+    }
     reactions = other.reactions;
     myReaction = other.myReaction;
     pinned = other.pinned;

@@ -130,6 +130,10 @@ final class CommunityService
             foreach (Community::managerIds($community['id']) as $managerId) {
                 Notification::notify($managerId, $uid, 'community_request', null, null, $community['id']);
             }
+        } elseif ($result === 'active') {
+            foreach (Community::managerIds((int) $community['id']) as $managerId) {
+                Notification::notifyCommunityActivity($managerId, $uid, 'community_joined', (int) $community['id'], null, null, 3);
+            }
         }
         return ($result ?? $state) === 'pending'
             ? 'Enviaste tu solicitud. Te avisaremos cuando la acepten.'
@@ -219,6 +223,8 @@ final class CommunityService
         if ($target['status'] === 'pending') {
             Notification::removeForCommunity($community['id'], $targetId, 'community_request');
         }
+        Notification::deleteFromCommunity($targetId, (int) $community['id']);
+        Notification::notifySystem($targetId, 'community_banned', (int) $community['id'], ['name' => $community['name']], (int) $community['id']);
         return 'La persona fue vetada y ya no puede participar en la comunidad.';
     }
 
@@ -228,6 +234,7 @@ final class CommunityService
         if (!Community::unban($community['id'], $targetId)) {
             throw new ActionError('Esa persona no estaba vetada.', 409);
         }
+        Notification::notifySystem($targetId, 'community_unbanned', (int) $community['id'], ['name' => $community['name']], (int) $community['id']);
         return 'Levantaste el veto. Esa persona puede volver a unirse.';
     }
 
@@ -236,6 +243,9 @@ final class CommunityService
         self::requireRole(self::access($community)['owner']);
         if (!Community::setRole($community['id'], $targetId, $promote ? 'moderator' : 'member')) {
             throw new ActionError('Solo se puede cambiar el rol de miembros activos.', 409);
+        }
+        if (Notification::notify($targetId, (int) $community['owner_id'], 'community_role', null, null, (int) $community['id'])) {
+            Notification::setMeta($targetId, 'community_role', ['on' => $promote], (int) $community['id']);
         }
         return $promote ? 'Nombraste a un nuevo moderador.' : 'Esa persona ya no es moderadora.';
     }
@@ -251,7 +261,11 @@ final class CommunityService
         if (!self::canModeratePost($community, $access, (int) $post['user_id'])) {
             throw new ActionError('No puedes quitar esta publicación.', 403);
         }
-        Community::removePost($community, (int) $post['id']);
+        if (Community::removePost($community, (int) $post['id'])) {
+            Notification::removeCommunityPost((int) $post['id']);
+            Notification::notifySystem((int) $post['user_id'], 'community_post_removed', (int) $post['id'],
+                ['name' => $community['name'], 'body' => mb_strimwidth(trim((string) ($post['body'] ?? '')), 0, 120, '…')], (int) $community['id']);
+        }
         return 'Quitaste la publicación de la comunidad.';
     }
 

@@ -520,6 +520,7 @@ class AppState extends ChangeNotifier {
     try {
       final before = me!.counts;
       final next = Counts.fromJson((await api.get('me/counts')).map);
+      unawaited(FcmPush.badge(next));
       final changed = next != before;
       if (!changed && !fromPush) return;
       if (changed) me!.counts = next;
@@ -587,6 +588,7 @@ class AppState extends ChangeNotifier {
   void setCounts(Json data) {
     if (me == null) return;
     final next = Counts.fromJson(data);
+    unawaited(FcmPush.badge(next));
     if (next == me!.counts) return;
     me!.counts = next;
     activityPulse.value++;
@@ -598,6 +600,11 @@ class AppState extends ChangeNotifier {
   void _startPolling() {
     _poll?.cancel();
     LiveKitIncoming.instance.bind(this);
+    FcmPush.userId = me?.id;
+    if (me != null) {
+      unawaited(FcmPush.badge(me!.counts));
+      unawaited(FcmPush.sendPendingReplies(openChat: true));
+    }
     FcmPush.onActivitySync = () {
       chatPulse.value++;
       if (me != null) refreshCounts(fromPush: true);

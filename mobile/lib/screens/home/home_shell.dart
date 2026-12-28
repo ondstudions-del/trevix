@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -372,7 +371,7 @@ class _GlassNav extends StatelessWidget {
               scale: selected ? 1.1 : 1,
               child: selected
                   ? TxIcon(glyph, size: 25, filled: true, gradient: Tx.brandText, stroke: 2)
-                  : TxIcon(glyph, size: 25, color: Tx.muted, stroke: 1.9),
+                  : TxIcon(glyph, size: 25, color: Tx.onGlassMuted, stroke: 1.9),
             ),
             if (badge > 0) Positioned(right: -11, top: -7, child: CountBadge(badge)),
           ]),
@@ -444,7 +443,7 @@ class _GlassNav extends StatelessWidget {
             boxShadow: liquid ? null : [BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 120 : 26), blurRadius: 24, offset: const Offset(0, -4))],
           ),
           child: liquid
-              ? LiquidGlassPane(borderRadius: radius, sigma: 32, refraction: true, child: body)
+              ? LiquidGlassPane(borderRadius: radius, sigma: 10, refraction: true, fill: _navTint, child: body)
               : ClipRRect(
                   borderRadius: radius,
                   child: DecoratedBox(
@@ -478,8 +477,9 @@ class _GlassNav extends StatelessWidget {
           child: liquid
               ? LiquidGlassPane(
                   borderRadius: radius,
-                  sigma: 32,
+                  sigma: 10,
                   refraction: true,
+                  fill: _navTint,
                   child: SizedBox(height: _height, child: liquidTabs),
                 )
               : ClipRRect(
@@ -500,41 +500,21 @@ class _GlassNav extends StatelessWidget {
   }
 }
 
+/// Velo mínimo para que los iconos de la barra sigan leyéndose sobre fotos.
+Color get _navTint => Appearance.instance.highContrast
+    ? Colors.transparent
+    : Tx.alpha(Tx.isDark ? TxDark.surface1 : Colors.white, Tx.isDark ? .18 : .16);
+
 /// Gota de cristal que viaja entre pestañas estirándose en el camino.
-class _NavLens extends StatefulWidget {
+class _NavLens extends StatelessWidget {
   const _NavLens({required this.index, required this.reduced});
 
   final int index;
   final bool reduced;
 
   @override
-  State<_NavLens> createState() => _NavLensState();
-}
-
-class _NavLensState extends State<_NavLens> with SingleTickerProviderStateMixin {
-  late final AnimationController _pos = AnimationController.unbounded(vsync: this, value: widget.index.toDouble());
-  static const _spring = SpringDescription(mass: 1, stiffness: 240, damping: 19);
-
-  @override
-  void didUpdateWidget(covariant _NavLens old) {
-    super.didUpdateWidget(old);
-    if (old.index == widget.index) return;
-    final target = widget.index.toDouble();
-    if (widget.reduced) {
-      _pos.value = target;
-    } else {
-      _pos.animateWith(SpringSimulation(_spring, _pos.value, target, _pos.velocity, tolerance: const Tolerance(distance: .002, velocity: .02)));
-    }
-  }
-
-  @override
-  void dispose() {
-    _pos.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final k = Appearance.instance.highContrast ? 1.0 : .7;
     final lens = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(23),
@@ -542,33 +522,25 @@ class _NavLensState extends State<_NavLens> with SingleTickerProviderStateMixin 
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            Tx.alpha(Colors.white, (Tx.isDark ? .16 : .48) * (Appearance.instance.highContrast ? 1 : .6)),
-            Tx.alpha(Tx.purple500, Tx.isDark ? .08 : .06),
+            Tx.alpha(Colors.white, (Tx.isDark ? .09 : .22) * k),
+            Tx.alpha(Tx.purple500, Tx.isDark ? .07 : .07),
           ],
         ),
-        border: Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .24 : .7), width: .9),
+        border: Border.all(color: Tx.alpha(Colors.white, Tx.isDark ? .20 : .55), width: .9),
       ),
     );
     return LayoutBuilder(builder: (context, box) {
       final slot = box.maxWidth / 5;
-      final width = (slot - 12).clamp(0.0, double.infinity);
-      return AnimatedBuilder(
-        animation: _pos,
-        child: AnimatedOpacity(
-          duration: widget.reduced ? Duration.zero : const Duration(milliseconds: 180),
-          opacity: widget.index == 2 ? 0 : 1,
-          child: lens,
+      return Stack(clipBehavior: Clip.none, children: [
+        LiquidDroplet(
+          rect: Rect.fromLTWH(slot * index + 6, 5, (slot - 12).clamp(1.0, double.infinity), (box.maxHeight - 10).clamp(1.0, double.infinity)),
+          child: AnimatedOpacity(
+            duration: reduced ? Duration.zero : const Duration(milliseconds: 180),
+            opacity: index == 2 ? 0 : 1,
+            child: lens,
+          ),
         ),
-        builder: (context, child) {
-          final stretch = _pos.isAnimating ? (_pos.velocity.abs() * .06).clamp(0.0, .45) : 0.0;
-          final w = width * (1 + stretch);
-          final inset = 5 + 5 * stretch;
-          final center = slot * (_pos.value + .5);
-          return Stack(clipBehavior: Clip.none, children: [
-            Positioned(left: center - w / 2, top: inset, bottom: inset, width: w, child: child!),
-          ]);
-        },
-      );
+      ]);
     });
   }
 }
@@ -687,6 +659,9 @@ class _CreateTile extends StatelessWidget {
       ),
     );
     if (!liquid) return tile;
-    return LiquidGlassPress(compress: true, child: LiquidGlass(borderRadius: radius, sigma: 28, child: tile));
+    return LiquidGlassPress(
+      compress: true,
+      child: LiquidGlassPane(borderRadius: radius, backdrop: false, fill: Tx.alpha(Tx.text, Tx.isDark ? .05 : .03), child: tile),
+    );
   }
 }

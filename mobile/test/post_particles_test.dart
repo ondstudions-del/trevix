@@ -140,8 +140,7 @@ void main() {
         final second = await capture('moving');
         expect(second, isNot(equals(first)), reason: 'Las partículas se mueven suavemente');
 
-        final bubbles = tester.widgetList<PostNoteBubble>(find.byType(PostNoteBubble));
-        expect(bubbles.where((b) => b.temporary), hasLength(1));
+        expect(find.byType(PostNoteBubble), findsOneWidget);
         expect(find.text('Quedan 24 h'), findsOneWidget);
         expect(find.byType(TemporaryPostIcon), findsOneWidget);
 

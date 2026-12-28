@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/background.dart';
+import '../../core/deeplinks.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/livekit_nav.dart';
@@ -35,6 +36,17 @@ import '../wallet/wallet_screen.dart';
 import '../xmas/xmas_tree_screen.dart';
 import 'follow_requests_screen.dart';
 import '../explore/suggestions_screen.dart';
+
+/// Filtros de la bandeja (GET notifications?filter=).
+const notificationFilters = <(String, String, IconData?)>[
+  ('all', 'Todas', null),
+  ('comments', 'Comentarios', CupertinoIcons.chat_bubble_2),
+  ('follows', 'Seguidores', CupertinoIcons.person_2),
+  ('content', 'Contenido', CupertinoIcons.photo),
+  ('communities', 'Comunidades', CupertinoIcons.person_3),
+  ('suggestions', 'Sugerencias', CupertinoIcons.sparkles),
+  ('system', 'Sistema', CupertinoIcons.shield),
+];
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -74,7 +86,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void _ensureLoaded() {
     if (!mounted) return;
     final list = _list;
-    if (!list.loaded && !list.loading) list.refresh();
+    if (_stale.remove(_filter) || (!list.loaded && !list.loading)) list.refresh();
   }
 
   void _setFilter(String filter) {
@@ -97,6 +109,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void _onActivityPulse() {
     if (!mounted) return;
     _list.refresh();
+    // Los demás filtros se recargan al abrirlos.
+    for (final key in _lists.keys) {
+      if (key != _filter) _stale.add(key);
+    }
+  }
+
+  final Set<String> _stale = {};
+  final Set<int> _busy = {};
+
+  void _forget(bool Function(NotificationItem) test) {
+    for (final l in _lists.values) {
+      l.remove(test);
+    }
   }
 
   void _onReselect() {
@@ -127,7 +152,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _delete(NotificationItem n) async {
-    _list.remove((x) => x.id == n.id);
+    _forget((x) => x.id == n.id);
     try {
       await api.delete('notifications/${n.id}');
       if (mounted) context.read<AppState>().refreshCounts();
@@ -144,29 +169,83 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<void> _notInterested(NotificationItem n) async {
     try {
-      await api.post('notifications/${n.id}/not-interested');
-      _list.remove((x) => x.id == n.id);
-      if (mounted) toast(context, tr('Ocultamos este contenido de tu feed.'));
+      final res = await api.post('notifications/${n.id}/not-interested');
+      _forget((x) => x.id == n.id);
+      if (!mounted) return;
+      if (res.map['counts'] is Map) context.read<AppState>().setCounts(asMap(res.map['counts']));
+      toast(context, n.isSuggestion && n.type != 'suggest_post' ? tr('No volveremos a mostrarte esto.') : tr('Ocultamos este contenido de tu feed.'));
     } catch (e) {
       if (mounted) toastError(context, e);
     }
   }
 
+  static String _muteScope(NotificationItem n) {
+    if (n.communityId != null && n.type.startsWith('community') && n.type != 'suggest_community') return 'community';
+    if (n.type.startsWith('group_')) return 'group';
+    return 'user';
+  }
+
   Future<void> _mute(NotificationItem n) async {
     final actorId = n.actor?.id;
     try {
-      await api.post('notifications/${n.id}/mute');
-      if (actorId != null) {
-        _list.remove((x) => x.actor?.id == actorId);
-      } else {
-        _list.remove((x) => x.id == n.id);
+      final res = await api.post('notifications/${n.id}/mute');
+      final kind = asStr(res.map['kind'], 'user');
+      switch (kind) {
+        case 'community':
+          _forget((x) => x.communityId == n.communityId && x.type.startsWith('community') && !x.isSystem);
+        case 'group':
+          _forget((x) => x.refId == n.refId && x.type.startsWith('group_') && !x.isSystem);
+        case 'suggestion':
+          _forget((x) => x.id == n.id);
+        default:
+          _forget((x) => actorId != null ? x.actor?.id == actorId : x.id == n.id);
       }
       if (mounted) {
-        context.read<AppState>().refreshCounts();
-        toast(context, tr('Desactivaste los avisos de esta persona.'));
+        if (res.map['counts'] is Map) {
+          context.read<AppState>().setCounts(asMap(res.map['counts']));
+        } else {
+          context.read<AppState>().refreshCounts();
+        }
+        toast(context, switch (kind) {
+          'community' => tr('Desactivaste los avisos de esta comunidad.'),
+          'group' => tr('Desactivaste los avisos de este grupo.'),
+          'suggestion' => tr('No volveremos a mostrarte esto.'),
+          _ => tr('Desactivaste los avisos de esta persona.'),
+        });
       }
     } catch (e) {
       if (mounted) toastError(context, e);
+    }
+  }
+
+  Future<void> _act(NotificationItem n, String action) async {
+    if (action == 'not_interested') return _notInterested(n);
+    if (_busy.contains(n.id)) return;
+    String? body;
+    if (action == 'comment_reply') {
+      body = await prompt(context, tr('Responder'), hint: tr('Escribe una respuesta…'), message: n.excerpt, action: tr('Enviar'), maxLength: 1000, multiline: true);
+      if (body == null || body.trim().isEmpty || !mounted) return;
+    }
+    setState(() => _busy.add(n.id));
+    try {
+      final res = await api.post('notifications/${n.id}/action', {'action': action, if (body != null) 'body': body.trim()});
+      if (!mounted) return;
+      if (res.map['counts'] is Map) context.read<AppState>().setCounts(asMap(res.map['counts']));
+      if (asBool(res.map['removed'])) {
+        _forget((x) => x.id == n.id);
+      } else {
+        n.read = true;
+        if (action == 'join') {
+          n.joined = true;
+          n.actions = const ['read'];
+        }
+      }
+      final message = asStr(res.map['message']);
+      if (message.isNotEmpty) toast(context, message);
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy.remove(n.id));
     }
   }
 
@@ -175,13 +254,71 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       actionSheet(context, [
-        if (n.postId != null && n.postId! > 0)
-          SheetAction(tr('No me interesa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
-        if (n.actor != null)
-          SheetAction(tr('Desactivar notificaciones'), CupertinoIcons.bell_slash, () => _mute(n)),
+        if (!n.read) SheetAction(tr('Marcar como leído'), CupertinoIcons.checkmark_circle, () => _act(n, 'read')),
+        if (n.actions.contains('comment_reply')) SheetAction(tr('Responder'), CupertinoIcons.reply, () => _act(n, 'comment_reply')),
+        if (n.canDismiss && !n.isSystem) SheetAction(tr('No me interesa'), CupertinoIcons.eye_slash, () => _notInterested(n)),
+        if (n.canMute)
+          SheetAction(switch (_muteScope(n)) {
+            'community' => tr('Silenciar esta comunidad'),
+            'group' => tr('Silenciar este grupo'),
+            _ => tr('Desactivar notificaciones'),
+          }, CupertinoIcons.bell_slash, () => _mute(n)),
         SheetAction(tr('Eliminar'), CupertinoIcons.trash, () => _delete(n), destructive: true),
       ], title: tr('Más opciones'));
     });
+  }
+
+  Future<void> _systemDetail(NotificationItem n) async {
+    final link = DeepLinks.link(n.link);
+    final hasTarget = link != null && DeepLinks.page(link) != 'notifications.php';
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => SheetFrame(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(gradient: LinearGradient(colors: _NotificationTile._colors(n.type)), shape: BoxShape.circle),
+                child: Icon(_NotificationTile.iconFor(n), color: Colors.white, size: 24),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(n.label.isNotEmpty ? n.label : 'TREVIX', style: Tx.display(18), textAlign: TextAlign.center),
+            const SizedBox(height: 4),
+            Text(timeAgo(n.createdAt), style: Tx.body(12.5, color: Tx.subtle), textAlign: TextAlign.center),
+            const SizedBox(height: 14),
+            TxEmojiText(n.actor == null ? 'TREVIX ${n.text}' : '${n.actor!.displayName} ${n.text}', style: Tx.body(15, height: 1.4)),
+            if ((n.excerpt ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(Tx.radiusMd)),
+                child: TxEmojiText(plainText(n.excerpt!), style: Tx.body(14, color: Tx.muted, height: 1.4)),
+              ),
+            ],
+            const SizedBox(height: 18),
+            if (n.accountStatus)
+              GradientButton(label: tr('Estado de la cuenta'), icon: CupertinoIcons.checkmark_shield, height: 46, onPressed: () => Navigator.pop(ctx, 'status'))
+            else if (hasTarget)
+              GradientButton(label: tr('Ver más'), height: 46, onPressed: () => Navigator.pop(ctx, 'link'))
+            else
+              SoftButton(label: tr('Entendido'), expand: true, height: 44, onPressed: () => Navigator.pop(ctx)),
+            if (n.accountStatus) ...[
+              const SizedBox(height: 8),
+              SoftButton(label: tr('Entendido'), expand: true, height: 44, onPressed: () => Navigator.pop(ctx)),
+            ],
+          ]),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'status') push(context, const AccountStatusScreen());
+    if (choice == 'link' && link != null) DeepLinks.open(context, link);
   }
 
   Future<void> _open(NotificationItem n) async {
@@ -194,6 +331,24 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (wasUnread && mounted) context.read<AppState>().refreshCounts();
     } catch (_) {}
     if (!mounted) return;
+    if (n.isSystem && !n.isMusic && !n.isEntityVerification && !n.type.startsWith('verification_') && !n.type.startsWith('topup_') &&
+        !n.type.startsWith('withdrawal_') && !n.type.startsWith('ad_') && n.type != 'wallet_adjusted' && n.type != 'collaborator_enabled') {
+      if (n.type.startsWith('verified_') || n.type.startsWith('account_') || n.type == 'role_changed' || n.type == 'warning' || n.type == 'warning_revoked') {
+        context.read<AppState>().refreshMe();
+      }
+      await _systemDetail(n);
+      return;
+    }
+    if (n.isLive && !n.liveActive && n.link.isNotEmpty) {
+      final host = n.actor?.username;
+      toast(context, tr('Este live ya terminó.'));
+      if (host != null) openProfile(context, host);
+      return;
+    }
+    if (!n.isLive && !n.type.startsWith('profile_photo_') && !n.isMusic && !n.isEntityVerification && !n.type.startsWith('verification_') && !n.type.startsWith('ad_')) {
+      final link = DeepLinks.link(n.link);
+      if (link != null && DeepLinks.page(link) != 'notifications.php' && DeepLinks.open(context, link)) return;
+    }
     if (n.isMusic) {
       if (n.type == 'song_approved' && n.songId != null && n.songId! > 0) {
         openSong(context, n.songId!);
@@ -359,7 +514,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: (n) {
-          if (n.metrics.extentAfter < 700) list.loadMore();
+          if (n.metrics.axis == Axis.vertical && n.metrics.extentAfter < 700) list.loadMore();
           return false;
         },
         child: CustomScrollView(
@@ -375,16 +530,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               },
             ),
             SliverToBoxAdapter(
-              child: Padding(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                 child: Row(children: [
-                  PillChip(label: tr('Todas'), selected: _filter == 'all', onTap: () => _setFilter('all')),
-                  const SizedBox(width: 8),
-                  PillChip(label: tr('Menciones'), icon: CupertinoIcons.at, selected: _filter == 'mentions', onTap: () => _setFilter('mentions')),
+                  for (final (key, label, icon) in notificationFilters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: PillChip(label: tr(label), icon: icon, selected: _filter == key, onTap: () => _setFilter(key)),
+                    ),
                 ]),
               ),
             ),
-            if (followRequests > 0)
+            if (followRequests > 0 && (_filter == 'all' || _filter == 'follows'))
               SliverToBoxAdapter(
                 child: Panel(
                   gradient: true,
@@ -425,6 +583,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   onOpen: _open,
                   onDelete: _delete,
                   onMore: _moreMenu,
+                  onAction: _act,
+                  busy: {..._busy},
                 ),
               ),
             ),
@@ -456,9 +616,13 @@ class _NotificationGroupedSliver extends StatelessWidget {
     required this.onOpen,
     required this.onDelete,
     required this.onMore,
+    required this.onAction,
+    required this.busy,
     this.skeleton = false,
   });
 
+  final Future<void> Function(NotificationItem, String) onAction;
+  final Set<int> busy;
   final Paged<NotificationItem> list;
   final String filter;
   final bool skeleton;
@@ -479,13 +643,16 @@ class _NotificationGroupedSliver extends StatelessWidget {
       if (!list.loaded || list.loading) {
         return const SliverToBoxAdapter(child: NotificationSkeletonList(count: 9));
       }
-      return SliverToBoxAdapter(
-        child: EmptyState(
-          icon: filter == 'mentions' ? CupertinoIcons.at : CupertinoIcons.bell,
-          title: filter == 'mentions' ? tr('Sin menciones') : tr('Todo al día'),
-          message: filter == 'mentions' ? tr('Cuando alguien te mencione, aparecerá aquí.') : tr('Aquí verás los me gusta, comentarios y nuevos seguidores.'),
-        ),
-      );
+      final (icon, message) = switch (filter) {
+        'comments' => (CupertinoIcons.chat_bubble_2, tr('Aquí verás comentarios, respuestas y menciones.')),
+        'follows' => (CupertinoIcons.person_2, tr('Aquí verás a quienes empiecen a seguirte.')),
+        'content' => (CupertinoIcons.photo, tr('Aquí verás publicaciones, historias y lives nuevos.')),
+        'communities' => (CupertinoIcons.person_3, tr('Aquí verás la actividad de tus comunidades y grupos.')),
+        'suggestions' => (CupertinoIcons.sparkles, tr('Aquí verás personas, grupos y comunidades para ti.')),
+        'system' => (CupertinoIcons.shield, tr('Aquí verás avisos de tu cuenta, reportes y soporte.')),
+        _ => (CupertinoIcons.bell, tr('Aquí verás los me gusta, comentarios y nuevos seguidores.')),
+      };
+      return SliverToBoxAdapter(child: EmptyState(icon: icon, title: tr('Todo al día'), message: message));
     }
 
     final order = [tr('Hoy'), tr('Ayer'), tr('Últimos 7 días'), tr('Anteriores')];
@@ -514,7 +681,7 @@ class _NotificationGroupedSliver extends StatelessWidget {
             for (var i = 0; i < items.length; i++) {
               if (index == cursor) {
                 final n = items[i];
-                final tile = _NotificationTile(item: n, onTap: () => onOpen(n));
+                final tile = _NotificationTile(item: n, onTap: () => onOpen(n), onAction: (a) => onAction(n, a), busy: busy.contains(n.id));
                 return TxEntrance(
                   key: ValueKey('notif-swipe-${n.id}'),
                   id: 'notif-${n.id}',
@@ -550,12 +717,53 @@ class _NotificationGroupedSliver extends StatelessWidget {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.item, required this.onTap});
+  const _NotificationTile({required this.item, required this.onTap, required this.onAction, this.busy = false});
 
   final NotificationItem item;
   final VoidCallback onTap;
+  final void Function(String) onAction;
+  final bool busy;
+
+  static IconData iconFor(NotificationItem n) {
+    if (const {'new_post', 'friend_post', 'suggest_post', 'featured'}.contains(n.type)) {
+      final content = switch (n.content) {
+        'photo' => CupertinoIcons.photo_fill,
+        'video' || 'reel' => CupertinoIcons.videocam_fill,
+        'album' => CupertinoIcons.photo_fill_on_rectangle_fill,
+        'poll' => CupertinoIcons.chart_bar_fill,
+        'event' => CupertinoIcons.calendar,
+        'song' => CupertinoIcons.music_note_2,
+        'thread' || 'text' => CupertinoIcons.text_alignleft,
+        'share' => CupertinoIcons.arrow_2_squarepath,
+        _ => null,
+      };
+      if (content != null) return content;
+    }
+    return _icon(n.type);
+  }
 
   static IconData _icon(String type) => switch (type) {
+        'thread_reply' => CupertinoIcons.reply,
+        'community_comment' => CupertinoIcons.chat_bubble_fill,
+        'community_joined' => CupertinoIcons.person_badge_plus_fill,
+        'community_role' || 'group_moderator' || 'role_changed' => CupertinoIcons.star_fill,
+        'friend_story' => CupertinoIcons.circle_grid_hex_fill,
+        'account_banned' || 'account_suspended' || 'community_banned' => CupertinoIcons.nosign,
+        'account_restricted' => CupertinoIcons.lock_fill,
+        'content_hidden' || 'content_removed' || 'community_post_removed' => CupertinoIcons.eye_slash_fill,
+        'group_removed' => CupertinoIcons.person_badge_minus_fill,
+        'content_restored' || 'account_unrestricted' || 'account_restored' || 'warning_revoked' || 'community_unbanned' => CupertinoIcons.checkmark_shield_fill,
+        'verified_granted' => CupertinoIcons.checkmark_seal_fill,
+        'verified_removed' || 'oauth_app_rejected' => CupertinoIcons.xmark,
+        'oauth_app_approved' => CupertinoIcons.checkmark_alt,
+        'community_status' => CupertinoIcons.person_3_fill,
+        'report_reviewing' => CupertinoIcons.flag_fill,
+        'report_resolved' => CupertinoIcons.checkmark_alt,
+        'report_dismissed' => CupertinoIcons.flag,
+        'appeal_received' => CupertinoIcons.doc_text_fill,
+        'support_closed' => CupertinoIcons.chat_bubble_2_fill,
+        'announcement' => CupertinoIcons.speaker_2_fill,
+        'followup' => CupertinoIcons.bell_fill,
         'like' || 'profile_photo_like' || 'comment_like' || 'note_like' => CupertinoIcons.heart_fill,
         'comment' || 'reply' || 'profile_photo_comment' => CupertinoIcons.chat_bubble_fill,
         'mention' || 'story_mention' => CupertinoIcons.at,
@@ -606,12 +814,39 @@ class _NotificationTile extends StatelessWidget {
         'gift' => const [Color(0xFFF59E0B), Color(0xFFEC4899)],
         'live_started' => const [Color(0xFFE11D48), Color(0xFFF97316)],
         'group_added' || 'group_request' || 'group_accepted' || 'group_admin' || 'suggest_group' => const [Tx.blue, Tx.cyan],
-        'suggest_post' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+        'suggest_post' || 'suggest_user' || 'suggest_community' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         'friend_post' => const [Tx.purple500, Tx.blue],
+        'thread_reply' || 'community_comment' || 'group_moderator' || 'verified_granted' => const [Tx.blue, Tx.cyan],
+        'account_banned' || 'account_suspended' || 'account_restricted' || 'community_banned' || 'group_removed' || 'content_hidden' ||
+        'content_removed' || 'community_post_removed' || 'verified_removed' || 'oauth_app_rejected' =>
+          const [Tx.warning, Tx.danger],
+        'content_restored' || 'account_unrestricted' || 'account_restored' || 'warning_revoked' || 'community_unbanned' || 'report_resolved' ||
+        'oauth_app_approved' =>
+          const [Tx.success, Color(0xFF14B8A6)],
         'ad_approved' || 'ad_finished' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         'ad_rejected' => const [Tx.warning, Tx.danger],
         _ => const [Tx.purple500, Tx.blue],
       };
+
+  List<Widget> _buttons(BuildContext context) {
+    final actor = item.actor;
+    VoidCallback? act(String a) => busy ? null : () => onAction(a);
+    final dismiss = _InboxButton(label: tr('No me interesa'), onTap: act('not_interested'));
+    final buttons = <Widget>[
+      if ((item.type == 'follow' || item.type == 'follow_accepted' || item.type == 'suggest_user') && actor != null)
+        IntrinsicWidth(child: FollowButton(user: actor, height: 32)),
+      if (item.actions.contains('join')) _InboxButton(label: tr('Unirse'), primary: true, onTap: act('join')),
+      if (item.actions.contains('accept')) ...[
+        _InboxButton(label: tr('Aceptar'), primary: true, onTap: act('accept')),
+        _InboxButton(label: tr('Rechazar'), onTap: act('reject')),
+      ],
+      if (item.isLive && item.liveActive) _InboxButton(label: tr('Ver live'), icon: CupertinoIcons.dot_radiowaves_left_right, primary: true, onTap: onTap),
+      if (item.isSuggestion && item.type != 'suggest_post' && (item.type == 'suggest_user' || item.actions.contains('not_interested'))) dismiss,
+      if (item.accountStatus) _InboxButton(label: tr('Estado de la cuenta'), onTap: () => push(context, const AccountStatusScreen())),
+    ];
+    if (buttons.isEmpty) return const [];
+    return [const SizedBox(height: 8), Wrap(spacing: 8, runSpacing: 6, children: buttons)];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -624,7 +859,7 @@ class _NotificationTile extends StatelessWidget {
       width: 22,
       height: 22,
       decoration: BoxDecoration(gradient: LinearGradient(colors: colors), shape: BoxShape.circle, border: Border.all(color: Tx.bg, width: 2)),
-      child: Icon(_icon(item.type), color: Colors.white, size: 11),
+      child: Icon(iconFor(item), color: Colors.white, size: 11),
     );
     // Opaco: si el tinte es semitransparente, se ven «Más» / «Eliminar» detrás sin deslizar.
     final bg = item.read ? Tx.bg : Color.alphaBlend(Tx.alpha(Tx.purple, .10), Tx.bg);
@@ -649,7 +884,7 @@ class _NotificationTile extends StatelessWidget {
                     width: 46,
                     height: 46,
                     decoration: BoxDecoration(gradient: LinearGradient(colors: colors), shape: BoxShape.circle),
-                    child: Icon(system ? CupertinoIcons.shield_lefthalf_fill : CupertinoIcons.music_note_2, color: Colors.white, size: 22),
+                    child: Icon(system ? (item.type == 'announcement' ? CupertinoIcons.speaker_2_fill : CupertinoIcons.shield_lefthalf_fill) : CupertinoIcons.music_note_2, color: Colors.white, size: 22),
                   ),
                 Positioned(right: 0, bottom: 0, child: badge),
               ]),
@@ -657,6 +892,11 @@ class _NotificationTile extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (item.label.isNotEmpty && (item.isSystem || item.isSuggestion))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, weight: FontWeight.w600, color: Tx.muted)),
+                  ),
                 Text.rich(
                   TextSpan(style: Tx.body(14.5, height: 1.35), children: [
                     if (actor != null) TextSpan(style: const TextStyle(fontWeight: FontWeight.w700), children: emojiSpans(actor.displayName, style: Tx.body(14.5, weight: FontWeight.w700, height: 1.35))),
@@ -670,15 +910,41 @@ class _NotificationTile extends StatelessWidget {
                   const SizedBox(height: 4),
                   TxEmojiText(plainText(item.excerpt!), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, color: Tx.muted, height: 1.35)),
                 ],
-                if ((item.type == 'follow' || item.type == 'suggest_user') && actor != null) ...[
-                  const SizedBox(height: 8),
-                  FollowButton(user: actor, height: 32),
-                ],
+                ..._buttons(context),
               ]),
             ),
             if (thumbUrl != null) ...[
               const SizedBox(width: 10),
-              NetImage(thumbUrl, width: 48, height: 48, radius: 10),
+              Stack(alignment: Alignment.center, children: [
+                if (item.sensitive)
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(color: Tx.surface3, borderRadius: BorderRadius.circular(Tx.radiusSm)),
+                    child: Icon(CupertinoIcons.eye_slash, color: Tx.muted, size: 18),
+                  )
+                else
+                  NetImage(thumbUrl, width: 50, height: 50, radius: 10),
+                if (item.isVideo && !item.sensitive)
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: const BoxDecoration(color: Color(0x99000000), shape: BoxShape.circle),
+                    child: const Icon(CupertinoIcons.play_fill, color: Colors.white, size: 11),
+                  ),
+                if (item.isLive && item.liveActive)
+                  Positioned(
+                    bottom: 3,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [Color(0xFFE11D48), Color(0xFFF97316)]),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text('LIVE', style: Tx.body(9, weight: FontWeight.w700, color: Colors.white)),
+                    ),
+                  ),
+              ]),
             ],
             if (thumbUrl == null && !item.read)
               Container(
@@ -694,7 +960,42 @@ class _NotificationTile extends StatelessWidget {
   }
 }
 
-/// Foto del grupo (círculo) o de la comunidad (cuadro redondeado) en avisos de verificado.
+/// Acción compacta dentro de un aviso, con el mismo formato que «Seguir».
+class _InboxButton extends StatelessWidget {
+  const _InboxButton({required this.label, required this.onTap, this.primary = false, this.icon});
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool primary;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = primary ? Colors.white : Tx.text;
+    return GestureDetector(
+      onTap: onTap,
+      child: Opacity(
+        opacity: onTap == null ? .55 : 1,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            gradient: primary ? Tx.brand : null,
+            color: primary ? null : Tx.surface3,
+            borderRadius: BorderRadius.circular(32 / 2.4),
+            border: Border.all(color: primary ? Colors.transparent : Tx.borderStrong),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 5)],
+            Text(label, style: Tx.body(13.5, weight: FontWeight.w700, color: fg)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Foto del grupo (círculo) o de la comunidad (cuadro redondeado) en avisos de verificado y sugerencias.
 class _EntityAvatar extends StatelessWidget {
   const _EntityAvatar({required this.entity, required this.colors});
 

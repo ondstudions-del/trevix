@@ -230,7 +230,7 @@ class _PostMediaViewerState extends State<PostMediaViewer> {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Appearance.instance.liquidGlass
-            ? LiquidGlassPane(borderRadius: BorderRadius.circular(20), sigma: 8, child: child)
+            ? MediaGlass(child: child)
             : DecoratedBox(decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withAlpha(110)), child: child),
       ),
     );

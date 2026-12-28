@@ -333,6 +333,9 @@ return [
     ['DELETE', 'notifications/{id}',                 [Notifications::class, 'destroy'],            'user'],
     ['POST',   'notifications/{id}/not-interested',  [Notifications::class, 'notInterested'],      'user'],
     ['POST',   'notifications/{id}/mute',            [Notifications::class, 'mute'],               'user'],
+    ['POST',   'notifications/{id}/action',          [Notifications::class, 'action'],             'user'],
+    ['GET',    'notifications/mutes',                [Notifications::class, 'mutes'],              'user'],
+    ['DELETE', 'notifications/mutes/{type}/{id}',    [Notifications::class, 'unmute'],             'user'],
 
     // Mensajes
     ['GET',    'conversations',                      [Messages::class, 'index'],                   'user'],
@@ -361,6 +364,7 @@ return [
     ['GET',    'messages/recipients',                [Messages::class, 'recipients'],              'user'],
     ['PATCH',  'messages/{id}',                      [Messages::class, 'edit'],                    'user'],
     ['DELETE', 'messages/{id}',                      [Messages::class, 'destroy'],                 'user'],
+    ['POST',   'messages/{id}/video',                [Messages::class, 'replaceVideo'],            'user'],
     ['POST',   'messages/{id}/reaction',             [Messages::class, 'react'],                   'user'],
     ['DELETE', 'messages/{id}/reaction',             [Messages::class, 'unreact'],                 'user'],
     ['GET',    'messages/{id}/reactions',            [Messages::class, 'reactions'],               'user'],

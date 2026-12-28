@@ -611,7 +611,12 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                   label: tr('Contenido enviado'),
                   subtitle: tr('Fotos, notas de voz, GIF y enlaces'),
                   onTap: () async {
-                    final jump = await push<int>(context, SharedContentScreen(conversation: c));
+                    final jump = await push<int>(context, SharedContentScreen(
+                          conversation: c,
+                          onBackToChat: () {
+                            if (context.mounted) Navigator.of(context).pop();
+                          },
+                        ));
                     if (jump != null && context.mounted) Navigator.of(context).pop(ChatInfoResult(jumpTo: jump));
                   },
                 ),

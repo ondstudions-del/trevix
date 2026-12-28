@@ -33,11 +33,16 @@ final class SettingsController extends Controller
 
     /** Interruptores de la sección Notificaciones: campo del formulario => columna de users. */
     public const NOTIFY_FIELDS = [
-        'notify_follows'  => ['Seguidores y comunidades', 'Cuando alguien empiece a seguirte o acepte tu solicitud, pida unirse a una comunidad que moderas o te acepte en una. Las solicitudes de seguimiento pendientes siempre se muestran.'],
+        'notify_follows'  => ['Seguidores', 'Cuando alguien empiece a seguirte o acepte tu solicitud. Las solicitudes de seguimiento pendientes siempre se muestran.'],
         'notify_likes'    => ['Me gusta y compartidos', 'Cuando a alguien le guste o comparta tu publicación.'],
         'notify_comments' => ['Comentarios y respuestas', 'Cuando comenten tus publicaciones o respondan a tus comentarios.'],
         'notify_mentions' => ['Menciones', 'Cuando alguien te mencione con @ en una publicación o un comentario.'],
         'notify_suggestions' => ['Sugerencias', 'De vez en cuando, personas y comunidades que podrían interesarte (como máximo un aviso cada cierto tiempo).'],
+        'notify_posts'       => ['Nuevas publicaciones', 'Cuando las personas que sigues compartan fotos, videos o publicaciones.'],
+        'notify_stories'     => ['Historias', 'Cuando las personas que sigues suban una historia.'],
+        'notify_live'        => ['Transmisiones en vivo', 'Cuando alguien que sigues empiece un live.'],
+        'notify_communities' => ['Comunidades y grupos', 'Actividad, invitaciones y solicitudes de tus comunidades y grupos.'],
+        'notify_followups'   => ['Seguimiento de la app', 'Estado de tus reportes, anuncios de TREVIX y recordatorios de actividad pendiente.'],
     ];
 
     public function index(): void

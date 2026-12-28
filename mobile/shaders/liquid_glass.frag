@@ -62,28 +62,27 @@ void main() {
   vec2 offset = lens - n * bend * uParams.y;
   vec2 at = px + offset;
 
-  float b = uParams.z;
-  vec4 c = sampleAt(at) * 0.28;
-  c += sampleAt(at + vec2(b, 0.0)) * 0.12;
-  c += sampleAt(at - vec2(b, 0.0)) * 0.12;
-  c += sampleAt(at + vec2(0.0, b)) * 0.12;
-  c += sampleAt(at - vec2(0.0, b)) * 0.12;
-  c += sampleAt(at + vec2(b, b) * 0.7) * 0.06;
-  c += sampleAt(at + vec2(-b, b) * 0.7) * 0.06;
-  c += sampleAt(at + vec2(b, -b) * 0.7) * 0.06;
-  c += sampleAt(at + vec2(-b, -b) * 0.7) * 0.06;
+  float b = uParams.z * 0.75;
+  vec4 c = sampleAt(at) * 0.32;
+  c += sampleAt(at + vec2(b, b)) * 0.17;
+  c += sampleAt(at + vec2(-b, b)) * 0.17;
+  c += sampleAt(at + vec2(b, -b)) * 0.17;
+  c += sampleAt(at + vec2(-b, -b)) * 0.17;
 
   vec3 color = c.rgb;
-  float dispersion = bend * bend * 1.6 * uParams.w;
-  color.r = mix(color.r, sampleAt(at - n * dispersion).r, 0.45 * bend);
-  color.b = mix(color.b, sampleAt(at + n * dispersion).b, 0.45 * bend);
+  float edge2 = bend * bend;
+  if (edge2 > 0.02) {
+    float dispersion = edge2 * 1.4 * uParams.w;
+    color.r = mix(color.r, sampleAt(at - n * dispersion).r, 0.4 * bend);
+    color.b = mix(color.b, sampleAt(at + n * dispersion).b, 0.4 * bend);
+  }
 
   float lum = dot(color, vec3(0.299, 0.587, 0.114));
-  color = clamp(mix(vec3(lum), color, 1.18), 0.0, 1.0);
+  color = clamp(mix(vec3(lum), color, 1.12), 0.0, max(c.a, original.a));
 
   float light = dot(n, normalize(vec2(-0.7, -0.7)));
   float specular = pow(max(light, 0.0), 3.0) + 0.65 * pow(max(-light, 0.0), 3.0);
-  color += vec3(1.0) * specular * bend * bend * (0.14 + 0.12 * uPress);
+  color += vec3(1.0) * specular * edge2 * (0.10 + 0.10 * uPress) * max(c.a, original.a);
 
   vec4 glass = vec4(clamp(color, 0.0, 1.0), max(c.a, original.a));
   fragColor = mix(glass, original, step(1.0001, d));

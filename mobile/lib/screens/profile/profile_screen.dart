@@ -1153,12 +1153,12 @@ class _Stat extends StatelessWidget {
       decoration: BoxDecoration(
         color: liquid ? Colors.transparent : Tx.surface1,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: liquid ? Tx.alpha(Colors.white, Tx.isDark ? .46 : .74) : Tx.border),
+        border: liquid ? null : Border.all(color: Tx.border),
       ),
       child: Column(children: [
         Text(compact(value), style: Tx.display(19)),
         const SizedBox(height: 2),
-        Text(label, style: Tx.body(12, color: Tx.muted)),
+        Text(label, style: Tx.body(12, color: Tx.onGlassMuted)),
       ]),
     );
     return Expanded(
@@ -1167,7 +1167,7 @@ class _Stat extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.only(right: 8),
           child: liquid
-              ? LiquidGlassPress(enabled: onTap != null, compress: true, child: LiquidGlass(borderRadius: BorderRadius.circular(16), rim: false, child: box))
+              ? LiquidGlassPress(enabled: onTap != null, compress: true, child: LiquidGlass(borderRadius: BorderRadius.circular(16), child: box))
               : box,
         ),
       ),

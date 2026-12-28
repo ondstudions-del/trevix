@@ -9,6 +9,7 @@ use Trevix\Models\Comment;
 use Trevix\Models\Notification;
 use Trevix\Models\Post;
 use Trevix\Models\RateLimit;
+use Trevix\Models\User;
 
 /** Comentar y borrar comentarios (compartido por la web y la API). */
 final class CommentService
@@ -150,11 +151,38 @@ final class CommentService
         if ($parent !== null && Notification::notify((int) $parent['user_id'], $uid, 'reply', $postId, $commentId)) {
             $notified[] = (int) $parent['user_id'];
         }
+        $rootId = 0;
+        if ($parent !== null && $parent['parent_id'] !== null) {
+            $root = Comment::find((int) $parent['parent_id']);
+            $rootId = $root !== null ? (int) $root['user_id'] : 0;
+            if ($rootId > 0 && !in_array($rootId, $notified, true) && Post::findVisible($postId, $rootId) !== null
+                && Notification::notify($rootId, $uid, 'thread_reply', $postId, $commentId)) {
+                $notified[] = $rootId;
+            }
+        }
         $ownerId = (int) $post['user']['id'];
         if (!in_array($ownerId, $notified, true) && ($parent === null || (int) $parent['user_id'] !== $ownerId)
             && Notification::notify($ownerId, $uid, 'comment', $postId, $commentId)) {
             $notified[] = $ownerId;
         }
         Notification::notifyMentions($uid, $body, $postId, $commentId, $notified);
+
+        $communityId = (int) ($post['community']['id'] ?? 0);
+        if ($communityId > 0) {
+            $mentioned = array_flip(Mentions::extract($body));
+            foreach (Notification::communityParticipants($postId, $communityId, $uid) as $memberId) {
+                if ($memberId === $ownerId || $memberId === $rootId || in_array($memberId, $notified, true)
+                    || ($parent !== null && $memberId === (int) $parent['user_id'])) {
+                    continue;
+                }
+                if ($mentioned !== []) {
+                    $member = User::findActiveById($memberId);
+                    if ($member !== null && isset($mentioned[mb_strtolower((string) $member['username'])])) {
+                        continue;
+                    }
+                }
+                Notification::notifyCommunityActivity($memberId, $uid, 'community_comment', $communityId, $postId, $commentId, 2);
+            }
+        }
     }
 }

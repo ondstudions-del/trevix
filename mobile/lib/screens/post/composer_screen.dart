@@ -1566,9 +1566,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(icon, size: 15, color: selected ? Colors.white : Tx.muted),
+            Icon(icon, size: 15, color: selected ? Colors.white : Tx.onGlassMuted),
             const SizedBox(width: 6),
-            Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
+            Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.onGlassMuted)),
           ]),
         ),
       );
@@ -2208,11 +2208,17 @@ class _VideoPreviewDialogState extends State<_VideoPreviewDialog> {
             right: 12,
             child: IconButton(
               onPressed: () => Navigator.pop(context),
-              icon: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: Colors.black.withAlpha(150), shape: BoxShape.circle),
-                child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 20),
-              ),
+              icon: Appearance.instance.liquidGlass
+                  ? const MediaGlass(
+                      radius: 18,
+                      padding: EdgeInsets.all(8),
+                      child: Icon(CupertinoIcons.xmark, color: Colors.white, size: 20),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: Colors.black.withAlpha(150), shape: BoxShape.circle),
+                      child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 20),
+                    ),
             ),
           ),
         ]),
@@ -2248,7 +2254,7 @@ class _Tool extends StatelessWidget {
               shaderCallback: (b) => Tx.brandText.createShader(Offset.zero & b.size),
               child: glyph(null),
             )
-          : glyph(Tx.muted),
+          : glyph(Tx.onGlassMuted),
     );
   }
 }
@@ -2278,6 +2284,8 @@ class _MediaTool extends StatelessWidget {
             child: Appearance.instance.liquidGlass
                 ? LiquidGlassPane(
                     borderRadius: BorderRadius.circular(16),
+                    refraction: true,
+                    fill: Tx.alpha(Tx.isDark ? TxDark.surface1 : Colors.white, .18),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                     child: content,
                   )
@@ -2300,6 +2308,17 @@ class _RemoveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (Appearance.instance.liquidGlass) {
+      return GestureDetector(
+        onTap: onTap,
+        child: const MediaGlass(
+          radius: 12,
+          padding: EdgeInsets.all(5),
+          opacity: .5,
+          child: Icon(CupertinoIcons.xmark, color: Colors.white, size: 14),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: onTap,
       child: Container(

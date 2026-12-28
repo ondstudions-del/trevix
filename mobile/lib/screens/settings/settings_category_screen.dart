@@ -32,6 +32,7 @@ import '../music/artist_screen.dart';
 import '../music/music_screen.dart';
 import '../notes/close_friends_screen.dart';
 import '../notifications/follow_requests_screen.dart';
+import '../notifications/notification_mutes_screen.dart';
 import '../profile/edit_profile_screen.dart';
 import '../ads/ads_settings_screen.dart';
 import '../wallet/collaborator_screen.dart';
@@ -451,7 +452,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
                 icon: CupertinoIcons.speaker_2_fill,
                 color: Tx.blue400,
                 label: tr('Sonido y estilo de los avisos'),
-                subtitle: tr('Mensajes, Actividad y Conexión en segundo plano, en los ajustes del teléfono.'),
+                subtitle: tr('Mensajes, actividad, lives, sugerencias y sistema, en los ajustes del teléfono.'),
                 onTap: AndroidPush.openChannelSettings,
               ),
             ],
@@ -460,7 +461,6 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
               'notify_likes': ('Me gusta en publicaciones, comentarios y fotos', CupertinoIcons.heart_fill),
               'notify_comments': ('Comentarios en publicaciones y fotos', CupertinoIcons.chat_bubble_fill),
               'notify_mentions': ('Menciones', CupertinoIcons.at_circle_fill),
-              'notify_suggestions': ('Sugerencias de amistad y comunidades', CupertinoIcons.sparkles),
             }.entries)
               SettingsRow(
                 icon: e.value.$2,
@@ -471,6 +471,38 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
                     : TxSwitch(value: _flag(me, e.key), onChanged: (v) => _patch('me/notification-settings', e.key, v)),
               ),
           ]),
+          SettingsGroup(
+            title: tr('Contenido y comunidades'),
+            footer: tr('Los avisos importantes sobre el estado de tu cuenta siempre llegan.'),
+            children: [
+              for (final e in const {
+                'notify_posts': ('Nuevas publicaciones', 'Cuando las personas que sigues compartan fotos, videos o publicaciones.', CupertinoIcons.photo_fill),
+                'notify_stories': ('Historias', 'Cuando las personas que sigues suban una historia.', CupertinoIcons.circle_grid_hex_fill),
+                'notify_live': ('Transmisiones en vivo', 'Cuando alguien que sigues empiece un live.', CupertinoIcons.dot_radiowaves_left_right),
+                'notify_communities': ('Comunidades y grupos', 'Actividad, invitaciones y solicitudes de tus comunidades y grupos.', CupertinoIcons.person_3_fill),
+                'notify_suggestions': ('Sugerencias', 'Personas, grupos, comunidades y publicaciones que podrían interesarte.', CupertinoIcons.sparkles),
+                'notify_followups': ('Seguimiento de la app', 'Estado de tus reportes, anuncios de TREVIX y recordatorios de actividad pendiente.', CupertinoIcons.bell_fill),
+              }.entries)
+                if (me.settings.containsKey(e.key))
+                  SettingsRow(
+                    icon: e.value.$3,
+                    color: Tx.purple500,
+                    label: tr(e.value.$1),
+                    subtitle: tr(e.value.$2),
+                    trailing: _saving.contains(e.key)
+                        ? const CupertinoActivityIndicator()
+                        : TxSwitch(value: _flag(me, e.key), onChanged: (v) => _patch('me/notification-settings', e.key, v)),
+                  ),
+              if (me.settings.containsKey('notify_posts'))
+                SettingsRow(
+                  icon: CupertinoIcons.bell_slash_fill,
+                  color: Tx.muted,
+                  label: tr('Avisos silenciados'),
+                  subtitle: tr('Personas, comunidades y grupos que silenciaste.'),
+                  onTap: () => push(context, const NotificationMutesScreen()),
+                ),
+            ],
+          ),
         ];
       case SettingsCategory.appearance:
         return [

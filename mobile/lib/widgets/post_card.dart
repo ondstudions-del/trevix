@@ -144,46 +144,24 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       return;
     }
     setState(() => _translating = true);
+    final pending = Timer(const Duration(milliseconds: 450), () {
+      if (mounted && _translating) toast(context, tr('Traduciendo…'));
+    });
     try {
       final t = await translatePost(p.id, body);
+      pending.cancel();
       if (!mounted) return;
       setState(() {
         _translation = t;
         _translatedBody = body;
         _showTranslation = !t.sameLanguage;
       });
-      if (t.sameLanguage) toast(context, tr('Esta publicación ya está en {lang}.', {'lang': languageName(Lang.instance.code)}));
+      toast(context, t.sameLanguage ? tr('Esta publicación ya está en {lang}.', {'lang': languageName(Lang.instance.code)}) : t.credit);
     } catch (e) {
+      pending.cancel();
       if (mounted) toastError(context, e);
     }
     if (mounted) setState(() => _translating = false);
-  }
-
-  /// «Ver traducción» · «Traduciendo…» · «Ver original · Traducido del inglés con IX».
-  Widget _translationLink(String body, {bool onColor = false}) {
-    final t = _translatedBody == body ? _translation : null;
-    if (t != null && t.sameLanguage) return const SizedBox.shrink();
-    final shown = _showTranslation && t != null;
-    final color = onColor ? Colors.white.withAlpha(220) : Tx.accent;
-    final label = _translating ? tr('Traduciendo…') : (shown ? tr('Ver original') : tr('Ver traducción'));
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _translate,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 2),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(CupertinoIcons.globe, size: 13, color: color),
-          const SizedBox(width: 5),
-          Text(label, style: Tx.body(13, weight: FontWeight.w600, color: color)),
-          if (shown) ...[
-            Text('  ·  ', style: Tx.body(12, color: onColor ? Colors.white70 : Tx.subtle)),
-            Flexible(
-              child: Text(t.credit, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: onColor ? Colors.white70 : Tx.subtle)),
-            ),
-          ],
-        ]),
-      ),
-    );
   }
 
   /// Tiempo en pantalla (al menos media tarjeta visible) para los intereses de «Para ti».
@@ -545,7 +523,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     }));
     if (p.body.trim().isNotEmpty) {
       final translated = _showTranslation && _translatedBody == p.body.trim();
-      actions.add(SheetAction(translated ? tr('Ver original') : tr('Traducir'), CupertinoIcons.globe, _translate));
+      actions.add(SheetAction(_translating ? tr('Traduciendo…') : (translated ? tr('Ver original') : tr('Traducir')), CupertinoIcons.globe, _translate));
     }
     if (p.body.isNotEmpty) {
       actions.add(SheetAction(tr('Copiar texto'), CupertinoIcons.doc_on_doc, () {
@@ -698,7 +676,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     final original = p.body.trim();
     final translation = _showTranslation && _translatedBody == original ? _translation : null;
     final body = translation?.body.trim().isNotEmpty == true ? translation!.body.trim() : original;
-    final offerTranslate = original.isNotEmpty && (widget.detail || translation != null || offerTranslation(original));
     final background = p.background;
     final life = p.lifeEvent;
     final pinned = widget.showPinned && p.pinned;
@@ -795,7 +772,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                             textAlign: TextAlign.center,
                             linkColor: Colors.white,
                           ),
-                    if (offerTranslate) ...[const SizedBox(height: 8), _translationLink(original, onColor: true)],
                   ]),
                 ),
               ],
@@ -803,7 +779,7 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ),
         )
       else if ((YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body).isNotEmpty && !_lyricsFromBody)
-        _textBody(body, original, offerTranslate),
+        _textBody(body),
       if (p.gif != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
@@ -988,10 +964,9 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     return _lyricsFromBody ? p.body : '';
   }
 
-  Widget _textBody(String body, String original, bool offerTranslate) {
+  Widget _textBody(String body) {
     final text = YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body;
     final hidden = p.spoiler && !_spoilerOpen && !p.locked && !_needsAdultGate;
-    final note = p.media.isEmpty && p.gif == null && p.poll == null && p.shared == null && _autoSong == null && text.length <= 220;
     final style = Tx.body(p.isThread || p.temporary ? 16.5 : 15.5, color: Tx.text, height: 1.45);
     final content = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       widget.detail
@@ -1001,10 +976,8 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               collapsedLines: p.isThread ? 14 : 10,
               style: style,
             ),
-      if (offerTranslate) _translationLink(original),
     ]);
-    if (!hidden && p.temporary) return PostNoteBubble(temporary: true, child: content);
-    if (!hidden && note) return PostNoteBubble(child: content);
+    if (!hidden && p.temporary) return PostNoteBubble(child: content);
     return Padding(
       padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
       child: content,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -13,12 +14,13 @@ import '../../core/chat_media.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/network.dart';
 import '../../core/theme.dart';
 import '../../core/video_render.dart' show renderDir, renderWithProgress;
 import '../../core/video_tools.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
-import '../../widgets/media.dart' show FittedVideo, KeyboardLift, StableSafeArea;
+import '../../widgets/media.dart' show FittedVideo, KeyboardLift, StableSafeArea, releaseVideo;
 import '../../widgets/story_layers.dart' show filtered, storyFilterMatrix;
 import 'photo_editor.dart' show ViewChip;
 import '../../widgets/emoji_text.dart';
@@ -705,233 +707,562 @@ class _SendVideoScreenState extends State<SendVideoScreen> {
   }
 }
 
-/// Reproductor a pantalla completa de un video del chat (de internet o ya descifrado en el teléfono).
-class ChatVideoScreen extends StatefulWidget {
-  const ChatVideoScreen({super.key, this.url, this.file});
+/// Los videos cifrados más grandes se descargan solo al tocarlos.
+const chatVideoAutoDownloadBytes = 20 * 1024 * 1024;
 
-  final String? url;
-  final File? file;
-
-  @override
-  State<ChatVideoScreen> createState() => _ChatVideoScreenState();
+/// Segundos que dura el video de un mensaje.
+int chatVideoSeconds(Message m) {
+  final d = m.video?.duration ?? m.payload?.duration ?? 0;
+  return d > 0 ? d : (m.file?.duration ?? 0);
 }
 
-class _ChatVideoScreenState extends State<ChatVideoScreen> {
-  late final VideoPlayerController _c =
-      widget.file != null ? VideoPlayerController.file(widget.file!) : VideoPlayerController.networkUrl(Uri.parse(widget.url!));
-  bool _failed = false;
-  final _zoom = TransformationController();
-  bool _zoomed = false;
+int chatVideoBytes(Message m) {
+  final s = (m.payload?.file?['s'] as num?)?.toInt() ?? 0;
+  return s > 0 ? s : (m.file?.size ?? 0);
+}
 
-  /// Sin ampliar, el video vuelve exactamente al centro y a su tamaño.
-  void _settle() {
-    final zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01;
-    if (!zoomed) _zoom.value = Matrix4.identity();
-    if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-  }
+double? _knownAspect(Message m) {
+  final v = m.video;
+  if (v != null) return (v.width ?? 0) > 0 && (v.height ?? 0) > 0 ? v.aspect : ChatVideoAutoplay.aspects[m.mediaKey];
+  return m.payload?.aspect ?? ChatVideoAutoplay.aspects[m.mediaKey];
+}
 
-  @override
-  void initState() {
-    super.initState();
-    FocusManager.instance.primaryFocus?.unfocus();
-    songPlayer.pause();
-    _c.addListener(_tick);
-    _c.initialize().then((_) {
-      if (mounted) _c.play();
-    }).catchError((_) {
-      if (mounted) setState(() => _failed = true);
-    });
-  }
+double chatVideoAspect(Message m) => _knownAspect(m) ?? 9 / 16;
 
-  void _tick() {
-    if (mounted) setState(() {});
+/// Tamaño del video en la burbuja: los horizontales ocupan el ancho disponible y los verticales limitan su alto.
+Size chatVideoSize(double aspect, double maxWidth) {
+  final a = (aspect.isFinite && aspect > 0 ? aspect : 9 / 16).clamp(.56, 1.9).toDouble();
+  final limit = math.min(maxWidth, 300.0);
+  final maxHeight = math.min(380.0, math.max(240.0, limit * 1.35));
+  var w = limit;
+  var h = w / a;
+  if (h > maxHeight) {
+    w = math.max(math.min(limit, 210.0), maxHeight * a);
+    h = w / a;
+    if (h > maxHeight * 1.15) h = maxHeight * 1.15;
   }
+  h = math.max(h, math.min(120.0, w));
+  return Size(w, h);
+}
 
-  @override
-  void dispose() {
-    _c.removeListener(_tick);
-    _c.dispose();
-    _zoom.dispose();
-    super.dispose();
+/// Archivo local del video si ya está en el teléfono.
+Future<File?> chatVideoLocal(Message m) async {
+  try {
+    final local = m.localPath;
+    if (local != null) {
+      final f = File(local);
+      if (await f.exists()) return f;
+    }
+    final url = m.video?.url;
+    if (url != null && url.startsWith('file:')) {
+      final f = File(Uri.parse(url).toFilePath(windows: Platform.isWindows));
+      if (await f.exists()) return f;
+    }
+    if (m.id <= 0) return null;
+    final hit = url != null
+        ? await ChatMedia.cached(m.conversationId, m.id, key: m.mediaKey, exts: {
+            ChatMedia.extFor(m.video?.mime ?? 'video/mp4'),
+            'mp4',
+            'mov',
+            'webm',
+          })
+        : await ChatMedia.cachedOf(m);
+    if (hit != null) m.localPath = hit.path;
+    return hit;
+  } catch (_) {
+    return null;
   }
+}
+
+/// Descarga el video del mensaje y lo deja en la caché.
+Future<File> chatVideoFile(Message m) async {
+  final local = await chatVideoLocal(m);
+  if (local != null) return local;
+  final key = m.mediaKey;
+  final f = await ChatMedia.load(m);
+  if (m.mediaKey == key) m.localPath = f.path;
+  return f;
+}
+
+/// Reproductor de un video del chat: usa el archivo local o lo lee de internet sin descargarlo.
+Future<VideoPlayerController> chatVideoController(Message m, {bool mix = false}) async {
+  final options = VideoPlayerOptions(mixWithOthers: mix);
+  final local = await chatVideoLocal(m);
+  if (local != null) return VideoPlayerController.file(local, videoPlayerOptions: options);
+  final url = m.video?.url;
+  if (url != null && url.isNotEmpty && !url.startsWith('file:')) {
+    return VideoPlayerController.networkUrl(Uri.parse(url), videoPlayerOptions: options);
+  }
+  final f = await chatVideoFile(m);
+  return VideoPlayerController.file(f, videoPlayerOptions: options);
+}
+
+/// Portada de un video del chat.
+class ChatVideoCover extends StatelessWidget {
+  const ChatVideoCover({super.key, required this.message, this.fit = BoxFit.cover});
+
+  final Message message;
+  final BoxFit fit;
+
+  static final _thumbs = Expando<Uint8List>();
 
   @override
   Widget build(BuildContext context) {
-    final v = _c.value;
-    final total = v.duration.inMilliseconds;
-    return TxDark.scope(
-      context,
-      AnnotatedRegion<SystemUiOverlayStyle>(
-        value: Tx.immersive,
-        child: MediaQuery.removeViewInsets(
-          context: context,
-          removeBottom: true,
-          child: Scaffold(
-          backgroundColor: Colors.black,
-          resizeToAvoidBottomInset: false,
-          body: SizedBox.expand(child: Stack(children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => v.isPlaying ? _c.pause() : _c.play(),
-                child: _failed
-                    ? Center(child: Text(tr('No se pudo reproducir el video.'), style: TxDark.body(15)))
-                    : v.isInitialized
-                        ? InteractiveViewer(
-                            transformationController: _zoom,
-                            minScale: 1,
-                            maxScale: 4,
-                            panEnabled: _zoomed,
-                            onInteractionEnd: (_) => _settle(),
-                            child: FittedVideo(controller: _c),
-                          )
-                        : const Center(child: CupertinoActivityIndicator(color: Colors.white, radius: 14)),
-              ),
-            ),
-            if (v.isInitialized && !v.isPlaying)
-              const IgnorePointer(child: Center(child: Icon(CupertinoIcons.play_circle_fill, color: Colors.white70, size: 72))),
-            SafeArea(
-              child: CupertinoButton(
-                padding: const EdgeInsets.all(14),
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 26),
-              ),
-            ),
-            if (v.isInitialized)
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 0,
-                child: SafeArea(
-                  top: false,
-                  child: Row(children: [
-                    Text(clock(v.position.inMilliseconds / 1000), style: TxDark.body(12.5, weight: FontWeight.w600)),
-                    Expanded(
-                      child: Slider(
-                        value: total > 0 ? (v.position.inMilliseconds / total).clamp(0.0, 1.0).toDouble() : 0,
-                        activeColor: Colors.white,
-                        inactiveColor: Colors.white24,
-                        onChanged: total > 0 ? (x) => _c.seekTo(Duration(milliseconds: (x * total).round())) : null,
-                      ),
-                    ),
-                    Text(clock(total / 1000), style: TxDark.body(12.5, weight: FontWeight.w600)),
-                  ]),
-                ),
-              ),
-          ])),
-        ),
-        ),
-      ),
-    );
+    final m = message;
+    const blank = ColoredBox(color: Color(0xFF1C1C1F));
+    final poster = m.video?.posterUrl;
+    Widget remote() {
+      if (poster != null && poster.isNotEmpty) return NetImage(poster, fit: fit);
+      final p = m.payload;
+      final thumb = p == null ? null : (_thumbs[p] ??= p.thumb);
+      if (thumb != null) return Image.memory(thumb, fit: fit, gaplessPlayback: true, errorBuilder: (_, __, ___) => blank);
+      return blank;
+    }
+
+    final local = m.localPosterPath;
+    if (local != null && local.isNotEmpty) {
+      // Sin existsSync: bloquea el hilo de la interfaz al reconstruir la lista.
+      return Image.file(File(local), fit: fit, gaplessPlayback: true, errorBuilder: (_, __, ___) => remote());
+    }
+    return remote();
   }
 }
 
-/// Video dentro de la burbuja: miniatura con el botón de reproducir y la duración. Los cifrados se descargan y
-/// descifran al tocarlos (y quedan en la caché del teléfono).
+/// Coordina la reproducción automática de los videos del chat: como mucho dos a la vez y sin sonido.
+class ChatVideoAutoplay with WidgetsBindingObserver {
+  ChatVideoAutoplay._();
+
+  static final instance = ChatVideoAutoplay._();
+  static const limit = 2;
+
+  /// Proporción y posición conocidas de cada video mientras la app está abierta.
+  static final aspects = <String, double>{};
+  static final positions = <String, Duration>{};
+
+  final _tiles = <_ChatVideoTileState>{};
+  bool _scheduled = false;
+  bool _foreground = true;
+  bool _downloading = false;
+  final _failedDownloads = <String>{};
+
+  bool get enabled => _foreground && !DataSaver.instance.active;
+
+  void _add(_ChatVideoTileState t) {
+    if (_tiles.isEmpty) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      _foreground = state == null || state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
+      WidgetsBinding.instance.addObserver(this);
+      DataSaver.instance.addListener(schedule);
+    }
+    _tiles.add(t);
+    schedule();
+  }
+
+  void _remove(_ChatVideoTileState t) {
+    _tiles.remove(t);
+    if (_tiles.isEmpty) {
+      WidgetsBinding.instance.removeObserver(this);
+      DataSaver.instance.removeListener(schedule);
+    } else {
+      schedule();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) return;
+    _foreground = state == AppLifecycleState.resumed;
+    _sync();
+  }
+
+  void schedule() {
+    if (_scheduled || _tiles.isEmpty) return;
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      _sync();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _sync() {
+    final on = enabled;
+    final visible = <(_ChatVideoTileState, double)>[];
+    if (on) {
+      for (final t in _tiles) {
+        final seen = t._visibility();
+        if (seen >= .5) visible.add((t, seen));
+      }
+      visible.sort((a, b) => b.$2.compareTo(a.$2));
+    }
+    final chosen = <_ChatVideoTileState>{};
+    for (final (t, _) in visible) {
+      if (chosen.length >= limit) break;
+      if (t._canAutoplay) chosen.add(t);
+    }
+    if (on && !_downloading && NetworkStatus.instance.online) {
+      for (final (t, _) in visible) {
+        if (t._wantsAutoDownload && !_failedDownloads.contains(t._key)) {
+          unawaited(_download(t));
+          break;
+        }
+      }
+    }
+    for (final t in _tiles.toList()) {
+      t._setActive(chosen.contains(t));
+    }
+  }
+
+  Future<void> _download(_ChatVideoTileState t) async {
+    _downloading = true;
+    final key = t._key;
+    final ok = await t._fetch(auto: true);
+    if (!ok) _failedDownloads.add(key);
+    _downloading = false;
+    schedule();
+  }
+
+  /// Mantiene la posición al volver del visor.
+  void remember(Message m, Duration at) {
+    positions[m.mediaKey] = at;
+    for (final t in _tiles) {
+      if (t._key == m.mediaKey) t._seekTo(at);
+    }
+  }
+}
+
+/// Lo que la burbuja entrega al abrir el visor.
+typedef ChatVideoOpener = void Function(Message message, Duration position, Rect? origin);
+
+/// Video dentro de la burbuja, reproducido en bucle y sin sonido mientras está a la vista.
 class ChatVideoTile extends StatefulWidget {
-  const ChatVideoTile({super.key, required this.message});
+  const ChatVideoTile({
+    super.key,
+    required this.message,
+    required this.size,
+    required this.radius,
+    this.onOpen,
+  });
 
   final Message message;
+  final Size size;
+  final BorderRadius radius;
+  final ChatVideoOpener? onOpen;
 
   @override
   State<ChatVideoTile> createState() => _ChatVideoTileState();
 }
 
 class _ChatVideoTileState extends State<ChatVideoTile> {
+  VideoPlayerController? _c;
+  ScrollPosition? _scroll;
+  ModalRoute<Object?>? _route;
+  late String _key;
+  bool _active = false;
+  bool _starting = false;
+  bool _broken = false;
+  bool _checked = false;
+  bool _missing = false;
   bool _loading = false;
+  bool _tickerOn = true;
 
-  Future<void> _open() async {
-    final m = widget.message;
-    final local = m.localPath;
-    if (local != null) {
-      final f = File(local);
-      if (await f.exists()) {
-        if (!mounted) return;
-        pushFade(context, ChatVideoScreen(file: f));
-        return;
-      }
-    }
-    final video = m.video;
-    if (video != null) {
-      final url = video.url;
-      if (url.startsWith('file:')) {
-        pushFade(context, ChatVideoScreen(file: File(Uri.parse(url).toFilePath(windows: Platform.isWindows))));
-        return;
-      }
-      pushFade(context, ChatVideoScreen(url: url));
-      return;
-    }
-    if (_loading) return;
-    setState(() => _loading = true);
-    try {
-      final file = await ChatMedia.load(m);
-      if (mounted) pushFade(context, ChatVideoScreen(file: file));
-    } catch (_) {
-      if (mounted) toast(context, tr('No se pudo abrir el video.'), error: true);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+  Message get _m => widget.message;
+  bool get _pending => _m.pending || _m.failed || _m.id <= 0;
+  bool get _encrypted => _m.video == null;
+  bool get _routeCurrent => (_route?.isCurrent ?? true) && _tickerOn;
+
+  bool get _canAutoplay => !_pending && !_broken && _checked && !_missing;
+
+  bool get _wantsAutoDownload {
+    if (_pending || !_missing || _loading) return false;
+    final bytes = chatVideoBytes(_m);
+    return bytes > 0 && bytes <= chatVideoAutoDownloadBytes;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final m = widget.message;
-    final video = m.video;
-    final p = m.payload;
-    final aspect = (video?.aspect ?? p?.aspect ?? 9 / 16).clamp(.56, 1.8).toDouble();
-    const width = 220.0;
-    final seconds = video?.duration ?? p?.duration ?? 0;
-    final thumb = p?.thumb;
-    Widget cover;
-    final localPoster = m.localPosterPath;
-    // No usar existsSync aquí: bloquea el hilo UI (ANR) al reconstruir la lista.
-    if (localPoster != null && localPoster.isNotEmpty) {
-      cover = Image.file(
-        File(localPoster),
-        fit: BoxFit.cover,
-        width: width,
-        height: width / aspect,
-        gaplessPlayback: true,
-        errorBuilder: (_, __, ___) => video?.posterUrl != null
-            ? NetImage(video!.posterUrl, fit: BoxFit.cover, width: width, height: width / aspect)
-            : Container(width: width, height: width / aspect, color: const Color(0xFF1C1C1F)),
-      );
-    } else if (video?.posterUrl != null) {
-      cover = NetImage(video!.posterUrl, fit: BoxFit.cover, width: width, height: width / aspect);
-    } else if (thumb != null) {
-      cover = Image.memory(thumb, fit: BoxFit.cover, width: width, height: width / aspect, gaplessPlayback: true);
-    } else {
-      cover = Container(width: width, height: width / aspect, color: const Color(0xFF1C1C1F));
+  void initState() {
+    super.initState();
+    _key = _m.mediaKey;
+    ChatVideoAutoplay.instance._add(this);
+    _check();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    _tickerOn = TickerMode.of(context);
+    final position = Scrollable.maybeOf(context, axis: Axis.vertical)?.position;
+    if (position != _scroll) {
+      _scroll?.removeListener(ChatVideoAutoplay.instance.schedule);
+      _scroll = position?..addListener(ChatVideoAutoplay.instance.schedule);
     }
-    return GestureDetector(
-      onTap: _open,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: SizedBox(
-          width: width,
-          height: width / aspect,
-          child: Stack(fit: StackFit.expand, children: [
-            cover,
-            Center(
-              child: Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withAlpha(120)),
-                child: _loading ? const CupertinoActivityIndicator(color: Colors.white) : const Icon(CupertinoIcons.play_fill, color: Colors.white, size: 24),
-              ),
-            ),
-            if (seconds > 0)
-              Positioned(
-                right: 8,
-                bottom: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(10)),
-                  child: Text(clock(seconds), style: TxDark.body(11.5, weight: FontWeight.w600)),
+    ChatVideoAutoplay.instance.schedule();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatVideoTile old) {
+    super.didUpdateWidget(old);
+    final next = _m.mediaKey;
+    if (next != _key || old.message.id != _m.id) {
+      _drop();
+      _key = next;
+      _broken = false;
+      _checked = false;
+      _missing = false;
+      _loading = false;
+      _active = false;
+      _check();
+    } else if (_missing && _m.localPath != null) {
+      _missing = false;
+    }
+    ChatVideoAutoplay.instance.schedule();
+  }
+
+  Future<void> _check() async {
+    final key = _key;
+    if (_pending || !_encrypted) {
+      _checked = true;
+      return;
+    }
+    final local = await chatVideoLocal(_m);
+    if (!mounted || key != _key) return;
+    setState(() {
+      _checked = true;
+      _missing = local == null;
+    });
+    ChatVideoAutoplay.instance.schedule();
+  }
+
+  Future<bool> _fetch({bool auto = false}) async {
+    if (_loading || !mounted) return false;
+    final key = _key;
+    setState(() => _loading = true);
+    try {
+      await chatVideoFile(_m);
+      if (!mounted || key != _key) return true;
+      setState(() {
+        _missing = false;
+        _loading = false;
+      });
+      ChatVideoAutoplay.instance.schedule();
+      return true;
+    } catch (_) {
+      if (mounted && key == _key) {
+        setState(() => _loading = false);
+        if (!auto) toast(context, tr('No se pudo abrir el video.'), error: true);
+      }
+      return false;
+    }
+  }
+
+  double _visibility() {
+    if (!mounted || !_routeCurrent) return 0;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize || box.size.height <= 0) return 0;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final height = box.size.height;
+    var minY = 0.0;
+    var maxY = MediaQuery.sizeOf(context).height;
+    final viewport = _scroll?.context.notificationContext?.findRenderObject();
+    if (viewport is RenderBox && viewport.attached && viewport.hasSize) {
+      minY = math.max(0, viewport.localToGlobal(Offset.zero).dy);
+      maxY = math.min(maxY, minY + viewport.size.height);
+    }
+    final seen = (math.min(top + height, maxY) - math.max(top, minY)).clamp(0.0, height);
+    // Desempata: a igual visibilidad, gana el más cercano al centro.
+    final center = (minY + maxY) / 2;
+    final off = ((top + height / 2) - center).abs() / math.max(1, maxY - minY);
+    final ratio = seen / height;
+    return ratio < .5 ? 0 : ratio + (1 - off.clamp(0.0, 1.0)) * .01;
+  }
+
+  void _seekTo(Duration at) {
+    final c = _c;
+    if (c != null && c.value.isInitialized) c.seekTo(at);
+  }
+
+  void _drop() {
+    final c = _c;
+    if (c == null) return;
+    if (c.value.isInitialized) ChatVideoAutoplay.positions[_key] = c.value.position;
+    _c = null;
+    releaseVideo(c);
+  }
+
+  void _setActive(bool active) {
+    if (!mounted || _active == active) return;
+    _active = active;
+    if (active) {
+      _start();
+      return;
+    }
+    // Fuera de los dos activos se libera el reproductor; la posición queda guardada.
+    _drop();
+    setState(() {});
+  }
+
+  Future<void> _start() async {
+    final existing = _c;
+    if (existing != null && existing.value.isInitialized) {
+      existing.play();
+      setState(() {});
+      return;
+    }
+    if (_starting) return;
+    _starting = true;
+    final key = _key;
+    VideoPlayerController? c;
+    try {
+      c = await chatVideoController(_m, mix: true);
+      await c.initialize();
+      await c.setLooping(true);
+      await c.setVolume(0);
+      final at = ChatVideoAutoplay.positions[key];
+      if (at != null && at > Duration.zero && at < c.value.duration) await c.seekTo(at);
+      if (!mounted || key != _key || !_active) {
+        releaseVideo(c);
+        return;
+      }
+      final size = c.value.size;
+      if (size.width > 0 && size.height > 0) ChatVideoAutoplay.aspects[key] = size.width / size.height;
+      _c = c;
+      await c.play();
+    } catch (_) {
+      if (c != null) {
+        if (identical(_c, c)) _c = null;
+        releaseVideo(c);
+      }
+      if (key == _key) {
+        _broken = true;
+        _active = false;
+      }
+    } finally {
+      _starting = false;
+      if (mounted) {
+        setState(() {});
+        if (_c == null && _active) _start();
+      }
+    }
+  }
+
+  void _open() {
+    if (_pending) return;
+    if (_missing) {
+      if (!_loading) _fetch();
+      return;
+    }
+    final c = _c;
+    final at = c != null && c.value.isInitialized ? c.value.position : Duration.zero;
+    final box = context.findRenderObject();
+    final origin = box is RenderBox && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
+    widget.onOpen?.call(_m, at, origin);
+  }
+
+  @override
+  void dispose() {
+    _scroll?.removeListener(ChatVideoAutoplay.instance.schedule);
+    ChatVideoAutoplay.instance._remove(this);
+    _drop();
+    super.dispose();
+  }
+
+  Widget _badge(Widget child) => Container(
+        width: 48,
+        height: 48,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.black.withAlpha(130)),
+        child: child,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _m;
+    final c = _c;
+    final playing = _active && c != null && c.value.isInitialized;
+    final seconds = chatVideoSeconds(m);
+    final progress = m.uploadProgress;
+    Widget? center;
+    if (m.pending) {
+      center = _badge(SizedBox(
+        width: 34,
+        height: 34,
+        child: CircularProgressIndicator(
+          value: progress == null || progress <= 0 ? null : progress.clamp(0.02, 1.0),
+          strokeWidth: 2.6,
+          color: Colors.white,
+          backgroundColor: Colors.white24,
+        ),
+      ));
+    } else if (m.failed) {
+      center = _badge(const Icon(CupertinoIcons.exclamationmark, color: Colors.white, size: 22));
+    } else if (_loading || (!_checked && _encrypted)) {
+      center = _loading ? _badge(const CupertinoActivityIndicator(color: Colors.white)) : null;
+    } else if (_missing) {
+      final bytes = chatVideoBytes(m);
+      center = Column(mainAxisSize: MainAxisSize.min, children: [
+        _badge(const Icon(CupertinoIcons.arrow_down, color: Colors.white, size: 22)),
+        if (bytes > 0) ...[
+          const SizedBox(height: 6),
+          _pill(Text(fileSize(bytes), style: TxDark.body(11, weight: FontWeight.w600, color: Colors.white))),
+        ],
+      ]);
+    } else if (!playing && !(_active && _starting)) {
+      center = _badge(const Icon(CupertinoIcons.play_fill, color: Colors.white, size: 22));
+    }
+
+    return Semantics(
+      button: true,
+      label: _missing ? tr('Descargar video') : tr('Video'),
+      child: GestureDetector(
+        onTap: _open,
+        child: ClipRRect(
+          borderRadius: widget.radius,
+          child: SizedBox.fromSize(
+            size: widget.size,
+            child: Stack(fit: StackFit.expand, children: [
+              ChatVideoCover(message: m),
+              if (playing)
+                FittedBox(
+                  fit: BoxFit.cover,
+                  clipBehavior: Clip.hardEdge,
+                  child: SizedBox(
+                    width: c.value.size.width > 0 ? c.value.size.width : 9,
+                    height: c.value.size.height > 0 ? c.value.size.height : 16,
+                    child: VideoPlayer(c),
+                  ),
                 ),
+              Center(child: center),
+              Positioned(
+                left: 8,
+                top: 8,
+                child: _pill(Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (seconds > 0 || playing)
+                    playing
+                        ? ValueListenableBuilder<VideoPlayerValue>(
+                            valueListenable: c,
+                            builder: (_, v, __) {
+                              final left = (v.duration - v.position).inMilliseconds / 1000;
+                              return Text(clock(left.clamp(0, double.infinity).ceil()), style: _pillText);
+                            },
+                          )
+                        : Text(clock(seconds), style: _pillText),
+                  if (seconds > 0 || playing) const SizedBox(width: 4),
+                  const Icon(CupertinoIcons.speaker_slash_fill, size: 12, color: Colors.white),
+                ])),
               ),
-          ]),
+            ]),
+          ),
         ),
       ),
     );
   }
+
+  static TextStyle get _pillText => TxDark.body(11, weight: FontWeight.w600, color: Colors.white);
+
+  Widget _pill(Widget child) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: Colors.black.withAlpha(140), borderRadius: BorderRadius.circular(10)),
+        child: child,
+      );
 }

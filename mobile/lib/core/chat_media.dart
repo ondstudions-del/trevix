@@ -13,7 +13,7 @@ import 'i18n.dart';
 class ChatMedia {
   ChatMedia._();
 
-  static final Map<int, Future<File>> _pending = {};
+  static final Map<String, Future<File>> _pending = {};
 
   static Future<Directory> dir([int? conversationId]) async {
     final base = await getApplicationSupportDirectory();
@@ -52,41 +52,71 @@ class ChatMedia {
   /// MIME del archivo protegido del mensaje (el real en los cifrados).
   static String? mimeOf(Message m) => m.file?.encrypted == true ? m.payload?.mime : m.file?.mime;
 
-  static Future<File?> cached(int conversationId, int messageId) async {
+  static Future<File?> cached(int conversationId, int messageId, {String? key, Iterable<String>? exts}) async {
     final d = await dir(conversationId);
+    final name = key ?? '$messageId';
     // Rutas conocidas primero (evita listar el directorio entero en cada mensaje).
-    for (final ext in const ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov', 'm4a', 'bin']) {
-      final hit = File('${d.path}/$messageId.$ext');
+    for (final ext in exts ?? const ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'mp4', 'mov', 'webm', 'm4a', 'bin']) {
+      final hit = File('${d.path}/$name.$ext');
       if (await hit.exists()) return hit;
-    }
-    await for (final f in d.list()) {
-      if (f is File && f.uri.pathSegments.last.startsWith('$messageId.')) return f;
     }
     return null;
   }
 
+  static Future<File?> cachedOf(Message m) => cached(m.conversationId, m.id, key: m.mediaKey);
+
   /// Guarda en la caché el archivo que acabas de enviar (así no hay que descargarlo de nuevo).
-  static Future<void> keep(int conversationId, int messageId, String sourcePath, String mime) async {
+  static Future<String?> keep(int conversationId, int messageId, String sourcePath, String mime, {String? key}) async {
     try {
       final d = await dir(conversationId);
-      await File(sourcePath).copy('${d.path}/$messageId.${extFor(mime)}');
+      final out = await File(sourcePath).copy('${d.path}/${key ?? messageId}.${extFor(mime)}');
+      return out.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Borra las versiones guardadas de un mensaje, salvo [except].
+  static Future<void> evict(int conversationId, int messageId, {String? except}) async {
+    try {
+      final d = await dir(conversationId);
+      await for (final f in d.list()) {
+        if (f is! File) continue;
+        final name = f.uri.pathSegments.last;
+        final base = name.split('.').first;
+        if (base != '$messageId' && !base.startsWith('${messageId}_')) continue;
+        if (base != except) await f.delete();
+      }
     } catch (_) {}
   }
 
   /// Archivo del mensaje en el teléfono: de la caché o descargado (y descifrado si está cifrado).
   static Future<File> load(Message m) {
-    return _pending.putIfAbsent(m.id, () async {
+    final name = m.mediaKey;
+    final file = m.file;
+    final payload = m.payload;
+    final video = m.video;
+    return _pending.putIfAbsent(name, () async {
       try {
-        final hit = await cached(m.conversationId, m.id);
+        final hit = await cached(m.conversationId, m.id, key: name);
         if (hit != null) return hit;
-        final file = m.file;
+        if (file == null && video != null && !video.url.startsWith('file:')) {
+          final d = await dir(m.conversationId);
+          final part = File('${d.path}/$name.part');
+          try {
+            await api.download(video.url, part.path);
+            return await part.rename('${d.path}/$name.${extFor(video.mime ?? 'video/mp4')}');
+          } finally {
+            if (await part.exists()) await part.delete();
+          }
+        }
         if (file == null) throw ApiException(404, 'gone', tr('Este archivo ya no está disponible.'));
-        if (file.encrypted && m.payload?.fileChunked == true) {
-          final key = m.payload?.fileKey;
+        if (file.encrypted && payload?.fileChunked == true) {
+          final key = payload?.fileKey;
           if (key == null) throw ApiException(403, 'locked', tr('No se pudo descifrar este archivo.'));
           final d = await dir(m.conversationId);
-          final sealed = '${d.path}/${m.id}.part';
-          final out = File('${d.path}/${m.id}.${extFor(m.payload?.mime)}');
+          final sealed = '${d.path}/$name.part';
+          final out = File('${d.path}/$name.${extFor(payload?.mime)}');
           try {
             await api.download(file.url, sealed);
             await e2ee.openFileChunked(sealed, out.path, key);
@@ -102,17 +132,17 @@ class ChatMedia {
         var bytes = await api.bytes(file.url);
         var mime = file.mime;
         if (file.encrypted) {
-          final key = m.payload?.fileKey;
+          final key = payload?.fileKey;
           if (key == null) throw ApiException(403, 'locked', tr('No se pudo descifrar este archivo.'));
           bytes = await e2ee.openFile(bytes, key);
-          mime = m.payload?.mime;
+          mime = payload?.mime;
         }
         final d = await dir(m.conversationId);
-        final out = File('${d.path}/${m.id}.${extFor(mime)}');
+        final out = File('${d.path}/$name.${extFor(mime)}');
         await out.writeAsBytes(bytes, flush: true);
         return out;
       } finally {
-        _pending.remove(m.id);
+        _pending.remove(name);
       }
     });
   }

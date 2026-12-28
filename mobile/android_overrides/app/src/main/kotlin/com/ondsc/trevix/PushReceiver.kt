@@ -15,6 +15,7 @@ class PushReceiver : BroadcastReceiver() {
         const val TICK = "com.ondsc.trevix.avisos.TICK"
         const val REPLY = "com.ondsc.trevix.avisos.REPLY"
         const val READ = "com.ondsc.trevix.avisos.READ"
+        const val ACTION = "com.ondsc.trevix.avisos.ACTION"
     }
 
     override fun onReceive(c: Context, intent: Intent) {
@@ -26,7 +27,39 @@ class PushReceiver : BroadcastReceiver() {
                 if (service != null) service.pollNow() else if (Push.enabled(c) && !Fcm.active(c)) PushService.start(c)
             }
             REPLY, READ -> chatAction(c, intent)
+            ACTION -> quickAction(c, intent)
         }
+    }
+
+    /** Acción rápida de un aviso de actividad: me gusta, responder, seguir, unirse, aceptar… */
+    private fun quickAction(c: Context, intent: Intent) {
+        if (!Push.enabled(c)) return
+        val action = intent.getStringExtra("action") ?: return
+        val notification = intent.getLongExtra("notification", 0)
+        val shown = intent.getIntExtra("notify_id", 0)
+        val link = intent.getStringExtra("link").orEmpty()
+        val body = JSONObject().put("action", action).put("actor_id", intent.getLongExtra("actor", 0))
+        if (action == "comment_reply") {
+            val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Push.KEY_REPLY)?.toString()?.trim().orEmpty()
+            if (text.isEmpty()) return
+            body.put("body", text)
+        }
+        val pending = goAsync()
+        Thread {
+            try {
+                val code = Push.request(c, "POST", "notifications/$notification/action", body).code
+                if (code in 200..299) {
+                    Push.dismissActivity(c, shown)
+                    MainActivity.forwardActivitySync()
+                } else {
+                    Push.actionFailed(c, shown, link)
+                }
+            } catch (_: Exception) {
+                Push.actionFailed(c, shown, link)
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 
     private fun chatAction(c: Context, intent: Intent) {

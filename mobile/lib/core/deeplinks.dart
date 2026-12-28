@@ -6,6 +6,8 @@ import '../screens/ads/ads_screen.dart';
 import '../screens/explore/post_list_screens.dart';
 import '../screens/notifications/follow_requests_screen.dart';
 import '../screens/profile/profile_photo_viewer.dart';
+import '../screens/settings/account_status_screen.dart';
+import '../screens/settings/verification_screen.dart';
 import '../screens/share/share_in_sheet.dart';
 import '../screens/wallet/collaborator_screen.dart';
 import '../screens/wallet/gifts_screen.dart';
@@ -110,13 +112,26 @@ class DeepLinks with WidgetsBindingObserver {
     return segments.isEmpty ? '' : segments.last.toLowerCase();
   }
 
+  /// Enlace relativo que entrega el servidor en un aviso («post.php?id=5»).
+  static Uri? link(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return null;
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.hasScheme && uri.scheme != 'trevix' && uri.scheme != 'https') return null;
+    return page(uri).isEmpty ? null : uri;
+  }
+
   /// Abre la pantalla que corresponde. Devuelve false si el enlace no lleva a ninguna (entonces solo se abre la app).
   static bool open(BuildContext context, Uri uri) {
     final q = uri.queryParameters;
     final id = int.tryParse(q['id'] ?? '') ?? 0;
     switch (page(uri)) {
+      case 'post.php' when id > 0 && (int.tryParse(q['comment'] ?? '') ?? 0) > 0:
+        openPost(context, id, commentId: int.parse(q['comment']!));
       case 'post.php' when id > 0:
         openPostOrReel(context, id);
+      case 'appeals.php':
+        push(context, const AccountStatusScreen());
       case 'playlist.php' when id > 0:
         openPlaylistById(context, id);
       case 'profile.php' when (q['photo'] ?? '').isNotEmpty:
@@ -124,7 +139,7 @@ class DeepLinks with WidgetsBindingObserver {
       case 'profile.php' || 'artist.php' when (q['u'] ?? '').isNotEmpty:
         openProfile(context, q['u']!);
       case 'community.php' when (q['c'] ?? '').isNotEmpty:
-        openCommunity(context, q['c']!);
+        openCommunity(context, q['c']!, requests: q['tab'] == 'requests');
       case 'music.php' when id > 0:
         openSong(context, id);
       case 'explore.php' when (q['tag'] ?? '').isNotEmpty:
@@ -146,6 +161,7 @@ class DeepLinks with WidgetsBindingObserver {
         push(context, switch (q['tab']) {
           'collaborator' => const CollaboratorScreen(),
           'subscriptions' => const SubscriptionsScreen(),
+          'subscribers' => const SubscribersScreen(),
           _ => const WalletScreen(),
         });
       case 'ads.php':
@@ -167,6 +183,8 @@ class DeepLinks with WidgetsBindingObserver {
         openLiveSession(context, id, hostUsername: q['u']).catchError((e) {
           if (context.mounted) toastError(context, e);
         });
+      case 'notifications.php' when q['tab'] == 'verification':
+        push(context, const VerificationScreen());
       case 'notifications.php':
         Navigator.of(context).popUntil((r) => r.isFirst);
         homeTabRequest.value = 3;

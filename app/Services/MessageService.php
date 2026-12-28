@@ -1137,6 +1137,91 @@ final class MessageService
         return $row ?? $message;
     }
 
+    /**
+     * Reemplaza un video propio ya enviado. Los cifrados reciben {epoch, ciphertext} y un archivo cifrado nuevo;
+     * los demás, el comentario en $input['body'] y el video con su miniatura opcional.
+     */
+    public static function replaceVideo(array $user, int $messageId, array $input, array $files, array $posters = []): array
+    {
+        $uid = (int) $user['id'];
+        $message = $messageId > 0 ? Message::findVisible($messageId, $uid) : null;
+        $path = $message['media_path'] ?? null;
+        $encrypted = ($message['e2ee_epoch'] ?? null) !== null;
+        if ($message === null
+            || (int) ($message['sender_id'] ?? 0) !== $uid
+            || $message['deleted_at'] !== null
+            || ($message['kind'] ?? 'message') !== 'message'
+            || ($message['context'] ?? null) === 'auto_reply'
+            || !empty($message['view_once'])
+            || !empty($message['forwarded'])
+            || !is_string($path)
+            || ($encrypted ? !MediaUpload::isProtected($path) : !str_starts_with((string) ($message['media_mime'] ?? ''), 'video/'))) {
+            throw new ActionError('No puedes editar este video.', 403);
+        }
+        $conversationId = (int) $message['conversation_id'];
+        [$conversation, $recipient] = self::target($uid, $conversationId, '');
+        if ($encrypted || $recipient === null || (!Support::isAccount((int) $recipient['id']) && !MichaelAi::isAccount((int) $recipient['id']))) {
+            Guard::verifiedEmail($user);
+        }
+        Guard::assertAllowed($user, 'messages');
+
+        $field = $encrypted ? 'file' : 'video';
+        $epoch = null;
+        if ($encrypted) {
+            if (E2ee::keyOf($uid) === null) {
+                throw ActionError::field('e2ee', 'Configura el cifrado en la app antes de escribir.', 409);
+            }
+            $epoch = (int) ($input['epoch'] ?? 0);
+            if ($epoch < 1 || $epoch !== (int) $conversation['key_epoch'] || E2ee::stale($conversationId, $epoch)) {
+                throw ActionError::field('e2ee_epoch', 'Las claves del chat cambiaron. Vuelve a intentarlo.', 409);
+            }
+            $body = trim((string) ($input['ciphertext'] ?? ''));
+            $max = (int) Config::get('app.chat.e2ee_body_max', 24000);
+            if ($body === '' || strlen($body) > $max || base64_decode($body, true) === false) {
+                throw ActionError::field('ciphertext', 'El mensaje cifrado no es válido.');
+            }
+        } else {
+            $body = Guard::cleanText((string) ($input['body'] ?? ''));
+            $max = (int) Config::get('app.limits.message_body', 2000);
+            if (mb_strlen($body) > $max) {
+                throw ActionError::field('body', t('El mensaje no puede superar los {n} caracteres.', ['n' => $max]));
+            }
+        }
+        if ($files === []) {
+            throw ActionError::field($field, 'Elige el video que reemplazará a este.');
+        }
+        if (count($files) > 1) {
+            throw ActionError::field($field, 'Puedes enviar un video por mensaje.');
+        }
+
+        $rateKey = 'user:' . $uid;
+        Guard::rateLimit('message_send', $rateKey, 'Enviaste muchos mensajes seguidos. Espera un momento.');
+        RateLimit::hit('message_send', $rateKey);
+        try {
+            $media = $encrypted
+                ? MediaUpload::storeEncrypted($files[0])
+                : MediaUpload::storeMessageVideo($files[0], $posters[0] ?? null);
+        } catch (RuntimeException $e) {
+            throw ActionError::field($field, $e->getMessage());
+        }
+        try {
+            if (!Message::replaceVideo($message, $uid, $body !== '' ? $body : null, $media, $epoch)) {
+                throw new ActionError('No puedes editar este video.', 409);
+            }
+        } catch (Throwable $e) {
+            MediaUpload::delete($media['path']);
+            MediaUpload::delete($media['poster_path'] ?? null);
+            throw $e;
+        }
+        try {
+            MediaUpload::delete($path);
+            MediaUpload::delete($message['media_poster'] ?? null);
+        } catch (Throwable $e) {
+            error_log('TREVIX edit video cleanup: ' . $e->getMessage());
+        }
+        return Message::findFull($messageId, $uid) ?? $message;
+    }
+
     public static function delete(int $uid, int $messageId): array
     {
         $message = $messageId > 0 ? Message::find($messageId) : null;

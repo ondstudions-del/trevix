@@ -82,7 +82,9 @@ final class AppealService
         }
         self::guardRepeat($id, 'warning', $warningId, 'message');
         self::hitLimit($id, 'message');
-        return Appeal::create($id, 'warning', $warningId, (string) $warning['reason'], $message);
+        $appealId = Appeal::create($id, 'warning', $warningId, (string) $warning['reason'], $message);
+        Notification::notifySystem($id, 'appeal_received', $appealId);
+        return $appealId;
     }
 
     /**

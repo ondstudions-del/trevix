@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'appearance.dart';
 import 'brand_theme.dart';
 
 /// Colores que cambian entre el modo claro y el oscuro (y sus versiones de alto contraste).
@@ -144,6 +145,9 @@ class Tx {
   static Color get text => _p.text;
   static Color get muted => _p.muted;
   static Color get subtle => _p.subtle;
+
+  /// Texto secundario sobre vidrio: más contraste para fondos intensos.
+  static Color get onGlassMuted => Appearance.instance.liquidGlass ? Color.lerp(_p.muted, _p.text, .45)! : _p.muted;
   static Color get glass => _p.glass;
   static Color get scrim => _p.scrim;
 
@@ -348,6 +352,9 @@ class Tx {
       TargetPlatform.iOS: _NoTransitionsBuilder(),
       TargetPlatform.android: _NoTransitionsBuilder(),
     });
+    final contrast = identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast);
+    // Menús y diálogos genéricos no desenfocan el fondo: necesitan un relleno con contraste.
+    final overlaySurface = liquidGlass ? alpha(surface2, contrast ? .98 : .92) : surface2;
     return base.copyWith(
       // Mismo comportamiento en Android que en iPhone: rebote al desplazar, volver deslizando desde el borde,
       // selección de texto y controles con el estilo de iOS.
@@ -367,27 +374,31 @@ class Tx {
       ),
       pageTransitionsTheme: reduceMotion ? still : transitions,
       cardTheme: CardThemeData(
-        color: liquidGlass ? alpha(Colors.white, (dark ? .06 : .14) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
+        color: liquidGlass ? alpha(surface2, contrast ? .94 : .7) : surface2,
         surfaceTintColor: Colors.transparent,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
+        backgroundColor: overlaySurface,
         surfaceTintColor: Colors.transparent,
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .06 : .14) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
+        backgroundColor: overlaySurface,
         surfaceTintColor: Colors.transparent,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2,
+        color: overlaySurface,
         surfaceTintColor: Colors.transparent,
+        textStyle: liquidGlass ? body(15) : null,
+        labelTextStyle: liquidGlass ? WidgetStatePropertyAll(body(15)) : null,
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: liquidGlass ? alpha(Colors.white, (dark ? .1 : .18) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface3,
+        backgroundColor: liquidGlass ? alpha(surface3, contrast ? .98 : .92) : surface3,
+        contentTextStyle: liquidGlass ? body(14) : null,
+        actionTextColor: liquidGlass ? (dark ? _b.mid : _b.core) : null,
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(liquidGlass ? alpha(Colors.white, (dark ? .08 : .16) * ((identical(_p, TxPalette.darkContrast) || identical(_p, TxPalette.lightContrast)) ? 1 : .75)) : surface2),
+          backgroundColor: WidgetStatePropertyAll(overlaySurface),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
         ),
       ),
@@ -420,16 +431,57 @@ class TxDark {
   static Widget scope(BuildContext context, Widget child) {
     final base = Theme.of(context);
     return Theme(
-      data: base.copyWith(
-        colorScheme: base.colorScheme.copyWith(brightness: Brightness.dark, surface: surface2, onSurface: text),
-        scaffoldBackgroundColor: Colors.black,
-        canvasColor: surface2,
-        textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
-        cupertinoOverrideTheme: const CupertinoThemeData(brightness: Brightness.dark),
-      ),
+      data: themeOf(base),
       child: CupertinoTheme(data: const CupertinoThemeData(brightness: Brightness.dark), child: child),
     );
   }
+
+  /// true dentro de una zona que siempre es oscura ([scope]).
+  static bool isScoped(BuildContext context) => Theme.of(context).extension<TxDarkMarker>() != null;
+
+  /// Devuelve el tema normal de la app a una hoja abierta desde una zona oscura.
+  static Widget unscope(BuildContext context, Widget child) {
+    final base = Theme.of(context).extension<TxDarkMarker>()?.base;
+    if (base == null) return child;
+    return Theme(
+      data: base,
+      child: child,
+    );
+  }
+
+  static ThemeData themeOf(ThemeData base) {
+    if (base.extension<TxDarkMarker>() != null) return base;
+    return base.copyWith(
+      colorScheme: base.colorScheme.copyWith(brightness: Brightness.dark, surface: surface2, onSurface: text),
+      scaffoldBackgroundColor: Colors.black,
+      canvasColor: surface2,
+      textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
+      iconTheme: base.iconTheme.copyWith(color: text),
+      disabledColor: const Color(0x80FFFFFF),
+      dialogTheme: base.dialogTheme.copyWith(
+        backgroundColor: surface2,
+        titleTextStyle: display(18),
+        contentTextStyle: body(15),
+      ),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(backgroundColor: surface2, modalBackgroundColor: surface2),
+      popupMenuTheme: base.popupMenuTheme.copyWith(color: surface2),
+      cupertinoOverrideTheme: const CupertinoThemeData(brightness: Brightness.dark),
+      extensions: [...base.extensions.values, TxDarkMarker(base)],
+    );
+  }
+}
+
+/// Marca las zonas oscuras de [TxDark.scope].
+class TxDarkMarker extends ThemeExtension<TxDarkMarker> {
+  const TxDarkMarker(this.base);
+
+  final ThemeData base;
+
+  @override
+  TxDarkMarker copyWith({ThemeData? base}) => TxDarkMarker(base ?? this.base);
+
+  @override
+  TxDarkMarker lerp(TxDarkMarker? other, double t) => t < .5 ? this : (other ?? this);
 }
 
 /// «Reducir movimiento»: como en iOS, las pantallas aparecen con un fundido en vez de deslizarse.

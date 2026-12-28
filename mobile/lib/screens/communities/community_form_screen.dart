@@ -1,13 +1,12 @@
-import '../editor/media_editor_screen.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/catalog.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/profile_image_picker.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -107,13 +106,13 @@ class _CommunityFormScreenState extends State<CommunityFormScreen> {
 
   Future<void> _upload(String kind) async {
     try {
-      final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 92, maxWidth: kind == 'avatar' ? 1200 : 2400);
+      final file = await pickGalleryImageKeepingGif(
+        maxSide: kind == 'avatar' ? 1200 : 2400,
+        maxBytes: context.read<AppState>().limit('profile_image_max_bytes', 5 * 1024 * 1024),
+      );
       if (file == null || !mounted) return;
-      final editedPath = await editImageBeforeUpload(context, file.path);
-      if (editedPath == null || !mounted) return;
-      final editedFile = editedPath == file.path ? file : XFile(editedPath);
       setState(() => _imageBusy = kind);
-      final res = await api.upload('communities/${_community!.id}/$kind', files: [Upload(kind, editedFile.path, filename: editedFile.name)]);
+      final res = await api.upload('communities/${_community!.id}/$kind', files: [await profileImageUpload(kind, file)]);
       _apply(res);
     } catch (e) {
       if (mounted) toastError(context, e);

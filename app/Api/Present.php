@@ -204,6 +204,11 @@ final class Present
                 'notify_comments'      => !empty($u['notify_comments']),
                 'notify_mentions'      => !empty($u['notify_mentions']),
                 'notify_suggestions'   => !isset($u['notify_suggestions']) || !empty($u['notify_suggestions']),
+                'notify_posts'         => !isset($u['notify_posts']) || !empty($u['notify_posts']),
+                'notify_stories'       => !isset($u['notify_stories']) || !empty($u['notify_stories']),
+                'notify_live'          => !isset($u['notify_live']) || !empty($u['notify_live']),
+                'notify_communities'   => !isset($u['notify_communities']) || !empty($u['notify_communities']),
+                'notify_followups'     => !isset($u['notify_followups']) || !empty($u['notify_followups']),
             ],
             'counts'         => self::counts($u),
         ];
@@ -548,6 +553,15 @@ final class Present
             'ref_id'       => isset($n['ref_id']) ? (int) $n['ref_id'] : null,
             'read'         => (bool) $n['read'],
             'created_at'   => self::date($n['created_at']),
+            'content'      => $n['content'] ?? null,
+            'group'        => $n['group'] ?? 'activity',
+            'label'        => $n['label'] ?? '',
+            'link'         => $n['link'] ?? '',
+            'live_active'  => !empty($n['live_active']),
+            'joined'       => !empty($n['joined']),
+            'actions'      => $n['actions'] ?? [],
+            'community_name' => $n['community_name'] ?? null,
+            'sensitive'    => !empty($n['sensitive']),
         ];
     }
 
@@ -601,6 +615,7 @@ final class Present
                 'admin_ids'     => array_map('intval', $g['admin_ids'] ?? []),
                 'moderator_ids' => array_map('intval', $g['moderator_ids'] ?? []),
                 'history_visible' => !empty($g['history_visible']),
+                'hide_actions'  => !empty($g['hide_actions']),
                 // En los privados solo los administradores sacan fotos, videos y audios del grupo.
                 'can_share_out' => $manager || $g['visibility'] !== 'private',
                 'members_count' => (int) $g['members_count'],

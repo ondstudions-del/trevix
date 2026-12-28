@@ -90,13 +90,9 @@ class BackgroundNotices {
     if (lastId != null) {
       final fresh = notifications.where((n) => !asBool(n['read']) && asInt(n['id']) > lastId).take(3).toList().reversed;
       for (final n in fresh) {
-        final actor = asMap(n['actor']);
-        final type = asStr(n['type']);
-        final who = actor.isEmpty && !type.startsWith('song_') ? 'TREVIX' : asStr(actor['display_name']);
-        final text = asStr(n['text']);
-        final excerpt = asStr(n['excerpt']).trim();
-        await DeviceAccess.notify(1000 + asInt(n['id']) % 100000, 'TREVIX',
-            [if (who.isNotEmpty) '$who $text' else text, if (excerpt.isNotEmpty) tr('«{text}»', {'text': excerpt})].join(' '));
+        final notice = describe(n);
+        if (notice == null) continue;
+        await DeviceAccess.notify(1000 + asInt(n['id']) % 100000, notice.$1, notice.$2);
       }
     }
     if (newest > (lastId ?? 0)) await prefs.setInt(_lastNotification, newest);
@@ -109,10 +105,32 @@ class BackgroundNotices {
       if (at.compareTo(latest) > 0) latest = at;
       if (lastAt == null || asInt(c['unread']) == 0 || asBool(c['muted']) || at.compareTo(lastAt) <= 0) continue;
       final user = asMap(c['user']);
-      await DeviceAccess.notify(500000 + asInt(c['id']) % 100000, asStr(user['display_name'], tr('Mensaje nuevo')),
-          asStr(c['preview'], tr('Te envió un mensaje.')));
+      final id = 500000 + asInt(c['id']) % 100000;
+      if (asBool(c['private'])) {
+        await DeviceAccess.notify(id, 'TREVIX', tr('Mensaje nuevo'));
+        continue;
+      }
+      final group = asStr(asMap(c['group'])['title']);
+      final nick = asStr(c['nickname']).trim();
+      final title = group.isNotEmpty ? group : (nick.isNotEmpty ? nick : asStr(user['display_name'], tr('Mensaje nuevo')));
+      await DeviceAccess.notify(id, title, asStr(c['preview'], tr('Te envió un mensaje.')));
     }
     if (latest.isNotEmpty) await prefs.setString(_lastMessages, latest);
+  }
+
+  /// Título y texto de un aviso de respaldo, iguales a los de push. null si ya no tiene sentido avisarlo.
+  static (String, String)? describe(Json n) {
+    final type = asStr(n['type']);
+    if (type == 'live_started' && n.containsKey('live_active') && !asBool(n['live_active'])) return null;
+    final actor = asMap(n['actor']);
+    final label = asStr(n['label']).trim();
+    final who = asStr(actor['display_name']).trim();
+    final title = who.isNotEmpty ? who : (label.isNotEmpty ? label : 'TREVIX');
+    var text = asStr(n['text']).trim();
+    if (text.isNotEmpty) text = text[0].toUpperCase() + text.substring(1);
+    final excerpt = asStr(n['excerpt']).trim();
+    final body = [text, if (excerpt.isNotEmpty) tr('«{text}»', {'text': excerpt})].where((s) => s.isNotEmpty).join(' ');
+    return (title, body);
   }
 }
 

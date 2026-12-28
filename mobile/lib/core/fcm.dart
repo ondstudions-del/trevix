@@ -6,8 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
 import 'api.dart';
+import 'chat_sender.dart';
 import 'config.dart';
 import 'deeplinks.dart';
+import 'e2ee.dart';
+import 'i18n.dart';
 import 'livekit_incoming.dart';
 
 /// Avisos push con Firebase Cloud Messaging (plan gratuito), con la app abierta, en segundo plano o cerrada.
@@ -30,6 +33,11 @@ class FcmPush {
 
   /// GET me/counts al recibir un push de actividad (antes de mostrar el aviso del sistema).
   static void Function()? onActivitySync;
+
+  /// Cuenta activa, para enviar las respuestas escritas desde un aviso de iPhone.
+  static int? userId;
+  static int? _badge;
+  static bool _replying = false;
 
   static String get _platform => Platform.isIOS ? 'ios' : 'android';
 
@@ -55,7 +63,26 @@ class FcmPush {
     if (fcmToken == null || fcmToken.isEmpty || !await _register(fcmToken)) return _deactivate();
     try {
       await _channel.invokeMethod<void>('activate');
+      if (Platform.isIOS) {
+        await _channel.invokeMethod<void>('labels', {
+          'reply': tr('Responder'),
+          'send': tr('Enviar'),
+          'hint': tr('Escribe una respuesta…'),
+          'read': tr('Marcar como leído'),
+          'like': tr('Me gusta'),
+          'follow': tr('Seguir'),
+          'join': tr('Unirse'),
+          'not_interested': tr('No me interesa'),
+          'accept': tr('Aceptar'),
+          'reject': tr('Rechazar'),
+          'pending': tr('Tu respuesta está lista para enviarse'),
+          'pending_tap': tr('Toca para abrir el chat y enviarla.'),
+          'failed': tr('No se pudo completar la acción'),
+          'failed_tap': tr('Toca para abrir TREVIX e intentarlo de nuevo.'),
+        });
+      }
     } catch (_) {}
+    _badge = null;
     active = true;
     await (await SharedPreferences.getInstance()).setBool(activeKey, true);
     return true;
@@ -101,6 +128,10 @@ class FcmPush {
         Future.microtask(() => onActivitySync?.call());
         return;
       }
+      if (call.method == 'pending_replies') {
+        await sendPendingReplies();
+        return;
+      }
       if (call.method == 'open_link' && call.arguments is String) {
         DeepLinks.instance.receive(call.arguments as String);
         return;
@@ -116,6 +147,55 @@ class FcmPush {
     } catch (_) {}
   }
 
+  /// Envía con el cifrado del chat las respuestas escritas desde avisos de iPhone. [openChat] abre el chat cuando el
+  /// envío quedó pendiente y se completa al volver a la app.
+  static Future<void> sendPendingReplies({bool openChat = false}) async {
+    final uid = userId;
+    if (!Platform.isIOS || _replying || uid == null || api.token == null) return;
+    _replying = true;
+    try {
+      _listen();
+      await _channel.invokeMethod<void>('ready_replies');
+      final pending = await _channel.invokeListMethod<Object?>('take_replies') ?? const [];
+      var opened = false;
+      for (final raw in pending.whereType<Map>()) {
+        final chat = asInt(raw['conversation_id']);
+        final text = asStr(raw['text']).trim();
+        if (chat < 1 || text.isEmpty) continue;
+        var ok = false;
+        try {
+          if (!e2ee.ready) await e2ee.load(uid);
+          final keys = await e2ee.chatKeys(chat, refresh: true);
+          await ChatSender.send(conversationId: chat, chatEncrypted: keys.e2ee, myId: uid, out: Outgoing(text: text));
+          ok = true;
+          unawaited(api.post('conversations/$chat/read', {}).then((_) {}, onError: (_) {}));
+        } catch (_) {
+          if (!openChat) {
+            await _channel.invokeMethod<void>('queue_reply', {'conversation_id': '$chat', 'text': text});
+          }
+        }
+        if (openChat && !opened) {
+          opened = true;
+          DeepLinks.instance.receive('trevix://open/messages.php?c=$chat');
+        }
+        if (ok) onActivitySync?.call();
+      }
+    } catch (_) {
+    } finally {
+      _replying = false;
+    }
+  }
+
+  /// Contador del icono en iPhone.
+  static Future<void> badge(Counts counts) async {
+    final n = counts.notifications + counts.messages;
+    if (!Platform.isIOS || !active || n == _badge) return;
+    _badge = n;
+    try {
+      await _channel.invokeMethod<void>('badge', {'count': n});
+    } catch (_) {}
+  }
+
   static Future<bool> _deactivate() async {
     active = false;
     await (await SharedPreferences.getInstance()).setBool(activeKey, false);
@@ -126,7 +206,9 @@ class FcmPush {
   static Future<void> stop() async {
     final was = active;
     await _deactivate();
-    if (!was || !(Platform.isAndroid || Platform.isIOS)) return;
+    _badge = null;
+    if (Platform.isIOS) userId = null;
+    if ((!was && !Platform.isIOS) || !(Platform.isAndroid || Platform.isIOS)) return;
     try {
       await _channel.invokeMethod<void>('delete').timeout(const Duration(seconds: 10));
     } catch (_) {}

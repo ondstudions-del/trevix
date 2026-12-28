@@ -140,6 +140,8 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :$1 $3" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST"
           }
           set_key CFBundleDisplayName string "TREVIX"
+          # Permite 120 Hz en iPhones con ProMotion.
+          set_key CADisableMinimumFrameDurationOnPhone bool true
           set_key CFBundleName string "TREVIX"
           set_key NSPhotoLibraryUsageDescription string "TREVIX usa tus fotos y videos para publicarlos, crear historias y enviarlos por mensaje."
           set_key NSPhotoLibraryAddUsageDescription string "TREVIX guarda en tu galería las imágenes, videos e historias que decidas descargar."
@@ -235,8 +237,8 @@ jobs:
         run: |
           APPD=ios/Runner/AppDelegate.swift
           if ! grep -q UNUserNotificationCenter "$APPD"; then
-            perl -0pi -e 's/^import Flutter\n/import Flutter\nimport UserNotifications\n/m' "$APPD"
-            perl -0pi -e 's/\n([ \t]*)return super\.application\(application, didFinishLaunchingWithOptions/\n${1}UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate\n${1}return super.application(application, didFinishLaunchingWithOptions/' "$APPD"
+            perl -0pi -e 's/^import Flutter\n/import Flutter\nimport UserNotifications\nimport trevix_fcm\n/m' "$APPD"
+            perl -0pi -e 's/\n([ \t]*)return super\.application\(application, didFinishLaunchingWithOptions/\n${1}TrevixNoticeHub.install(forwarding: self as? UNUserNotificationCenterDelegate)\n${1}return super.application(application, didFinishLaunchingWithOptions/' "$APPD"
           fi
           # BGTaskScheduler exige registrar la tarea antes de terminar el arranque (con UIScene los plugins se registran después).
           if ! grep -q WorkmanagerPlugin "$APPD"; then
@@ -252,7 +254,9 @@ jobs:
 
       - name: Compilar (sin firmar)
         id: compile
-        run: flutter build ios --release --no-codesign --split-debug-info=build/ios/symbols
+        run: |
+          flutter build ios --release --no-codesign --split-debug-info=build/ios/symbols
+          bash tool/build_ios_notification_ext.sh build/ios/iphoneos/Runner.app
 
       - name: Verificar iconos alternativos en el .app
         id: verify_icons

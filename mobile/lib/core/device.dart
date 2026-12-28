@@ -344,4 +344,27 @@ class DeviceAccess {
       if (await file.exists()) await file.delete();
     }
   }
+
+  /// Guarda en Fotos un video que ya está en el teléfono.
+  static Future<void> saveVideoFile(String path) async {
+    if (!await request(Access.photos)) {
+      throw DeviceException(tr('TREVIX no tiene permiso para guardar en Fotos. Puedes activarlo en Ajustes.'));
+    }
+    File? copy;
+    try {
+      var source = path;
+      final lower = path.toLowerCase();
+      if (!lower.endsWith('.mp4') && !lower.endsWith('.mov') && !lower.endsWith('.webm') && !lower.endsWith('.m4v')) {
+        copy = await File(path).copy('${(await getTemporaryDirectory()).path}/trevix_${DateTime.now().millisecondsSinceEpoch}.mp4');
+        source = copy.path;
+      }
+      await Gal.putVideo(source);
+    } on GalException catch (e) {
+      throw DeviceException(e.type == GalExceptionType.accessDenied ? tr('TREVIX no tiene permiso para guardar en Fotos.') : tr('No se pudo guardar el video.'));
+    } catch (_) {
+      throw DeviceException(tr('No se pudo guardar el video.'));
+    } finally {
+      if (copy != null && await copy.exists()) await copy.delete();
+    }
+  }
 }

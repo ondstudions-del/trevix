@@ -732,7 +732,7 @@ final class PostService
                 if (in_array($memberId, $notified, true)) {
                     continue;
                 }
-                if (Notification::notify($memberId, $uid, 'community', $postId, null, $communityId)) {
+                if (Notification::notifyCommunityActivity($memberId, $uid, 'community', $communityId, $postId, null, 1)) {
                     $notified[] = $memberId;
                 }
             }

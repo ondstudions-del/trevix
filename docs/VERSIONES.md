@@ -9,6 +9,17 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.27 (compilación de Android 246)
+- Nueva bandeja de notificaciones con filtros, acciones rápidas, sugerencias y opción para silenciar personas, comunidades y grupos.
+- Los videos de los chats se ven mejor en la burbuja, se reproducen solos sin sonido y se abren en un visor nuevo.
+- Se puede editar un video ya enviado en un chat.
+- El editor de video tiene mejor contraste y un estilo más claro.
+- El vidrio líquido es más transparente, sus animaciones son más fluidas y los controles se leen mejor.
+- En Ajustes del grupo se pueden ocultar los avisos de acciones del grupo.
+- Los grupos y las comunidades admiten GIF como foto de perfil y portada.
+- El marco discontinuo queda solo para las publicaciones temporales.
+- «Traducir» pasa al menú de los tres puntos en publicaciones y comentarios.
+
 ## UNIVERSE 6.0.26 (compilación de Android 245)
 - El vidrio líquido es más transparente y tiene animaciones más elásticas al tocarlo y al cambiar de pestaña.
 - Al tocar una imagen elegida para publicar se abre un editor sencillo para usarla como GIF o estática y cambiar su dirección.

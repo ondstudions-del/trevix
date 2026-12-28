@@ -42,6 +42,9 @@ class LiquidRefraction extends StatefulWidget {
   final Widget child;
   final bool enabled;
 
+  /// Carga el shader al arrancar para que el primer cristal no salte.
+  static Future<void> preload() => _LiquidRefractionState.preload();
+
   @override
   State<LiquidRefraction> createState() => _LiquidRefractionState();
 }
@@ -71,14 +74,9 @@ class _LiquidRefractionState extends State<LiquidRefraction> {
     if (widget.enabled && _shader == null) _load();
   }
 
-  void _load() {
-    if (!_supported) return;
-    final ready = _program;
-    if (ready != null) {
-      _shader ??= ready.fragmentShader();
-      return;
-    }
-    _loading ??= () async {
+  static Future<void> preload() {
+    if (!_supported) return Future.value();
+    return _loading ??= () async {
       try {
         _program =
             await ui.FragmentProgram.fromAsset('shaders/liquid_glass.frag');
@@ -86,7 +84,16 @@ class _LiquidRefractionState extends State<LiquidRefraction> {
         debugPrint('LiquidRefraction: $e');
       }
     }();
-    _loading!.then((_) {
+  }
+
+  void _load() {
+    if (!_supported) return;
+    final ready = _program;
+    if (ready != null) {
+      _shader ??= ready.fragmentShader();
+      return;
+    }
+    preload().then((_) {
       final program = _program;
       if (!mounted || program == null || _shader != null) return;
       setState(() => _shader = program.fragmentShader());
@@ -103,9 +110,11 @@ class _LiquidRefractionState extends State<LiquidRefraction> {
   Widget build(BuildContext context) {
     final shader = _shader;
     if (!widget.enabled || shader == null || LiquidGlassScope.nested(context)) {
-      return BackdropFilter(filter: widget.fallback, child: widget.child);
+      if (LiquidGlassScope.nested(context)) return BackdropFilter(filter: widget.fallback, child: widget.child);
+      return BackdropFilter.grouped(filter: widget.fallback, child: widget.child);
     }
     return _RefractionFilter(
+      group: BackdropGroup.of(context)?.backdropKey,
       shader: shader,
       radius: widget.radius,
       dpr: MediaQuery.devicePixelRatioOf(context),
@@ -121,9 +130,11 @@ class _RefractionFilter extends SingleChildRenderObjectWidget {
     required this.radius,
     required this.dpr,
     required this.press,
+    required this.group,
     required super.child,
   });
 
+  final BackdropKey? group;
   final ui.FragmentShader shader;
   final BorderRadius radius;
   final double dpr;
@@ -131,11 +142,12 @@ class _RefractionFilter extends SingleChildRenderObjectWidget {
 
   @override
   _RenderRefraction createRenderObject(BuildContext context) =>
-      _RenderRefraction(shader, radius, dpr, press);
+      _RenderRefraction(shader, radius, dpr, press)..group = group;
 
   @override
   void updateRenderObject(
       BuildContext context, _RenderRefraction renderObject) {
+    renderObject.group = group;
     renderObject.update(shader, radius, dpr, press);
   }
 }
@@ -156,6 +168,8 @@ class _RefractionLayer extends ContainerLayer {
     engineLayer = builder.pushBackdropFilter(
       filter,
       oldLayer: engineLayer as ui.BackdropFilterEngineLayer?,
+      // Espacio propio de identificadores para no chocar con los de Flutter.
+      backdropId: render.group == null ? null : (1 << 40) + identityHashCode(render.group),
     );
     addChildrenToScene(builder);
     builder.pop();
@@ -165,6 +179,7 @@ class _RefractionLayer extends ContainerLayer {
 class _RenderRefraction extends RenderProxyBox {
   _RenderRefraction(this._shader, this._radius, this._dpr, this._press);
 
+  BackdropKey? group;
   ui.FragmentShader _shader;
   BorderRadius _radius;
   double _dpr;

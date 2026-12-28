@@ -68,7 +68,11 @@ class ChatBubble extends StatelessWidget {
     this.senderRole,
     this.allowSave = true,
     this.bubbleStyle = 'classic',
+    this.onVideo,
   });
+
+  /// Abre el visor de videos del chat.
+  final ChatVideoOpener? onVideo;
 
   /// false en los grupos privados para quien no es administrador: no se guardan las fotos en el teléfono.
   final bool allowSave;
@@ -136,7 +140,7 @@ class ChatBubble extends StatelessWidget {
     final ixReply = isIx && !mine;
     final bubbleFg = ixMine ? Colors.white : (mine ? ChatPalette.outgoingForeground(palette) : ChatPalette.incomingForeground());
     final fg = bubbleFg;
-    final soft = bubbleFg.withAlpha((ixMine || (mine && !ChatPalette.lightBubble(outBg))) ? 210 : 165);
+    final soft = bubbleFg.withAlpha((ixMine || (mine && !ChatPalette.lightBubble(outBg))) ? 210 : (Appearance.instance.liquidGlass ? 205 : 165));
     final bubbleLink = ixMine
         ? Colors.white
         : (mine
@@ -145,7 +149,8 @@ class ChatBubble extends StatelessWidget {
     final p = m.payload;
     final text = ChatTranslation.instance.textFor(m);
     final autoReply = m.context == 'auto_reply' && !m.deleted;
-    final emojiOnly = !m.deleted && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null && !autoReply;
+    final isVideo = !m.deleted && m.viewOnce == null && !m.mediaCleared && (m.video != null || p?.type == 'video');
+    final emojiOnly = !m.deleted && !isVideo && text.isNotEmpty && isOnlyEmoji(text) && m.reply == null && !m.forwarded && m.story == null && !autoReply;
 
     final darkBubble = ixMine || (mine ? !ChatPalette.lightBubble(outBg) : Tx.isDark);
     final head = <Widget>[];
@@ -233,6 +238,7 @@ class ChatBubble extends StatelessWidget {
     var bare = false;
     var metaInline = false;
     var photoLike = false;
+    var videoLayout = false;
     if (m.deleted) {
       content.add(Text(tr('Mensaje eliminado'), style: Tx.body(14.5, color: soft).copyWith(fontStyle: FontStyle.italic)));
     } else if (m.viewOnce != null) {
@@ -408,7 +414,15 @@ class ChatBubble extends StatelessWidget {
       } else if (type == 'image') {
         content.add(_SecureImage(message: m));
       } else if (m.video != null || type == 'video') {
-        content.add(ChatVideoTile(message: m));
+        videoLayout = story == null;
+        if (!videoLayout) {
+          content.add(ChatVideoTile(
+            message: m,
+            size: chatVideoSize(chatVideoAspect(m), 230),
+            radius: BorderRadius.circular(14),
+            onOpen: onVideo,
+          ));
+        }
       }
       if (gif != null) content.add(GifView(gif: gif, maxWidth: 200, maxHeight: 200));
       if (location != null) content.add(_LocationCard(location: location, mine: mine, onTap: onLocationTap));
@@ -427,12 +441,17 @@ class ChatBubble extends StatelessWidget {
         content.add(SizedBox(width: 250, child: SongChip(song: m.song!, playKey: 'msg:${m.id}', compact: true)));
       }
       final caption = type == 'voice' ? '' : text;
-      if (content.isEmpty && !emojiOnly && !m.isStoryReaction) {
+      if (videoLayout) mediaOnly = caption.isEmpty;
+      if (videoLayout) {
+        photoLike = mediaOnly;
+        bare = mediaOnly && head.isEmpty;
+        metaInline = !mediaOnly;
+      } else if (content.isEmpty && !emojiOnly && !m.isStoryReaction) {
         if (LinkPreviewCard.firstUrl(caption) case final link?) {
           content.add(SizedBox(width: 250, child: LinkPreviewCard(url: link, compact: true, onDark: darkBubble)));
         }
       }
-      if (caption.isNotEmpty) {
+      if (caption.isNotEmpty && !videoLayout) {
         if (content.isNotEmpty) content.add(const SizedBox(height: 6));
         if (emojiOnly) {
           content.add(ChatBigEmoji(text: caption));
@@ -451,10 +470,12 @@ class ChatBubble extends StatelessWidget {
           ));
         }
       }
-      mediaOnly = caption.isEmpty && poll == null && (hasImage || gif != null) && story == null;
-      photoLike = mediaOnly && (hasImage || (gif != null && !gif.isSticker));
-      bare = (mediaOnly && gif != null && gif.isSticker) || emojiOnly || m.isStoryReaction && caption.isNotEmpty && story == null;
-      if (mediaOnly && hasImage) bare = true;
+      if (!videoLayout) {
+        mediaOnly = caption.isEmpty && poll == null && (hasImage || gif != null) && story == null;
+        photoLike = mediaOnly && (hasImage || (gif != null && !gif.isSticker));
+        bare = (mediaOnly && gif != null && gif.isSticker) || emojiOnly || m.isStoryReaction && caption.isNotEmpty && story == null;
+        if (mediaOnly && hasImage) bare = true;
+      }
     }
     if (ixReply && first && !m.deleted && !bare) {
       content.insert(
@@ -506,11 +527,19 @@ class ChatBubble extends StatelessWidget {
             : (ixReply ? (Tx.isDark ? Tx.surface2 : Tx.surface1) : ChatPalette.incomingBubble(onWallpaper: onWallpaper)));
     final liquid = Appearance.instance.liquidGlass && style != 'outline' && !highlight && !bare && !Appearance.instance.highContrast;
     // Conserva el contraste del texto cuando el fondo del chat es distinto del tema.
-    final mismatched = onWallpaper != Tx.isDark;
-    final liquidAlpha = mismatched ? .62 : .42;
+    final lightInk = bubbleFg.computeLuminance() > .5;
+    final mismatched = lightInk != onWallpaper || onWallpaper != Tx.isDark;
+    // Con letras claras sobre un fondo claro, se usa un tono más intenso para conservar la lectura.
+    final deepen = mine && !ixMine && lightInk && !onWallpaper && baseBubbleColor.computeLuminance() > .18;
+    final liquidTint = deepen ? Color.lerp(baseBubbleColor, palette.end, .7)! : baseBubbleColor;
+    final liquidAlpha = !mismatched
+        ? .34
+        : deepen
+            ? .72
+            : (ixMine ? .78 : .7);
     final bubbleColor = switch (style) {
       'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
-      _ when liquid => Tx.alpha(baseBubbleColor, liquidAlpha),
+      _ when liquid => Tx.alpha(liquidTint, liquidAlpha),
       'glass' when !highlight => Tx.alpha(mine ? palette.accent : Colors.white, mine ? .32 : (Tx.isDark ? .12 : .68)),
       _ => baseBubbleColor,
     };
@@ -523,9 +552,47 @@ class ChatBubble extends StatelessWidget {
           };
     final drawTail = style == 'classic' && !liquid && tailed && !bare && !ixMine && !ixReply;
 
+    Widget column0;
+    if (videoLayout) {
+      column0 = LayoutBuilder(builder: (context, box) {
+        final room = box.maxWidth.isFinite ? box.maxWidth : 300.0;
+        final size = chatVideoSize(chatVideoAspect(m), room.clamp(80.0, 300.0).toDouble());
+        final hasTop = content.isNotEmpty;
+        final inner = Radius.circular(style == 'sharp' ? 4 : 6);
+        final tileRadius = BorderRadius.only(
+          topLeft: hasTop ? inner : styledRadius.topLeft,
+          topRight: hasTop ? inner : styledRadius.topRight,
+          bottomLeft: mediaOnly ? styledRadius.bottomLeft : Radius.zero,
+          bottomRight: mediaOnly ? styledRadius.bottomRight : Radius.zero,
+        );
+        return SizedBox(
+          width: size.width,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            if (hasTop)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 5, 8, 4),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
+              ),
+            ChatVideoTile(message: m, size: size, radius: tileRadius, onOpen: onVideo),
+            if (!mediaOnly)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 9, 6),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                  RichBody(text, onlyLinks: true, style: Tx.body(16, color: fg, height: ixReply ? 1.42 : 1.3), linkColor: bubbleLink),
+                  if (showMeta) Padding(padding: const EdgeInsets.only(top: 2), child: Align(alignment: Alignment.centerRight, child: meta())),
+                ]),
+              ),
+          ]),
+        );
+      });
+    } else {
+      column0 = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content);
+    }
+
     Widget bubbleBox = AnimatedContainer(
       duration: const Duration(milliseconds: 280),
-      padding: bare
+      clipBehavior: videoLayout && !bare ? Clip.antiAlias : Clip.none,
+      padding: bare || videoLayout
           ? EdgeInsets.zero
           : (mediaOnly
               ? const EdgeInsets.all(3)
@@ -556,7 +623,7 @@ class ChatBubble extends StatelessWidget {
                   BoxShadow(color: Colors.black.withAlpha(Tx.isDark ? 60 : 34), blurRadius: 1, offset: const Offset(0, 1)),
               ],
             ),
-      child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
+      child: column0,
     );
     if (liquid) {
       bubbleBox = LiquidGlassPane(

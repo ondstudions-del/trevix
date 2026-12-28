@@ -1,4 +1,3 @@
-import '../editor/media_editor_screen.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -12,6 +11,7 @@ import '../../core/api.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
+import '../../core/profile_image_picker.dart';
 import '../../core/routes.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
@@ -170,11 +170,11 @@ class _PeoplePickerState extends State<_PeoplePicker> {
 
 Future<XFile?> _pickImage(BuildContext context) async {
   try {
-    final file = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 90, maxWidth: 2000);
-    if (file == null || !context.mounted) return null;
-    final edited = await editImageBeforeUpload(context, file.path);
-    if (edited == null) return null;
-    return edited == file.path ? file : XFile(edited);
+    final maxBytes = context.read<AppState>().limit('profile_image_max_bytes', 5 * 1024 * 1024);
+    return await pickGalleryImageKeepingGif(maxSide: 2000, maxBytes: maxBytes);
+  } on ApiException catch (e) {
+    if (context.mounted) toastError(context, e);
+    return null;
   } catch (_) {
     if (context.mounted) toast(context, tr('No se pudo abrir la galería. Revisa el permiso de Fotos.'), error: true);
     return null;
@@ -266,7 +266,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
               'visibility': _visibility,
               'members': usernames.join(','),
             }, files: [
-              Upload('avatar', _avatar!.path, filename: _avatar!.name)
+              await profileImageUpload('avatar', _avatar!)
             ])
           : await api.post('groups', {'title': title, 'description': _description.text.trim(), 'visibility': _visibility, 'members': usernames});
       if (!mounted) return;
@@ -399,6 +399,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
   late String _visibility = _c.group?.visibility ?? 'private';
   late String _sendPolicy = _c.group?.sendPolicy ?? 'all';
   late bool _historyVisible = _c.group?.historyVisible ?? false;
+  late bool _showActions = !(_c.group?.hideActions ?? false);
   bool _saving = false;
   String? _busyImage;
   final Map<String, String> _errors = {};
@@ -487,6 +488,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
         'visibility': _visibility,
         'send_policy': _sendPolicy,
         'history_visible': _historyVisible,
+        'hide_actions': !_showActions,
       });
       if (!mounted) return;
       _apply(res);
@@ -509,7 +511,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
         if (file == null || !mounted) return;
         setState(() => _busyImage = kind);
         try {
-          _apply(await api.upload('groups/${_c.id}/$kind', files: [Upload(kind, file.path, filename: file.name)]));
+          _apply(await api.upload('groups/${_c.id}/$kind', files: [await profileImageUpload(kind, file)]));
         } catch (e) {
           if (mounted) toastError(context, e);
         }
@@ -636,6 +638,32 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
                   value: _historyVisible && !_c.e2ee,
                   activeTrackColor: Tx.purple500,
                   onChanged: _c.e2ee ? null : (v) => setState(() => _historyVisible = v),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              decoration: BoxDecoration(color: Tx.surface2, borderRadius: BorderRadius.circular(Tx.radiusMd)),
+              child: Row(children: [
+                Icon(CupertinoIcons.info_circle_fill, size: 20, color: Tx.purple400),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('Mostrar acciones del grupo'), style: Tx.body(14.5, weight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(
+                      _showActions
+                          ? tr('El chat avisa cuando alguien entra, sale o cambia los ajustes del grupo.')
+                          : tr('Los avisos de entradas, salidas y cambios de ajustes quedan ocultos para todos.'),
+                      style: Tx.body(12.5, color: Tx.muted),
+                    ),
+                  ]),
+                ),
+                CupertinoSwitch(
+                  value: _showActions,
+                  activeTrackColor: Tx.purple500,
+                  onChanged: (v) => setState(() => _showActions = v),
                 ),
               ]),
             ),

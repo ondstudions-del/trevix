@@ -231,7 +231,7 @@ class _ProfilePhotoViewerState extends State<ProfilePhotoViewer> {
     final ctrl = EmojiEditingController(text: initial);
     return showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => TxAlertDialog(
         title: Text(title),
         content: TextField(controller: ctrl, maxLines: 4, autofocus: true, decoration: fieldDecoration(tr('Escribe aquí'))),
         actions: [

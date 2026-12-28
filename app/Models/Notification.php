@@ -15,7 +15,7 @@ use Trevix\Services\PushNotifier;
 final class Notification extends Model
 {
     /** Tipos que muestra la pestaña "Menciones". */
-    public const MENTION_TYPES = ['mention', 'reply', 'comment'];
+    public const MENTION_TYPES = ['mention', 'reply', 'comment', 'thread_reply', 'story_mention'];
 
     /** Foto de perfil/portada: ref_id = 1 avatar, 2 cover. */
     public static function notifyProfilePhoto(int $userId, int $actorId, string $type, string $kind): bool
@@ -34,7 +34,7 @@ final class Notification extends Model
              LIMIT 1",
             [$userId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId)) {
             return false;
         }
         self::execute(
@@ -61,7 +61,7 @@ final class Notification extends Model
              LIMIT 1",
             [$userId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId) || NotificationMute::has($userId, 'dismiss_user', $actorId)) {
             return false;
         }
         self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_user']);
@@ -85,12 +85,15 @@ final class Notification extends Model
         }
         $allowed = (bool) self::fetchValue(
             "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_suggestions = 1
-               AND EXISTS (SELECT 1 FROM communities c WHERE c.id = ? AND c.status = 'active' AND c.visibility = 'public')
+               AND EXISTS (SELECT 1 FROM communities c WHERE c.id = ? AND c.status = 'active' AND c.visibility = 'public' AND COALESCE(c.hidden, 0) = 0)
+               AND NOT EXISTS (SELECT 1 FROM community_members cm WHERE cm.community_id = ? AND cm.user_id = u.id)
+               AND EXISTS (SELECT 1 FROM users o WHERE o.id = ? AND o.status = 'active')
                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
              LIMIT 1",
-            [$userId, $communityId, $ownerId, $ownerId]
+            [$userId, $communityId, $communityId, $ownerId, $ownerId, $ownerId]
         );
-        if (!$allowed) {
+        if (!$allowed || $ownerId === $userId || NotificationMute::blocks($userId, $ownerId, $communityId)
+            || NotificationMute::has($userId, 'dismiss_comm', $communityId)) {
             return false;
         }
         self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_community']);
@@ -119,10 +122,13 @@ final class Notification extends Model
             "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_suggestions = 1
                AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = ? AND c.type = 'group' AND c.visibility = 'public')
                AND NOT EXISTS (SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL)
+               AND EXISTS (SELECT 1 FROM users o WHERE o.id = ? AND o.status = 'active')
+               AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
              LIMIT 1",
-            [$userId, $groupId, $groupId, $userId]
+            [$userId, $groupId, $groupId, $userId, $actorId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId) || NotificationMute::has($userId, 'group', $groupId)
+            || NotificationMute::has($userId, 'dismiss_group', $groupId)) {
             return false;
         }
         self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_group']);
@@ -150,7 +156,7 @@ final class Notification extends Model
              LIMIT 1",
             [$userId, $authorId, $authorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $authorId)) {
             return false;
         }
         self::execute('DELETE FROM notifications WHERE user_id = ? AND type = ? AND read_at IS NULL', [$userId, 'suggest_post']);
@@ -173,14 +179,14 @@ final class Notification extends Model
             return false;
         }
         $allowed = (bool) self::fetchValue(
-            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_follows = 1
-               AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.post_id = ? AND n.type IN ('new_post', 'friend_post'))
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_posts = 1
+               AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.post_id = ? AND n.actor_id = ?)
                AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.type = 'friend_post' AND n.created_at > DATE_SUB(NOW(), INTERVAL 3 HOUR))
                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
              LIMIT 1",
-            [$userId, $postId, $authorId, $authorId]
+            [$userId, $postId, $authorId, $authorId, $authorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $authorId)) {
             return false;
         }
         $created = self::execute(
@@ -194,10 +200,61 @@ final class Notification extends Model
         return true;
     }
 
-    /** Aviso de evento de grupo (añadido, solicitud, aceptado, admin). */
+    /** Historia de alguien que sigues sin la campana (máx. 1 cada 6 h por receptor). */
+    public static function notifyFriendStory(int $userId, int $authorId, int $storyId): bool
+    {
+        if ((bool) self::fetchValue(
+            "SELECT 1 FROM notifications WHERE user_id = ? AND ((type = 'friend_story' AND created_at > DATE_SUB(NOW(), INTERVAL 6 HOUR))
+               OR (actor_id = ? AND type IN ('story_mention', 'new_story') AND ref_id = ?)) LIMIT 1",
+            [$userId, $authorId, $storyId]
+        )) {
+            return false;
+        }
+        return self::notifyRef($userId, $authorId, 'friend_story', $storyId);
+    }
+
+    /**
+     * Actividad de una comunidad con límite de frecuencia por receptor y comunidad.
+     */
+    public static function notifyCommunityActivity(int $userId, int $actorId, string $type, int $communityId, ?int $postId = null, ?int $commentId = null, int $hours = 2): bool
+    {
+        if ((bool) self::fetchValue(
+            'SELECT 1 FROM notifications WHERE user_id = ? AND type = ? AND community_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL ? HOUR) LIMIT 1',
+            [$userId, $type, $communityId, $hours]
+        )) {
+            return false;
+        }
+        return self::notify($userId, $actorId, $type, $postId, $commentId, $communityId);
+    }
+
+    /** Quienes comentaron en una publicación de comunidad, del más reciente al más antiguo. @return list<int> */
+    public static function communityParticipants(int $postId, int $communityId, int $excludeId, int $limit = 20): array
+    {
+        return array_map('intval', array_column(self::fetchAll(
+            "SELECT c.user_id FROM comments c
+             JOIN community_members cm ON cm.community_id = ? AND cm.user_id = c.user_id AND cm.status = 'active'
+             WHERE c.post_id = ? AND c.user_id <> ? AND c.status = 'published'
+             GROUP BY c.user_id ORDER BY MAX(c.id) DESC LIMIT " . max(1, $limit),
+            [$communityId, $postId, $excludeId]
+        ), 'user_id'));
+    }
+
+    /** Guarda datos extra del último aviso de ese tipo. */
+    public static function setMeta(int $userId, string $type, array $meta, ?int $communityId = null): void
+    {
+        self::execute(
+            'UPDATE notifications SET meta = ? WHERE user_id = ? AND type = ? AND (? IS NULL OR community_id = ?) ORDER BY id DESC LIMIT 1',
+            [json_encode($meta, JSON_UNESCAPED_UNICODE), $userId, $type, $communityId, $communityId]
+        );
+    }
+
+    /** Aviso de evento de grupo (añadido, solicitud, aceptado, admin, moderador). */
     public static function notifyGroupEvent(int $userId, int $actorId, string $type, int $groupId): bool
     {
-        if (!in_array($type, ['group_added', 'group_request', 'group_accepted', 'group_admin'], true)
+        if (NotificationMute::has($userId, 'group', $groupId)) {
+            return false;
+        }
+        if (!in_array($type, ['group_added', 'group_request', 'group_accepted', 'group_admin', 'group_moderator'], true)
             || $userId < 1 || $actorId < 1 || $groupId < 1 || $userId === $actorId) {
             return false;
         }
@@ -222,7 +279,7 @@ final class Notification extends Model
              LIMIT 1",
             [$userId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId, $communityId)) {
             return false;
         }
         self::remove($userId, $actorId, $type, $postId, $commentId, $communityId);
@@ -272,7 +329,13 @@ final class Notification extends Model
     /** Avisos del equipo de TREVIX, sin persona que actúe: advertencias y decisiones sobre el verificado. */
     public const SYSTEM_TYPES = ['warning', 'verification_approved', 'verification_rejected', 'entity_verification_approved', 'entity_verification_rejected', 'appeal_accepted', 'appeal_rejected',
         'topup_approved', 'topup_rejected', 'withdrawal_paid', 'withdrawal_rejected', 'wallet_adjusted', 'collaborator_enabled',
-        'ad_approved', 'ad_rejected', 'ad_finished', 'oauth_app_approved', 'oauth_app_rejected'];
+        'ad_approved', 'ad_rejected', 'ad_finished', 'oauth_app_approved', 'oauth_app_rejected', 
+        'content_hidden', 'content_restored', 'content_removed', 'account_restricted', 'account_unrestricted',
+        'account_suspended', 'account_banned', 'account_restored', 'warning_revoked', 'role_changed',
+        'verified_granted', 'verified_removed', 'community_status',
+        'community_banned', 'community_unbanned', 'community_post_removed', 'group_removed',
+        'report_reviewing', 'report_resolved', 'report_dismissed', 'appeal_received', 'support_closed',
+        'announcement', 'followup'];
 
     /** Avisos de ODA-DS (ref_id = la campaña). */
     public const AD_TYPES = ['ad_approved', 'ad_rejected', 'ad_finished'];
@@ -307,19 +370,45 @@ final class Notification extends Model
     }
 
     /** $refId: la advertencia o la solicitud de verificado. Siempre llega (no depende de los ajustes de avisos). */
-    public static function notifySystem(int $userId, string $type, int $refId): void
+    public static function notifySystem(int $userId, string $type, int $refId, array $meta = [], ?int $communityId = null): void
     {
-        if (!in_array($type, self::SYSTEM_TYPES, true)) {
+        if (!in_array($type, self::SYSTEM_TYPES, true) || $userId < 1) {
             return;
         }
+        $gate = in_array($type, NotificationCatalog::FOLLOWUPS, true) ? ' AND notify_followups = 1' : '';
         $created = self::execute(
-            "INSERT INTO notifications (user_id, actor_id, type, ref_id)
-             SELECT id, NULL, ?, ? FROM users WHERE id = ? AND status = 'active'",
-            [$type, $refId, $userId]
+            "INSERT INTO notifications (user_id, actor_id, type, ref_id, community_id, meta)
+             SELECT id, NULL, ?, ?, ?, ? FROM users WHERE id = ? AND status = 'active'$gate",
+            [$type, $refId, $communityId, $meta !== [] ? json_encode($meta, JSON_UNESCAPED_UNICODE) : null, $userId]
         );
         if ($created > 0) {
             PushNotifier::user($userId);
         }
+    }
+
+    /** Suspensión o baneo: queda en la bandeja sin reenviarse por el flujo normal. */
+    public static function recordAccountBlock(int $userId, string $type, array $meta): void
+    {
+        self::execute(
+            'INSERT INTO notifications (user_id, actor_id, type, ref_id, meta, push_done) VALUES (?, NULL, ?, ?, ?, 1)',
+            [$userId, $type, $userId, json_encode($meta, JSON_UNESCAPED_UNICODE)]
+        );
+    }
+
+    /** Guarda en la bandeja un anuncio del panel que ya se envió por push. @param list<int> $userIds */
+    public static function recordAnnouncement(array $userIds, int $campaignId, array $meta): void
+    {
+        $userIds = array_values(array_unique(array_filter(array_map('intval', $userIds))));
+        if ($userIds === []) {
+            return;
+        }
+        self::execute(
+            "INSERT INTO notifications (user_id, actor_id, type, ref_id, meta, push_done)
+             SELECT u.id, NULL, 'announcement', ?, ?, 1 FROM users u
+             WHERE u.id IN (" . implode(',', array_fill(0, count($userIds), '?')) . ") AND u.status = 'active'
+               AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.type = 'announcement' AND n.ref_id = ?)",
+            array_merge([$campaignId, json_encode($meta, JSON_UNESCAPED_UNICODE)], $userIds, [$campaignId])
+        );
     }
 
     /**
@@ -359,7 +448,7 @@ final class Notification extends Model
              LIMIT 1",
             [$userId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId)) {
             return false;
         }
         self::removeRef($userId, $actorId, $type, $refId);
@@ -372,21 +461,21 @@ final class Notification extends Model
     }
 
     /**
-     * Live empezó: aviso in-app (ref_id = session_id). Sin push aquí: LiveKitNotify envía FCM livekit_live.
+     * Live empezó: aviso (ref_id = session_id) que llega al teléfono por el flujo común.
      * Sustituye el aviso live_started previo del mismo host si seguía sin leer.
      */
-    public static function insertLiveStarted(int $userId, int $actorId, int $sessionId): bool
+    public static function insertLiveStarted(int $userId, int $actorId, int $sessionId, ?int $communityId = null): bool
     {
         if ($userId === $actorId || $userId < 1 || $actorId < 1 || $sessionId < 1) {
             return false;
         }
         $allowed = (bool) self::fetchValue(
-            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_follows = 1
+            "SELECT 1 FROM users u WHERE u.id = ? AND u.status = 'active' AND u.notify_live = 1
                AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = u.id AND b.blocked_id = ?) OR (b.blocker_id = ? AND b.blocked_id = u.id))
              LIMIT 1",
             [$userId, $actorId, $actorId]
         );
-        if (!$allowed) {
+        if (!$allowed || NotificationMute::blocks($userId, $actorId, $communityId)) {
             return false;
         }
         self::execute(
@@ -394,9 +483,10 @@ final class Notification extends Model
             [$userId, $actorId, 'live_started']
         );
         self::execute(
-            'INSERT INTO notifications (user_id, actor_id, type, ref_id) VALUES (?, ?, ?, ?)',
-            [$userId, $actorId, 'live_started', $sessionId]
+            'INSERT INTO notifications (user_id, actor_id, type, ref_id, community_id) VALUES (?, ?, ?, ?, ?)',
+            [$userId, $actorId, 'live_started', $sessionId, $communityId]
         );
+        PushNotifier::user($userId);
         return true;
     }
 
@@ -432,6 +522,16 @@ final class Notification extends Model
         );
     }
 
+    public static function removeCommunityPost(int $postId): void
+    {
+        self::execute("DELETE FROM notifications WHERE post_id = ? AND type IN ('community', 'community_comment')", [$postId]);
+    }
+
+    public static function removeForGroup(int $groupId, int $actorId, string $type): void
+    {
+        self::execute('DELETE FROM notifications WHERE ref_id = ? AND actor_id = ? AND type = ?', [$groupId, $actorId, $type]);
+    }
+
     /** Al bloquear: se borran los avisos entre ambas cuentas, en los dos sentidos. */
     public static function removeBetween(int $a, int $b): void
     {
@@ -450,7 +550,23 @@ final class Notification extends Model
         );
     }
 
-    private const LIST_SQL = "SELECT n.id, n.type, n.post_id, n.comment_id, n.community_id, n.song_id, n.ref_id, n.read_at, n.created_at,
+    private const LIST_SQL = "SELECT n.id, n.type, n.post_id, n.comment_id, n.community_id, n.song_id, n.ref_id, n.read_at, n.created_at, n.meta,
+                    p.shared_post_id AS post_shared, p.event_id AS post_event, p.gif_kind AS post_gif, p.song_id AS post_song, p.life_event AS post_life,
+                    GREATEST(COALESCE(p.is_adult, 0), COALESCE(sp.is_adult, 0), IF(st.id IS NOT NULL, COALESCE(a.is_adult, 0), 0)) AS post_adult,
+                    GREATEST(COALESCE(p.spoiler, 0), COALESCE(sp.spoiler, 0)) AS post_spoiler, pvm.width AS video_w, pvm.height AS video_h,
+                    pp.post_id AS post_poll, ev.title AS post_event_title, ps.title AS post_song_title,
+                    pc.id AS post_community_id, pc.name AS post_community_name,
+                    cm.members_count AS community_members, cm.description AS community_description, cm.is_verified AS community_verified,
+                    grp.description AS group_description, grp.is_verified AS group_verified,
+                    st.media_type AS story_media, st.body AS story_body, st.is_live AS story_live,
+                    ls.status AS live_status, ls.title AS live_title, ls.is_adult AS live_adult,
+                    csa.message AS staff_alert, c.media_path AS comment_media, cgs.gift_name AS comment_gift,
+                    CASE WHEN n.type IN ('suggest_group') THEN (SELECT COUNT(*) FROM conversation_participants gp WHERE gp.conversation_id = n.ref_id AND gp.left_at IS NULL) END AS group_members,
+                    CASE WHEN n.type = 'suggest_user' THEN (SELECT COUNT(*) FROM follows mf1 JOIN follows mf2 ON mf2.follower_id = mf1.following_id
+                        WHERE mf1.follower_id = n.user_id AND mf2.following_id = n.actor_id) END AS mutual_count,
+                    CASE WHEN n.type IN ('follow', 'suggest_user') THEN EXISTS (SELECT 1 FROM follows fo WHERE fo.follower_id = n.user_id AND fo.following_id = n.actor_id) END AS actor_following,
+                    CASE WHEN n.type IN ('suggest_community', 'community_invite') THEN EXISTS (SELECT 1 FROM community_members jm WHERE jm.community_id = n.community_id AND jm.user_id = n.user_id)
+                         WHEN n.type = 'suggest_group' THEN EXISTS (SELECT 1 FROM conversation_participants jg WHERE jg.conversation_id = n.ref_id AND jg.user_id = n.user_id AND jg.left_at IS NULL) END AS joined,
                     ap.type AS appeal_type, ap.resolution_note AS appeal_note,
                     a.id AS actor_id, a.username, a.display_name, a.avatar_path, a.is_verified, a.is_private,
                     ou.username AS owner_username,
@@ -470,12 +586,15 @@ final class Notification extends Model
                     grp.title AS group_title, grp.avatar_path AS group_avatar, grp.invite_code AS group_invite_code,
                     CASE
                         WHEN n.type = 'suggest_community' THEN cm.avatar_path
-                        WHEN n.type IN ('suggest_group', 'group_added', 'group_request', 'group_accepted', 'group_admin') THEN grp.avatar_path
+                        WHEN n.type IN ('suggest_group', 'group_added', 'group_request', 'group_accepted', 'group_admin', 'group_moderator', 'group_removed') THEN grp.avatar_path
+                        WHEN n.type IN ('new_story', 'friend_story', 'story_mention', 'story_reaction') THEN IF(st.media_type = 'image', st.media_path, NULL)
+                        WHEN n.type = 'live_started' THEN NULLIF(ls.cover_url, '')
                         WHEN n.type IN ('entity_verification_approved', 'entity_verification_rejected') THEN COALESCE(evc.avatar_path, evg.avatar_path)
                         WHEN n.type IN ('verification_approved', 'verification_rejected') THEN ou.avatar_path
                         WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') AND n.ref_id = 2 THEN ou.cover_path
                         WHEN n.type IN ('profile_photo_like', 'profile_photo_comment') THEN ou.avatar_path
-                        ELSE COALESCE(pm.path, pvm.poster_path, pvm.path, sg.cover_path)
+                        ELSE COALESCE(pm.path, pvm.poster_path, ev.cover_path, IF(p.gif_kind = 'gif', p.gif_url, NULL), ps.cover_path, sg.cover_path,
+                             IF(n.type IN ('community_request', 'community_accepted', 'community_invite', 'community_joined', 'community_role', 'community_staff_alert'), cm.avatar_path, NULL))
                     END AS thumb,
                     (SELECT pm3.type FROM post_media pm3
                       WHERE pm3.post_id = COALESCE(sp.id, p.id)
@@ -513,7 +632,15 @@ final class Notification extends Model
              LEFT JOIN user_notes nt ON n.type = 'new_note' AND nt.id = n.ref_id
              LEFT JOIN xmas_gifts xg ON n.type = 'xmas_gift' AND xg.id = n.ref_id
              LEFT JOIN ad_campaigns adc ON n.type IN ('ad_approved', 'ad_rejected', 'ad_finished') AND adc.id = n.ref_id
-             LEFT JOIN conversations grp ON n.type IN ('suggest_group', 'group_added', 'group_request', 'group_accepted', 'group_admin') AND grp.id = n.ref_id";
+             LEFT JOIN conversations grp ON n.type IN ('suggest_group', 'group_added', 'group_request', 'group_accepted', 'group_admin', 'group_moderator', 'group_removed') AND grp.id = n.ref_id
+             LEFT JOIN post_polls pp ON pp.post_id = p.id
+             LEFT JOIN events ev ON ev.id = p.event_id
+             LEFT JOIN songs ps ON ps.id = p.song_id
+             LEFT JOIN communities pc ON pc.id = p.community_id
+             LEFT JOIN gift_sends cgs ON cgs.id = c.gift_send_id
+             LEFT JOIN stories st ON n.type IN ('new_story', 'friend_story', 'story_mention', 'story_reaction') AND st.id = n.ref_id
+             LEFT JOIN live_sessions ls ON n.type = 'live_started' AND ls.id = n.ref_id
+             LEFT JOIN community_staff_alerts csa ON n.type = 'community_staff_alert' AND csa.id = n.ref_id";
 
     /**
      * Avisos sin leer posteriores a $afterId, del más antiguo al más reciente (avisos del teléfono), cada uno con
@@ -524,17 +651,18 @@ final class Notification extends Model
     public static function unreadSince(int $userId, int $afterId, int $limit): array
     {
         $rows = self::fetchAll(
-            self::LIST_SQL . " WHERE n.user_id = ? AND n.id > ? AND n.read_at IS NULL AND (n.actor_id IS NULL OR a.status = 'active')
+            self::LIST_SQL . " WHERE n.user_id = ? AND n.id > ? AND n.read_at IS NULL AND n.push_done = 0 AND (n.actor_id IS NULL OR a.status = 'active')
              ORDER BY n.id ASC LIMIT " . max(1, min(50, $limit)),
             [$userId, $afterId]
         );
-        return array_map(static fn (array $r) => self::present($r) + ['link' => self::appLink($r)], $rows);
+        return array_map(static fn (array $r) => self::present($r), $rows);
     }
 
     /** Pantalla de la app para un aviso (las rutas que entiende el enlace trevix://open/...). */
     private static function appLink(array $r): string
     {
         $type = (string) $r['type'];
+        $meta = self::meta($r);
         $photoKind = ((int) ($r['ref_id'] ?? 0) === 2) ? 'cover' : 'avatar';
         return match (true) {
             in_array($type, self::WALLET_TYPES, true)             => 'wallet.php',
@@ -545,12 +673,22 @@ final class Notification extends Model
             in_array($type, self::AD_TYPES, true)                 => 'ads.php',
             in_array($type, ['profile_photo_like', 'profile_photo_comment'], true)
                 => 'profile.php?photo=' . $photoKind,
-            $type === 'suggest_user'                               => 'explore.php?tab=people',
+            in_array($type, NotificationCatalog::ACCOUNT_STATUS, true) => 'appeals.php',
+            $type === 'verification_rejected'                      => 'notifications.php?tab=verification',
+            $type === 'subscription'                               => 'wallet.php?tab=subscribers',
+            $type === 'song_approved' && !empty($r['song_id'])     => 'music.php?id=' . (int) $r['song_id'],
+            $type === 'announcement' && !empty($meta['link'])      => (string) $meta['link'],
+            $type === 'support_closed' && !empty($meta['conversation_id']) => 'messages.php?c=' . (int) $meta['conversation_id'],
+            $type === 'content_restored' && !empty($r['ref_id'])   => 'post.php?id=' . (int) $r['ref_id'],
+            $type === 'verified_granted' && !empty($r['owner_username']) => 'profile.php?u=' . rawurlencode((string) $r['owner_username']),
+            $type === 'community_status' && !empty($meta['slug'])  => 'community.php?c=' . rawurlencode((string) $meta['slug']),
+            $type === 'community_request' && !empty($r['community_slug']) => 'community.php?c=' . rawurlencode((string) $r['community_slug']) . '&tab=requests',
+            $type === 'story_reaction' && !empty($r['owner_username']) => 'stories.php?u=' . rawurlencode((string) $r['owner_username']),
             $type === 'suggest_community' && !empty($r['community_slug'])
                                                                    => 'community.php?c=' . rawurlencode((string) $r['community_slug']),
             $type === 'suggest_group' && !empty($r['group_invite_code'])
                                                                    => 'g.php?c=' . rawurlencode((string) $r['group_invite_code']),
-            in_array($type, ['group_added', 'group_request', 'group_accepted', 'group_admin'], true) && !empty($r['ref_id'])
+            in_array($type, ['group_added', 'group_request', 'group_accepted', 'group_admin', 'group_moderator'], true) && !empty($r['ref_id'])
                                                                    => 'messages.php?c=' . (int) $r['ref_id'],
             str_starts_with($type, 'entity_verification_') && !empty($r['ev_community_slug'])
                                                                    => 'community.php?c=' . rawurlencode((string) $r['ev_community_slug']),
@@ -558,11 +696,12 @@ final class Notification extends Model
                                                                    => 'messages.php?c=' . (int) $r['ev_entity_id'],
             $type === 'verification_approved' && !empty($r['owner_username'])
                                                                    => 'profile.php?u=' . rawurlencode((string) $r['owner_username']),
-            $type === 'new_story' && !empty($r['username'])       => 'stories.php?u=' . rawurlencode((string) $r['username']),
-            $type === 'live_started' && !empty($r['ref_id'])      => 'livekit-live.php?id=' . (int) $r['ref_id']
+            in_array($type, ['new_story', 'friend_story', 'story_mention'], true) && !empty($r['username']) => 'stories.php?u=' . rawurlencode((string) $r['username']),
+            $type === 'live_started' && !empty($r['ref_id']) && ($r['live_status'] ?? '') === 'active' => 'livekit-live.php?id=' . (int) $r['ref_id']
                 . (!empty($r['username']) ? '&u=' . rawurlencode((string) $r['username']) : ''),
             in_array($type, self::SONG_TYPES, true), in_array($type, self::SYSTEM_TYPES, true) => 'notifications.php',
-            $r['post_id'] !== null                                => 'post.php?id=' . (int) $r['post_id'],
+            $r['post_id'] !== null                                => 'post.php?id=' . (int) $r['post_id']
+                . ($r['comment_id'] !== null ? '&comment=' . (int) $r['comment_id'] : ''),
             !empty($r['community_slug'])                          => 'community.php?c=' . rawurlencode((string) $r['community_slug']),
             !empty($r['username'])                                => 'profile.php?u=' . rawurlencode((string) $r['username']),
             default                                               => 'notifications.php',
@@ -628,7 +767,7 @@ final class Notification extends Model
              LEFT JOIN users a ON a.id = n.actor_id
              LEFT JOIN users ou ON ou.id = n.user_id
              LEFT JOIN communities cm ON cm.id = n.community_id
-             LEFT JOIN conversations grp ON n.type IN (\'suggest_group\', \'group_added\', \'group_request\', \'group_accepted\', \'group_admin\') AND grp.id = n.ref_id
+             LEFT JOIN conversations grp ON n.type IN (\'suggest_group\', \'group_added\', \'group_request\', \'group_accepted\', \'group_admin\', \'group_moderator\', \'group_removed\') AND grp.id = n.ref_id
              LEFT JOIN entity_verification_requests evr ON n.type IN (\'entity_verification_approved\', \'entity_verification_rejected\') AND evr.id = n.ref_id
              LEFT JOIN communities evc ON evr.subject_type = \'community\' AND evc.id = evr.subject_id
              WHERE n.id = ? AND n.user_id = ? LIMIT 1',
@@ -658,9 +797,30 @@ final class Notification extends Model
     public static function rowFor(int $userId, int $id): ?array
     {
         return self::fetchOne(
-            'SELECT id, actor_id, post_id, type FROM notifications WHERE id = ? AND user_id = ? LIMIT 1',
+            'SELECT id, actor_id, post_id, comment_id, community_id, ref_id, type FROM notifications WHERE id = ? AND user_id = ? LIMIT 1',
             [$id, $userId]
         );
+    }
+
+    public static function deleteFromCommunity(int $userId, int $communityId): int
+    {
+        return self::execute('DELETE FROM notifications WHERE user_id = ? AND community_id = ? AND actor_id IS NOT NULL', [$userId, $communityId]);
+    }
+
+    public static function deleteFromGroup(int $userId, int $groupId): int
+    {
+        $types = array_values(array_diff(NotificationCatalog::GROUPS, ['group_removed']));
+        return self::execute(
+            'DELETE FROM notifications WHERE user_id = ? AND ref_id = ? AND type IN (' . implode(',', array_fill(0, count($types), '?')) . ')',
+            array_merge([$userId, $groupId], $types)
+        );
+    }
+
+    private static function meta(array $r): array
+    {
+        $raw = $r['meta'] ?? null;
+        $data = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+        return is_array($data) ? $data : [];
     }
 
     /** Devuelve cuántos avisos se marcaron. */
@@ -720,13 +880,22 @@ final class Notification extends Model
         if (in_array($n['type'] ?? '', ['story_mention', 'new_story'], true) && !empty($n['username'])) {
             return url('stories.php', ['u' => $n['username']]);
         }
-        if (($n['type'] ?? '') === 'suggest_user') {
-            return url('explore.php', ['tab' => 'people']);
+        if (in_array($n['type'] ?? '', ['account_restricted', 'account_unrestricted', 'account_suspended', 'account_banned', 'account_restored', 'warning_revoked', 'content_hidden', 'content_removed', 'appeal_received'], true)) {
+            return url('appeals.php');
+        }
+        if (($n['type'] ?? '') === 'content_restored' && !empty($n['ref_id'])) {
+            return url('post.php', ['id' => (int) $n['ref_id']]);
+        }
+        if (($n['type'] ?? '') === 'story_reaction' && !empty($n['owner_username'])) {
+            return url('stories.php', ['u' => $n['owner_username']]);
+        }
+        if (($n['type'] ?? '') === 'friend_story' && !empty($n['username'])) {
+            return url('stories.php', ['u' => $n['username']]);
         }
         if (($n['type'] ?? '') === 'suggest_group' && !empty($n['group_invite_code'])) {
             return url('g.php', ['c' => $n['group_invite_code']]);
         }
-        if (in_array($n['type'] ?? '', ['group_added', 'group_request', 'group_accepted', 'group_admin'], true) && !empty($n['ref_id'])) {
+        if (in_array($n['type'] ?? '', ['group_added', 'group_request', 'group_accepted', 'group_admin', 'group_moderator'], true) && !empty($n['ref_id'])) {
             return url('messages.php', ['c' => (int) $n['ref_id']]);
         }
         if (!empty($n['community_slug'])) {
@@ -741,30 +910,24 @@ final class Notification extends Model
         return url('notifications.php');
     }
 
-    /** Texto natural para avisos de publicación nueva (campana del perfil). */
-    private static function newPostText(array $r): string
-    {
-        $media = (string) ($r['post_media_type'] ?? '');
-        $format = (string) ($r['post_format'] ?? '');
-        $count = (int) ($r['post_media_count'] ?? 0);
-        if ($format === 'reel' || ($media === 'video' && $format === 'video')) {
-            return t('publicó un reel nuevo.');
-        }
-        return match ($media) {
-            'video' => t('publicó un video nuevo.'),
-            'image' => $count > 1 ? t('publicó fotos nuevas.') : t('publicó una foto nueva.'),
-            default => t('publicó algo nuevo.'),
-        };
-    }
-
     private static function present(array $r): array
     {
-        $isComment = in_array($r['type'], ['comment', 'reply'], true) || ($r['type'] === 'mention' && $r['comment_id'] !== null);
+        $type = (string) $r['type'];
+        $meta = self::meta($r);
+        $content = NotificationCatalog::content($r);
+        $isComment = in_array($type, ['comment', 'reply', 'thread_reply', 'comment_like', 'community_comment'], true) || ($type === 'mention' && $r['comment_id'] !== null);
+        if ($isComment && ($r['comment_body'] ?? null) === null) {
+            $r['comment_body'] = !empty($r['comment_gift'])
+                ? t('Regalo: {gift}', ['gift' => (string) $r['comment_gift']])
+                : (!empty($r['comment_media']) ? t('Foto') : null);
+        } elseif ($isComment && !empty($r['comment_media'])) {
+            $r['comment_body'] = t('Foto') . ' · ' . $r['comment_body'];
+        }
         $community = ['community' => (string) ($r['community_name'] ?? t('una comunidad'))];
         $song = ['song' => (string) ($r['song_title'] ?? t('tu canción'))];
         $money = ['amount' => \Trevix\Services\WalletService::money((int) ($r['wallet_amount'] ?? 0))];
         $adRefund = ['amount' => \Trevix\Services\WalletService::money((int) ($r['ad_refunded'] ?? 0))];
-        $text = match ($r['type']) {
+        $text = NotificationCatalog::text($type, $r, $meta, $content) ?? match ($r['type']) {
             'song_approved'      => t('aprobó tu canción «{song}»: ya está en la biblioteca de música.', $song),
             'song_rejected'      => t('no aprobó tu canción «{song}».', $song),
             'song_removed'       => t('retiró tu canción «{song}» de la biblioteca.', $song),
@@ -834,8 +997,6 @@ final class Notification extends Model
             'oauth_app_rejected' => t('no aprobó tu solicitud de app OAuth.'),
             'xmas_gift'          => t('🎁 ¡Has recibido un regalo de Navidad! Te dejó un regalo bajo tu árbol.'),
             'xmas_open'          => t('🎄 ¡ES HORA DE ABRIR TUS REGALOS! Entra a tu árbol y descubre quién te regaló.'),
-            'new_post'           => self::newPostText($r),
-            'friend_post'        => self::newPostText($r),
             'new_note'           => t('compartió una nota nueva.'),
             'new_story'          => t('subió una historia nueva.'),
             'live_started'       => t('está en vivo ahora. Entra a mirar.'),
@@ -849,7 +1010,9 @@ final class Notification extends Model
             'group_admin'        => t('te nombró administrador de «{group}».', ['group' => (string) ($r['group_title'] ?? 'TREVIX')]),
             default              => $r['actor_id'] !== null ? t('interactuó contigo.') : t('te envió un aviso.'),
         };
-        $excerpt = $isComment ? $r['comment_body'] : (in_array($r['type'], ['mention', 'new_post', 'friend_post', 'suggest_post'], true) ? $r['post_body'] : null);
+        $excerpt = $isComment ? $r['comment_body'] : (in_array($r['type'], ['mention', 'new_post', 'friend_post', 'suggest_post'], true)
+            ? (($r['post_body'] ?? null) ?: (($r['post_event_title'] ?? null) ?: ($r['post_song_title'] ?? null)))
+            : NotificationCatalog::excerpt($type, $r, $meta));
         if ($r['type'] === 'new_note') {
             $excerpt = $r['note_body'] ?? null;
         }
@@ -869,10 +1032,36 @@ final class Notification extends Model
             $excerpt = !empty($r['ad_note']) ? t('Motivo: {reason}', ['reason' => $r['ad_note']]) : null;
         }
 
-        return [
+        $entity = null;
+        if (!empty($r['ev_entity_id'])) {
+            $entity = [
+                'kind'        => (string) $r['ev_entity_type'],
+                'id'          => (int) $r['ev_entity_id'],
+                'name'        => (string) ($r['ev_entity_name'] ?? ''),
+                'avatar'      => $r['ev_entity_avatar'] ?? null,
+                'slug'        => $r['ev_community_slug'] ?? null,
+                'invite_code' => $r['ev_group_invite'] ?? null,
+                'verified'    => !empty($r['ev_entity_verified']),
+            ];
+        } elseif ($type === 'suggest_community' && !empty($r['community_id'])) {
+            $entity = [
+                'kind' => 'community', 'id' => (int) $r['community_id'], 'name' => (string) $r['community_name'],
+                'avatar' => $r['community_avatar'], 'slug' => $r['community_slug'], 'invite_code' => null,
+                'verified' => !empty($r['community_verified']),
+            ];
+        } elseif ($type === 'suggest_group' && !empty($r['group_invite_code'])) {
+            $entity = [
+                'kind' => 'group', 'id' => (int) $r['ref_id'], 'name' => (string) $r['group_title'],
+                'avatar' => $r['group_avatar'], 'slug' => null, 'invite_code' => $r['group_invite_code'],
+                'verified' => !empty($r['group_verified']),
+            ];
+        }
+        $hideActor = $entity !== null && str_starts_with($type, 'suggest_');
+        $sensitive = !empty($r['post_adult']) || !empty($r['post_spoiler']) || !empty($r['live_adult']);
+        $out = [
             'id'         => (int) $r['id'],
             'type'       => $r['type'],
-            'actor'      => $r['actor_id'] !== null ? [
+            'actor'      => $r['actor_id'] !== null && !$hideActor ? [
                 'id'           => (int) $r['actor_id'],
                 'username'     => $r['username'],
                 'display_name' => $r['display_name'],
@@ -883,15 +1072,16 @@ final class Notification extends Model
             'text'       => $text,
             'excerpt'    => $excerpt !== null && $excerpt !== '' ? mb_strimwidth(preg_replace('/\s+/u', ' ', plain_body($excerpt)), 0, 140, '…') : null,
             'thumb'      => $r['thumb'],
-            'entity'     => !empty($r['ev_entity_id']) ? [
-                'kind'        => (string) $r['ev_entity_type'],
-                'id'          => (int) $r['ev_entity_id'],
-                'name'        => (string) ($r['ev_entity_name'] ?? ''),
-                'avatar'      => $r['ev_entity_avatar'] ?? null,
-                'slug'        => $r['ev_community_slug'] ?? null,
-                'invite_code' => $r['ev_group_invite'] ?? null,
-                'verified'    => !empty($r['ev_entity_verified']),
-            ] : null,
+            'entity'     => $entity,
+            'content'    => $content,
+            'group'      => NotificationCatalog::group($type),
+            'label'      => NotificationCatalog::label($type, $content),
+            'link'       => self::appLink($r),
+            'sensitive'  => $sensitive,
+            'live_active'=> $type === 'live_started' && ($r['live_status'] ?? '') === 'active',
+            'joined'     => !empty($r['joined']),
+            'actor_following' => !empty($r['actor_following']),
+            'community_name'  => $r['community_name'] ?? $r['post_community_name'] ?? null,
             'post_id'    => $r['post_id'] !== null ? (int) $r['post_id'] : null,
             'comment_id' => $r['comment_id'] !== null ? (int) $r['comment_id'] : null,
             'community_id' => $r['community_id'] !== null ? (int) $r['community_id'] : null,
@@ -901,5 +1091,7 @@ final class Notification extends Model
             'created_at' => $r['created_at'],
             'url'        => url('notifications.php', ['open' => (int) $r['id']]),
         ];
+        $out['actions'] = NotificationCatalog::actions($out);
+        return $out;
     }
 }

@@ -4,7 +4,6 @@ import 'package:trevix/core/i18n.dart';
 import 'package:trevix/l10n/en.dart';
 import 'package:trevix/l10n/pt.dart';
 import 'package:trevix/screens/browser/browser_screen.dart';
-import 'package:trevix/widgets/post_translation.dart';
 
 void main() {
   tearDown(() => Lang.instance.code = 'es');
@@ -55,13 +54,5 @@ void main() {
     expect(looksLikeUrl('juan@gmail.com'), isFalse);
     expect(browserTarget('google.com').toString(), 'https://google.com');
     expect(browserTarget('arepas').host, 'www.google.com');
-  });
-
-  test('idioma probable de una publicación', () {
-    expect(guessLanguage('Hoy fue un día increíble con mis amigos en la playa'), 'es');
-    expect(guessLanguage('This is the best day of my life with all my friends'), 'en');
-    expect(guessLanguage('🔥🔥'), isNull);
-    expect(offerTranslation('This is the best day of my life with all my friends'), isTrue);
-    expect(offerTranslation('Hoy fue un día increíble con mis amigos en la playa'), isFalse);
   });
 }

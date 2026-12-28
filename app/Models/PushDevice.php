@@ -50,7 +50,7 @@ final class PushDevice extends Model
             return [];
         }
         return self::fetchAll(
-            "SELECT d.id, d.user_id, d.platform, d.fcm_token, d.cursor_json, COALESCE(d.locale, u.locale) AS locale
+            "SELECT d.id, d.user_id, d.platform, d.fcm_token, d.cursor_json, d.app_version, COALESCE(d.locale, u.locale) AS locale
              FROM push_devices d JOIN users u ON u.id = d.user_id AND u.status = 'active'
              WHERE d.user_id IN (" . implode(',', array_fill(0, count($userIds), '?')) . ')',
             $userIds
@@ -81,9 +81,12 @@ final class PushDevice extends Model
     }
 
     /** Teléfonos de un envío del panel, por tandas (después del id $afterId). $platform null = todos. */
-    public static function batch(?string $platform, int $afterId, int $limit, ?int $userId = null): array
+    public static function batch(?string $platform, int $afterId, int $limit, ?int $userId = null, bool $optOut = false): array
     {
         $where = ["u.status = 'active'", 'd.id > ?'];
+        if ($optOut) {
+            $where[] = 'u.notify_followups = 1';
+        }
         $params = [$afterId];
         if ($platform !== null) {
             $where[] = 'd.platform = ?';

@@ -576,11 +576,8 @@ final class LiveKitService
         if ($postId < 1) {
             return;
         }
+        // El aviso al teléfono lo envía LiveKitNotify::liveStarted.
         LiveSession::setAnnouncePostId($sessionId, $postId);
-        try {
-            \Trevix\Models\ProfileAlert::fire('new_post', $uid, $postId);
-        } catch (\Throwable) {
-        }
     }
 
     /** @param array<string, mixed> $session */

@@ -138,7 +138,7 @@ class MediaLibraryScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
               child: Row(children: [
                 if (Appearance.instance.liquidGlass)
-                  LiquidGlassPane(borderRadius: BorderRadius.circular(22), child: close)
+                  MediaGlass(radius: 22, child: close)
                 else
                   close,
                 const SizedBox(width: 10),

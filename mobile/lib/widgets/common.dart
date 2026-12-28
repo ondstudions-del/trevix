@@ -478,14 +478,15 @@ class SoftButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = color ?? Tx.text;
+    final scoped = !Tx.isDark && TxDark.isScoped(context);
+    final fg = color ?? (scoped ? TxDark.text : Tx.text);
     final liquid = Appearance.instance.liquidGlass;
     final radius = BorderRadius.circular(height / 2.6);
     final button = SizedBox(
       height: height,
       width: expand ? double.infinity : null,
       child: Material(
-        color: liquid ? Colors.transparent : Tx.surface3,
+        color: liquid ? Colors.transparent : (scoped ? TxDark.surface3 : Tx.surface3),
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: liquid ? BorderSide.none : BorderSide(color: Tx.borderStrong),
@@ -515,7 +516,15 @@ class SoftButton extends StatelessWidget {
     return LiquidGlassPress(
       compress: !liquid || expand,
       enabled: !loading && onPressed != null,
-      child: liquid ? LiquidGlass(borderRadius: radius, child: button) : button,
+      child: liquid
+          ? LiquidGlass(
+              borderRadius: radius,
+              // En listas largas basta el desenfoque; fuera de ellas, la lente completa.
+              refraction: Scrollable.maybeOf(context) == null,
+              fill: scoped ? Colors.black.withAlpha(90) : null,
+              child: button,
+            )
+          : button,
     );
   }
 }
@@ -548,12 +557,15 @@ class IconBadgeButton extends StatelessWidget {
         height: 40,
         margin: liquid ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 3),
         decoration: BoxDecoration(
-          color: liquid ? Colors.transparent : Tx.alpha(Tx.text, .06),
+          color: liquid ? Colors.transparent : Tx.alpha(TxDark.isScoped(context) ? Colors.white : Tx.text, .06),
           shape: BoxShape.circle,
-          border: liquid ? null : Border.all(color: Tx.border),
+          border: liquid ? null : Border.all(color: TxDark.isScoped(context) ? Colors.white24 : Tx.border),
         ),
         child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-          if (glyph != null) TxIcon(glyph!, size: size * .88, stroke: 2) else Icon(icon, size: size * .9, color: Tx.text),
+          if (glyph != null)
+            TxIcon(glyph!, size: size * .88, stroke: 2, color: TxDark.isScoped(context) ? TxDark.text : null)
+          else
+            Icon(icon, size: size * .9, color: TxDark.isScoped(context) ? TxDark.text : Tx.text),
           if (count > 0 && !liquid) Positioned(right: -5, top: -5, child: CountBadge(count)),
         ]),
       ),
@@ -566,7 +578,15 @@ class IconBadgeButton extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            LiquidGlass(refraction: liquidGlass, borderRadius: BorderRadius.circular(20), sigma: 5, child: button),
+            LiquidGlass(
+              refraction: liquidGlass,
+              borderRadius: BorderRadius.circular(20),
+              sigma: 5,
+              fill: TxDark.isScoped(context)
+                  ? Colors.black.withAlpha(90)
+                  : (liquidGlass ? Tx.alpha(Tx.isDark ? TxDark.surface1 : Colors.white, .14) : null),
+              child: button,
+            ),
             // El contador queda fuera del recorte circular para no cortarse.
             if (count > 0)
               Positioned(
@@ -615,6 +635,9 @@ class PillChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final liquid = !selected && Appearance.instance.liquidGlass;
+    final ink = selected
+        ? Colors.white
+        : (TxDark.isScoped(context) ? Colors.white70 : (liquid ? Tx.onGlassMuted : Tx.muted));
     final chip = GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -623,19 +646,21 @@ class PillChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
         decoration: BoxDecoration(
           gradient: selected ? Tx.brand : null,
-          color: selected || liquid ? null : Tx.surface3,
+          color: selected || liquid ? null : (TxDark.isScoped(context) ? TxDark.surface3 : Tx.surface3),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: selected || liquid ? Colors.transparent : Tx.border),
+          border: Border.all(color: selected || liquid ? Colors.transparent : (TxDark.isScoped(context) ? Colors.white24 : Tx.border)),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 15, color: selected ? Colors.white : Tx.muted), const SizedBox(width: 6)],
-          Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: selected ? Colors.white : Tx.muted)),
+          if (icon != null) ...[Icon(icon, size: 15, color: ink), const SizedBox(width: 6)],
+          Text(label, style: Tx.body(13.5, weight: FontWeight.w600, color: ink)),
         ]),
       ),
     );
     return LiquidGlassPress(
       compress: !Appearance.instance.liquidGlass,
-      child: liquid ? LiquidGlass(borderRadius: BorderRadius.circular(20), child: chip) : chip,
+      child: liquid
+          ? LiquidGlass(borderRadius: BorderRadius.circular(20), fill: TxDark.isScoped(context) ? Colors.black.withAlpha(90) : null, child: chip)
+          : chip,
     );
   }
 }
@@ -796,7 +821,22 @@ class GlassBar extends StatelessWidget implements PreferredSizeWidget {
         if (bottom != null) bottom!,
       ]),
     );
-    if (transparent || liquid) return bar;
+    if (liquid) {
+      // Un degradado suave detrás del encabezado flotante separa los controles del contenido.
+      final haze = TxDark.isScoped(context) ? Colors.black : Tx.bg;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Tx.alpha(haze, .62), Tx.alpha(haze, .22), Tx.alpha(haze, 0)],
+            stops: const [0, .65, 1],
+          ),
+        ),
+        child: LiquidGlassGroup(child: bar),
+      );
+    }
+    if (transparent) return bar;
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(

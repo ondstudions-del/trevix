@@ -70,7 +70,7 @@ class ChatMediaLibrary extends StatelessWidget {
                     icon: const Icon(CupertinoIcons.xmark, color: Colors.white, size: 24),
                   );
                   return Appearance.instance.liquidGlass
-                      ? LiquidGlassPane(borderRadius: BorderRadius.circular(22), child: close)
+                      ? MediaGlass(radius: 22, child: close)
                       : close;
                 }),
               ]),

@@ -27,6 +27,7 @@ import 'en_v608.dart';
 import 'en_v622.dart';
 import 'en_v623.dart';
 import 'en_v626.dart';
+import 'en_v627.dart';
 import 'en_wallet.dart';
 
 /// Inglés: texto en español tal como está en el código → traducción. Un archivo por área de la app.
@@ -61,4 +62,5 @@ final Map<String, String> en = {
   ...enV622,
   ...enV623,
   ...enV626,
+  ...enV627,
 };

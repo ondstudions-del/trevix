@@ -25,6 +25,7 @@ class AccountStatusScreen extends StatefulWidget {
 
 class _AccountStatusScreenState extends State<AccountStatusScreen> {
   Json? _data;
+  List<Json> _appeals = const [];
   Object? _error;
 
   @override
@@ -36,15 +37,45 @@ class _AccountStatusScreenState extends State<AccountStatusScreen> {
   Future<void> _load() async {
     try {
       final res = await api.get('me/warnings');
+      var appeals = _appeals;
+      try {
+        appeals = (await api.get('me/appeals')).list;
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _data = res.map;
+          _appeals = appeals;
           _error = null;
         });
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  Future<void> _appeal(Json w) async {
+    final message = await prompt(
+      context,
+      tr('Apelar advertencia'),
+      hint: tr('Cuéntanos por qué crees que es un error'),
+      message: asStr(w['reason']),
+      action: tr('Enviar apelación'),
+      maxLength: 1000,
+      multiline: true,
+    );
+    if (message == null || !mounted) return;
+    try {
+      final res = await api.post('me/appeals', {'warning_id': asInt(w['id']), 'message': message});
+      if (mounted) toast(context, asStr(res.map['message']));
+      await _load();
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
+  bool _canAppeal(Json w) {
+    if (asBool(w['revoked']) || !asBool(w['active'])) return false;
+    return !_appeals.any((a) => asInt(a['warning_id']) == asInt(w['id']) && asStr(a['status']) != 'rejected');
   }
 
   static const _about = {
@@ -138,7 +169,31 @@ class _AccountStatusScreenState extends State<AccountStatusScreen> {
                 if (_about.containsKey(asStr(w['about']))) tr(_about[asStr(w['about'])]!),
                 timeAgo(asDate(w['created_at'])),
                 if (asBool(w['revoked'])) tr('Retirada por el equipo') else if (asBool(w['active'])) tr('Vigente') else tr('Ya no cuenta'),
+                if (_canAppeal(w)) tr('Toca para apelar'),
               ].whereType<String>().join(' · '),
+              onTap: _canAppeal(w) ? () => _appeal(w) : null,
+            ),
+        ]),
+      if (_appeals.isNotEmpty)
+        SettingsGroup(title: tr('Tus apelaciones'), children: [
+          for (final a in _appeals)
+            SettingsRow(
+              icon: switch (asStr(a['status'])) {
+                'accepted' => CupertinoIcons.checkmark_shield_fill,
+                'rejected' => CupertinoIcons.xmark_shield_fill,
+                _ => CupertinoIcons.clock,
+              },
+              color: switch (asStr(a['status'])) { 'accepted' => Tx.success, 'rejected' => Tx.danger, _ => Tx.warning },
+              label: switch (asStr(a['status'])) {
+                'accepted' => tr('Apelación aceptada'),
+                'rejected' => tr('Apelación rechazada'),
+                _ => tr('Apelación en revisión'),
+              },
+              subtitle: [
+                asStr(a['sanction_reason']),
+                asStr(a['resolution_note']),
+                timeAgo(asDate(a['created_at'])),
+              ].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
             ),
         ]),
       SettingsGroup(children: [

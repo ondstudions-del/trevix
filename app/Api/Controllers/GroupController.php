@@ -69,6 +69,9 @@ final class GroupController extends ApiController
         if (Input::has('history_visible')) {
             $changes['history_visible'] = Input::raw('history_visible');
         }
+        if (Input::has('hide_actions')) {
+            $changes['hide_actions'] = Input::raw('hide_actions');
+        }
         if ($changes === []) {
             throw new ActionError('No hay cambios que guardar.');
         }

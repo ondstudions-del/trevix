@@ -123,62 +123,36 @@ final class LiveKitNotify
         if ($hostId < 1 || $sessionId < 1) {
             return;
         }
-        $followerIds = Follow::followerIds($hostId, 400);
-        $memberIds = [];
-        foreach (Community::activeCommunityIdsForUser($hostId) as $communityId) {
-            $memberIds = array_merge($memberIds, Community::activeMemberIds($communityId, $hostId, 200));
+        $targets = [];
+        $followers = array_map('intval', Follow::followerIds($hostId, 400));
+        $bell = \Trevix\Models\ProfileAlert::subscriberIds($hostId);
+        if (!empty($host['is_private'])) {
+            $bell = array_intersect($bell, $followers);
         }
-        $targetIds = array_values(array_unique(array_merge($followerIds, $memberIds)));
-        if ($targetIds === []) {
-            return;
+        foreach (array_merge($bell, $followers) as $uid) {
+            $targets[(int) $uid] = null;
         }
+        if (empty($host['is_private'])) {
+            foreach (Community::activeCommunityIdsForUser($hostId) as $communityId) {
+                foreach (Community::activeMemberIds($communityId, $hostId, 200) as $uid) {
+                    if (!array_key_exists($uid, $targets)) {
+                        $targets[$uid] = $communityId;
+                    }
+                }
+            }
+        }
+        $session = \Trevix\Models\LiveSession::find($sessionId);
+        $adult = !empty($session['is_adult']);
 
-        // Bandeja in-app (sin PushNotifier por fila: el aviso push va como livekit_live abajo).
-        foreach (array_slice($targetIds, 0, 500) as $uid) {
+        // Cada aviso guardado sale por PushNotifier, con las mismas reglas que el resto de avisos.
+        foreach (array_slice($targets, 0, 500, true) as $uid => $communityId) {
             try {
-                Notification::insertLiveStarted($uid, $hostId, $sessionId);
+                if ($adult && !\Trevix\Models\Post::viewerIsAdult($uid)) {
+                    continue;
+                }
+                Notification::insertLiveStarted($uid, $hostId, $sessionId, $communityId);
             } catch (\Throwable) {
             }
         }
-
-        if (!Fcm::configured()) {
-            return;
-        }
-        $devices = PushDevice::forUsers($targetIds);
-        if ($devices === []) {
-            return;
-        }
-        $name = (string) ($host['display_name'] ?: $host['username'] ?? 'Alguien');
-        $username = (string) ($host['username'] ?? '');
-        $link = 'livekit-live.php?id=' . $sessionId . '&u=' . rawurlencode($username);
-        $body = $title !== null && $title !== ''
-            ? $title
-            : 'Está en vivo ahora · Entra a mirar';
-        $messages = [];
-        foreach (array_slice($devices, 0, 400) as $i => $device) {
-            $messages['ll' . $i] = [
-                'token' => (string) $device['fcm_token'],
-                'data'  => [
-                    'type'        => 'livekit_live',
-                    'session_id'  => (string) $sessionId,
-                    'username'    => $username,
-                    'title'       => $name . ' · EN VIVO',
-                    'body'        => $body,
-                    'trevix_link' => $link,
-                ],
-                'android' => ['priority' => 'HIGH', 'ttl' => '600s'],
-                'apns'    => [
-                    'headers' => ['apns-priority' => '10', 'apns-push-type' => 'alert'],
-                    'payload' => [
-                        'aps' => [
-                            'alert' => ['title' => $name . ' · EN VIVO', 'body' => $body],
-                            'sound' => 'default',
-                        ],
-                        'trevix_link' => $link,
-                    ],
-                ],
-            ];
-        }
-        PushNotifier::record(Fcm::sendMany($messages), []);
     }
 }
