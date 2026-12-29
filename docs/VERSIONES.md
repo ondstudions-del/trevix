@@ -9,6 +9,10 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.30 (compilación de Android 249)
+- La bienvenida a UNIVERSE 6.0 tiene música, un fondo cinematográfico, cambios de color y nuevas transiciones.
+- La bienvenida incluye una demostración de Liquid Glass con un interruptor para activarlo o desactivarlo.
+
 ## UNIVERSE 6.0.29 (compilación de Android 248)
 - Bienvenida animada a TREVIX UNIVERSE 6.0 para quienes ya tenían la app instalada. Se muestra una sola vez y se puede repetir desde Ajustes › «Novedades de UNIVERSE 6.0».
 - Incluye un saludo en varios idiomas, las novedades de la versión con figuras holográficas, la despedida de OND-S y la llegada de OOODAAA, OOODAAA STUDIONS y ODA-DS.

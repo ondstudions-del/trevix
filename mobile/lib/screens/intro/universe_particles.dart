@@ -4,29 +4,70 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/brand_theme.dart';
 import '../../core/theme.dart';
 
 enum UniverseShape { dust, planet, globe, glass, feed, palette, channels, live, blur, clock, spark, play, chat, shield, waves, rings, hash }
 
+/// Cómo viajan las partículas al llegar a una figura.
+enum UniverseMove { swirl, burst, sweep, wave }
+
+/// Tonos de una escena, de claro a intenso.
+class UniverseTone {
+  const UniverseTone(this.stops, this.deep);
+
+  factory UniverseTone.of(BrandColors b) => UniverseTone([b.soft, b.mid, b.secondarySoft, b.tertiary], [b.core, b.secondary]);
+
+  static const live = UniverseTone([Tx.liveRed, Tx.liveOrange, Tx.liveRed, Tx.liveOrange], [Tx.liveRed, Tx.liveOrange]);
+  static const dim = UniverseTone([TxDark.muted, TxDark.subtle, TxDark.surface4, TxDark.subtle], [TxDark.surface4, TxDark.surface3]);
+
+  final List<Color> stops;
+  final List<Color> deep;
+
+  LinearGradient get gradient => LinearGradient(colors: stops);
+
+  static UniverseTone lerp(UniverseTone a, UniverseTone b, double t) {
+    if (t <= 0 || identical(a, b)) return a;
+    if (t >= 1) return b;
+    return UniverseTone(
+      [for (var i = 0; i < 4; i++) Color.lerp(a.stops[i], b.stops[i], t)!],
+      [for (var i = 0; i < 2; i++) Color.lerp(a.deep[i], b.deep[i], t)!],
+    );
+  }
+
+  static UniverseTone at(List<UniverseFigure> figures, double progress) {
+    final p = progress.clamp(0.0, figures.length - 1.0);
+    final i = p.floor();
+    return lerp(figures[i].tone, figures[math.min(i + 1, figures.length - 1)].tone, p - i);
+  }
+}
+
 /// Dónde y cómo se dibuja una figura. [center] va de 0 a 1 en la pantalla y [scale] es relativo al lado corto.
 class UniverseFigure {
-  const UniverseFigure(this.shape, {this.center = const Offset(.5, .3), this.scale = .34, this.opacity = 1, this.live = false, this.dim = false});
+  const UniverseFigure(this.shape, {required this.tone, this.center = const Offset(.5, .3), this.scale = .34, this.opacity = 1, this.move = UniverseMove.swirl});
 
   final UniverseShape shape;
+  final UniverseTone tone;
   final Offset center;
   final double scale;
   final double opacity;
-  final bool live;
-  final bool dim;
+  final UniverseMove move;
+}
+
+/// Pulso suave al ritmo de la música de la bienvenida (0 a 1).
+double universePulse(double seconds) {
+  final phase = (seconds * 68 / 60) % 1;
+  return math.pow(1 - phase, 3).toDouble();
 }
 
 /// Campo de partículas holográficas que se transforma entre figuras siguiendo [progress] (índice con decimales).
 class UniverseParticles extends StatelessWidget {
-  const UniverseParticles({super.key, required this.figures, required this.progress, required this.time, required this.still});
+  const UniverseParticles({super.key, required this.figures, required this.progress, required this.time, required this.beat, required this.still});
 
   final List<UniverseFigure> figures;
   final ValueListenable<double> progress;
   final ValueListenable<double> time;
+  final ValueListenable<double> beat;
   final bool still;
 
   /// Prepara una figura antes de mostrarla para que el cambio de escena no se trabe.
@@ -34,7 +75,7 @@ class UniverseParticles extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-        child: CustomPaint(size: Size.infinite, painter: _ParticlePainter(figures, progress, time, still)),
+        child: CustomPaint(size: Size.infinite, painter: _ParticlePainter(figures, progress, time, beat, still)),
       );
 }
 
@@ -274,11 +315,12 @@ Path _path(UniverseShape s) {
 }
 
 class _ParticlePainter extends CustomPainter {
-  _ParticlePainter(this.figures, this.progress, this.time, this.still) : super(repaint: Listenable.merge([progress, time]));
+  _ParticlePainter(this.figures, this.progress, this.time, this.beat, this.still) : super(repaint: Listenable.merge([progress, time]));
 
   final List<UniverseFigure> figures;
   final ValueListenable<double> progress;
   final ValueListenable<double> time;
+  final ValueListenable<double> beat;
   final bool still;
 
   static final Float32List _seed = () {
@@ -289,14 +331,14 @@ class _ParticlePainter extends CustomPainter {
   static final _counts = List.filled(10, 0);
   static final _paint = Paint()..strokeCap = StrokeCap.round;
 
-  void _project(UniverseFigure f, _Cloud c, int i, Size size, double t, Float32List out, int o) {
+  void _project(UniverseFigure f, _Cloud c, int i, Size size, double t, double pulse, Float32List out, int o) {
     final x = c.pts[i * 3], y = c.pts[i * 3 + 1], z = c.pts[i * 3 + 2];
     if (f.shape == UniverseShape.dust) {
       out[o] = (x * .5 + .5) * size.width + math.sin(t * .4 + z * 9) * 8;
       out[o + 1] = (y * .5 + .5) * size.height + math.cos(t * .3 + z * 7) * 8;
       return;
     }
-    final s = size.shortestSide * f.scale;
+    final s = size.shortestSide * f.scale * (1 + .035 * pulse);
     double px, py;
     if (c.spin) {
       final a = t * .45, ca = math.cos(a), sa = math.sin(a);
@@ -315,13 +357,6 @@ class _ParticlePainter extends CustomPainter {
     }
     out[o] = f.center.dx * size.width + px * s;
     out[o + 1] = f.center.dy * size.height + py * s;
-  }
-
-  List<Color> _tone(UniverseFigure f) {
-    if (f.live) return Tx.live.colors;
-    if (f.dim) return const [TxDark.subtle, TxDark.surface4];
-    final b = Tx.brandColors;
-    return [b.soft, b.mid, b.secondarySoft, b.tertiary];
   }
 
   static Color _at(List<Color> stops, double v) {
@@ -345,35 +380,63 @@ class _ParticlePainter extends CustomPainter {
     final fa = figures[ia], fb = figures[ib];
     final ca = _cloud(fa.shape), cb = _cloud(fb.shape);
     final t = still ? .6 : time.value;
+    final pulse = still ? 0.0 : beat.value;
     final opacity = ui.lerpDouble(fa.opacity, fb.opacity, m)!;
 
     final gx = ui.lerpDouble(fa.center.dx, fb.center.dx, m)! * size.width;
     final gy = ui.lerpDouble(fa.center.dy, fb.center.dy, m)! * size.height;
-    final ta = _tone(fa), tb = _tone(fb);
-    final glow = Color.lerp(_at(ta, .3), _at(tb, .3), m)!;
-    final radius = size.shortestSide * .75;
+    final tone = UniverseTone.lerp(fa.tone, fb.tone, m);
+    final glow = tone.stops[1];
+    final radius = size.shortestSide * (.75 + .06 * pulse);
     canvas.drawCircle(
       Offset(gx, gy),
       radius,
       Paint()
-        ..shader = RadialGradient(colors: [Tx.alpha(glow, .26 * math.max(.4, opacity)), Tx.alpha(glow, 0)])
+        ..shader = RadialGradient(colors: [Tx.alpha(glow, (.26 + .06 * pulse) * math.max(.4, opacity)), Tx.alpha(glow, 0)])
             .createShader(Rect.fromCircle(center: Offset(gx, gy), radius: radius)),
     );
     if (opacity <= .01) return;
 
+    final move = fb.move;
+    final reach = size.shortestSide;
     _counts.fillRange(0, 10, 0);
     for (var i = 0; i < _n; i++) {
-      _project(fa, ca, i, size, t, _tmp, 0);
+      _project(fa, ca, i, size, t, pulse, _tmp, 0);
       var x = _tmp[0], y = _tmp[1];
       final r = _seed[i * 3];
       if (m > 0) {
-        _project(fb, cb, i, size, t, _tmp, 2);
-        final local = ((m - r * .3) / .7).clamp(0.0, 1.0);
+        _project(fb, cb, i, size, t, pulse, _tmp, 2);
+        final tx = _tmp[2], ty = _tmp[3];
+        final r2 = _seed[i * 3 + 1], r3 = _seed[i * 3 + 2];
+        final delay = switch (move) {
+          UniverseMove.sweep => (tx / size.width).clamp(0.0, 1.0) * .4 + r * .08,
+          UniverseMove.wave => (ty / size.height).clamp(0.0, 1.0) * .4 + r * .08,
+          _ => r * .3,
+        };
+        final local = ((m - delay) / (1 - .48)).clamp(0.0, 1.0);
         final e = Curves.easeInOutCubic.transform(local);
-        final swirl = math.sin(local * math.pi) * (20 + 60 * _seed[i * 3 + 1]);
-        final ang = _seed[i * 3 + 2] * math.pi * 2;
-        x += (_tmp[2] - x) * e + math.cos(ang) * swirl;
-        y += (_tmp[3] - y) * e + math.sin(ang) * swirl;
+        final arc = math.sin(local * math.pi);
+        x += (tx - x) * e;
+        y += (ty - y) * e;
+        switch (move) {
+          case UniverseMove.swirl:
+            final ang = r3 * math.pi * 2 + local * 3;
+            final d = arc * (20 + 60 * r2);
+            x += math.cos(ang) * d;
+            y += math.sin(ang) * d;
+          case UniverseMove.burst:
+            final dx = x - gx, dy = y - gy;
+            final len = math.sqrt(dx * dx + dy * dy) + 1;
+            final d = arc * reach * (.18 + .32 * r2);
+            x += dx / len * d;
+            y += dy / len * d;
+          case UniverseMove.sweep:
+            x -= arc * reach * (.2 + .2 * r2);
+            y += arc * (r3 - .5) * 50;
+          case UniverseMove.wave:
+            y += arc * math.sin(x / reach * 9 + local * 6) * 46;
+            x += arc * (r2 - .5) * 30;
+        }
       }
       // Barrido holográfico que recorre la figura.
       final band = (x / size.width * .7 + y / size.height * .5 + t * .08 + r * .15) % 1;
@@ -385,11 +448,10 @@ class _ParticlePainter extends CustomPainter {
     final dot = (size.shortestSide / 190).clamp(1.6, 2.6);
     for (var b = 0; b < 10; b++) {
       if (_counts[b] == 0) continue;
-      final v = b / 9;
-      final color = Color.lerp(_at(ta, v), _at(tb, v), m)!;
+      final color = _at(tone.stops, b / 9);
       final pts = Float32List.sublistView(_buckets[b], 0, _counts[b] * 2);
       _paint
-        ..color = Tx.alpha(color, .12 * opacity)
+        ..color = Tx.alpha(color, (.12 + .05 * pulse) * opacity)
         ..strokeWidth = dot * 3.2;
       canvas.drawRawPoints(ui.PointMode.points, pts, _paint);
       _paint

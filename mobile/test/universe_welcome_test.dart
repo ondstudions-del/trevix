@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -14,7 +15,9 @@ import 'package:trevix/l10n/en.dart';
 import 'package:trevix/l10n/en_universe.dart';
 import 'package:trevix/l10n/pt.dart';
 import 'package:trevix/l10n/pt_universe.dart';
+import 'package:trevix/screens/intro/universe_glass_demo.dart';
 import 'package:trevix/screens/intro/universe_welcome_screen.dart';
+import 'package:trevix/widgets/common.dart';
 
 final _out = Platform.environment['TREVIX_PREVIEW'];
 
@@ -62,7 +65,7 @@ Future<GlobalKey> _show(WidgetTester tester, AppState state, {int page = 0, Size
         debugShowCheckedModeBanner: false,
         theme: _theme(still),
         builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: still), child: child!),
-        home: UniverseWelcomeScreen(key: UniqueKey(), initialPage: page),
+        home: UniverseWelcomeScreen(key: UniqueKey(), initialPage: page, music: false),
       ),
     ),
   ));
@@ -108,19 +111,22 @@ void main() {
 
   test('textos traducidos al inglés y al portugués', () {
     expect(ptUniverse.keys.toSet(), enUniverse.keys.toSet());
-    for (final t in [...UniverseWelcomeScreen.copy, 'Novedades de UNIVERSE 6.0', 'Entrar a TREVIX', 'Omitir', 'Siguiente']) {
+    for (final t in [...UniverseWelcomeScreen.copy, 'Novedades de UNIVERSE 6.0', 'Entrar a TREVIX', 'Omitir', 'Siguiente', 'Usar Liquid Glass', 'Puedes cambiarlo cuando quieras en Apariencia.', 'Activar música', 'Silenciar música']) {
       expect(en.containsKey(t), isTrue, reason: 'en: $t');
       expect(pt.containsKey(t), isTrue, reason: 'pt: $t');
     }
   });
 
   testWidgets('recorre todas las escenas y entra a TREVIX', (tester) async {
-    final fonts = _fonts();
-    _theme(false);
-    _theme(true);
-    Tx.use(TxPalette.light);
-    _theme(true);
-    Tx.use(TxPalette.dark);
+    late Map<String, String> fonts;
+    runZonedGuarded(() {
+      fonts = _fonts();
+      _theme(false);
+      _theme(true);
+      Tx.use(TxPalette.light);
+      _theme(true);
+      Tx.use(TxPalette.dark);
+    }, (_, __) {});
     await tester.runAsync(() async {
       for (final f in fonts.entries) {
         await (FontLoader(f.key)..addFont(Future.value(ByteData.sublistView(File(f.value).readAsBytesSync())))).load();
@@ -128,16 +134,17 @@ void main() {
     });
     final state = AppState()..universePending = true;
     final key = await _show(tester, state);
-    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pump(const Duration(milliseconds: 900));
     await _shot(tester, key, 'u00a');
-    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 900));
     await _shot(tester, key, 'u00');
+    await tester.pump(const Duration(milliseconds: 1000));
     for (var i = 1; i < UniverseWelcomeScreen.pageCount; i++) {
       await tester.tap(find.text('Siguiente'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      if (i == 3) await _shot(tester, key, 'morph');
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 450));
+      if (i == 2) await _shot(tester, key, 'morph');
+      await tester.pump(const Duration(milliseconds: 500));
       if (i == 13) {
         await tester.pump(const Duration(milliseconds: 1200));
         await _shot(tester, key, 'u13a');
@@ -148,9 +155,55 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'escena $i');
       await _shot(tester, key, 'u${i.toString().padLeft(2, '0')}');
     }
+    expect(Appearance.instance.liquidGlass, isTrue);
     await tester.tap(find.text('Entrar a TREVIX'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await _shot(tester, key, 'exit');
+    await tester.pump(const Duration(milliseconds: 500));
     expect(state.universePending, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('el interruptor de Liquid Glass guarda la elección', (tester) async {
+    final state = AppState()..universePending = true;
+    final key = await _show(tester, state, page: UniverseWelcomeScreen.glassPage);
+    await tester.pump(const Duration(milliseconds: 2700));
+    expect(tester.widget<TxSwitch>(find.byType(TxSwitch)).value, isTrue);
+    expect(tester.widget<UniverseGlassDemo>(find.byType(UniverseGlassDemo)).glass, isTrue);
+    await tester.tap(find.byType(TxSwitch));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(tester.widget<UniverseGlassDemo>(find.byType(UniverseGlassDemo)).glass, isFalse);
+    await _shot(tester, key, 'glass_off');
+    await tester.tap(find.byType(TxSwitch));
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(Appearance.instance.liquidGlass, isFalse, reason: 'se guarda al avanzar');
+    await tester.tap(find.text('Siguiente'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(Appearance.instance.liquidGlass, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('omitir antes no cambia Liquid Glass y la repetición respeta lo guardado', (tester) async {
+    final state = AppState()..universePending = true;
+    await _show(tester, state, still: true);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Omitir'));
+    await tester.pump();
+    expect(state.universePending, isFalse);
+    expect(Appearance.instance.liquidGlass, isFalse);
+
+    state.replayUniverseWelcome();
+    await _show(tester, state, page: UniverseWelcomeScreen.glassPage, still: true);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.widget<TxSwitch>(find.byType(TxSwitch)).value, isFalse);
+    await tester.tap(find.byType(TxSwitch));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Omitir'));
+    await tester.pump();
+    expect(Appearance.instance.liquidGlass, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 

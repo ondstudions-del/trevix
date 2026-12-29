@@ -53,6 +53,9 @@ class AppState extends ChangeNotifier {
 
   /// Bienvenida a UNIVERSE 6.0 pendiente para quien ya tenía la app instalada.
   bool universePending = false;
+
+  /// La bienvenida a UNIVERSE 6.0 se abrió otra vez desde Ajustes.
+  bool universeReplay = false;
   Me? _me;
   Json config = {};
 
@@ -191,6 +194,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> finishUniverseWelcome() async {
     universePending = false;
+    universeReplay = false;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(universeKey, 'done');
@@ -198,6 +202,7 @@ class AppState extends ChangeNotifier {
 
   void replayUniverseWelcome() {
     universePending = true;
+    universeReplay = true;
     notifyListeners();
   }
 
