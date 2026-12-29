@@ -291,10 +291,17 @@ final class Group extends Model
         if ($group === null) {
             return false;
         }
-        $files = array_column(self::fetchAll(
-            'SELECT media_path FROM messages WHERE conversation_id = ? AND media_path IS NOT NULL',
+        $files = [];
+        foreach (self::fetchAll(
+            'SELECT media_path, media_poster FROM messages WHERE conversation_id = ? AND (media_path IS NOT NULL OR media_poster IS NOT NULL)',
             [$groupId]
-        ), 'media_path');
+        ) as $row) {
+            foreach (['media_path', 'media_poster'] as $column) {
+                if (!empty($row[$column])) {
+                    $files[] = $row[$column];
+                }
+            }
+        }
         self::execute('DELETE FROM conversations WHERE id = ?', [$groupId]);
         foreach ($files as $path) {
             \Trevix\Services\MediaUpload::delete($path);

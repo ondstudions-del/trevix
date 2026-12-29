@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.31 (compilación de Android 250)
+- El creador de un grupo puede eliminarlo desde la información del chat. Antes de borrarse, el grupo pasa a revisión de TREVIX ODA-DS.
+- En el panel del equipo, «Grupos en eliminación» permite revisar el contenido y decidir: sin sanción, restricción parcial, suspensión o eliminación de las cuentas del creador, los administradores y los moderadores.
+- «Estado de la cuenta» muestra con nombres claros las funciones restringidas.
+
 ## UNIVERSE 6.0.30 (compilación de Android 249)
 - La bienvenida a UNIVERSE 6.0 tiene música, un fondo cinematográfico, cambios de color y nuevas transiciones.
 - La bienvenida incluye una demostración de Liquid Glass con un interruptor para activarlo o desactivarlo.

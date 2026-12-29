@@ -29,7 +29,7 @@ final class NotificationCatalog
             'communities' => ['community', 'community_request', 'community_accepted', 'community_invite', 'community_comment',
                 'community_joined', 'community_role', 'community_staff_alert', 'community_status', 'community_banned',
                 'community_unbanned', 'community_post_removed', 'group_added', 'group_request', 'group_accepted',
-                'group_admin', 'group_moderator', 'group_removed'],
+                'group_admin', 'group_moderator', 'group_removed', 'group_deleted'],
             'suggestions' => ['suggest_user', 'suggest_community', 'suggest_group', 'suggest_post'],
             'system'      => array_merge(Notification::SYSTEM_TYPES, Notification::SONG_TYPES, ['system', 'community_staff_alert']),
             default       => null,
@@ -240,6 +240,9 @@ final class NotificationCatalog
             'community_post_removed'=> t('te informa que retiraron tu publicación de «{community}».', $community),
             'group_moderator'       => t('te nombró moderador de «{group}».', $group),
             'group_removed'         => t('te informa que ya no formas parte de «{group}».', $group),
+            'group_deleted'         => ($meta['action'] ?? '') === 'deleted'
+                ? t('te informa que el grupo «{group}» se eliminó por completo sin sanciones.', $group)
+                : t('te informa que el creador cerró el grupo «{group}».', $group),
             'new_post', 'friend_post' => self::postText($content, (int) ($r['post_media_count'] ?? 0)),
             'new_story', 'friend_story' => match ($content) {
                 'video' => t('subió un video a su historia.'),

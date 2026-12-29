@@ -755,7 +755,7 @@ class _NotificationTile extends StatelessWidget {
         'account_banned' || 'account_suspended' || 'community_banned' => CupertinoIcons.nosign,
         'account_restricted' => CupertinoIcons.lock_fill,
         'content_hidden' || 'content_removed' || 'community_post_removed' => CupertinoIcons.eye_slash_fill,
-        'group_removed' => CupertinoIcons.person_badge_minus_fill,
+        'group_removed' || 'group_deleted' => CupertinoIcons.person_badge_minus_fill,
         'content_restored' || 'account_unrestricted' || 'account_restored' || 'warning_revoked' || 'community_unbanned' => CupertinoIcons.checkmark_shield_fill,
         'verified_granted' => CupertinoIcons.checkmark_seal_fill,
         'verified_removed' || 'oauth_app_rejected' => CupertinoIcons.xmark,
@@ -822,7 +822,7 @@ class _NotificationTile extends StatelessWidget {
         'suggest_post' || 'suggest_user' || 'suggest_community' => const [Color(0xFF8B5CF6), Color(0xFFEC4899)],
         'friend_post' => const [Tx.purple500, Tx.blue],
         'thread_reply' || 'community_comment' || 'group_moderator' || 'verified_granted' => const [Tx.blue, Tx.cyan],
-        'account_banned' || 'account_suspended' || 'account_restricted' || 'community_banned' || 'group_removed' || 'content_hidden' ||
+        'account_banned' || 'account_suspended' || 'account_restricted' || 'community_banned' || 'group_removed' || 'group_deleted' || 'content_hidden' ||
         'content_removed' || 'community_post_removed' || 'verified_removed' || 'oauth_app_rejected' =>
           const [Tx.warning, Tx.danger],
         'content_restored' || 'account_unrestricted' || 'account_restored' || 'warning_revoked' || 'community_unbanned' || 'report_resolved' ||

@@ -50,6 +50,8 @@ final class AuditLog extends Model
         'community.suspend' => 'Suspendió una comunidad',
         'community.restore' => 'Reactivó una comunidad',
         'community.delete'  => 'Eliminó una comunidad',
+        'group.review'      => 'Revisó un grupo en eliminación',
+        'group.delete'      => 'Eliminó un grupo',
         'report.reviewing'  => 'Tomó un reporte',
         'report.dismiss'    => 'Descartó reportes',
         'report.resolve'    => 'Resolvió reportes',

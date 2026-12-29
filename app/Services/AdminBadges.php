@@ -46,6 +46,14 @@ final class AdminBadges
         } catch (\Throwable) {
             // Tabla aún no migrada.
         }
+        $badges['group_deletions'] = 0;
+        if ($isAdmin) {
+            try {
+                $badges['group_deletions'] = \Trevix\Models\GroupDeletion::pendingCount();
+            } catch (\Throwable) {
+                // Tabla aún no migrada.
+            }
+        }
         if (!$isAdmin) {
             $badges['verification'] = 0;
             $badges['wallet'] = 0;

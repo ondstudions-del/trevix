@@ -18,6 +18,7 @@ use Trevix\Models\AuditLog;
 use Trevix\Models\Support;
 use Trevix\Models\Comment;
 use Trevix\Models\Follow;
+use Trevix\Models\GroupDeletion;
 use Trevix\Models\Post;
 use Trevix\Models\RateLimit;
 use Trevix\Models\Report;
@@ -28,6 +29,7 @@ use Trevix\Services\AccountDeletionService;
 use Trevix\Services\AdminBadges;
 use Trevix\Services\AppealService;
 use Trevix\Services\FollowerAdminService;
+use Trevix\Services\GroupDeletionService;
 use Trevix\Services\Guard;
 use Trevix\Services\Moderation;
 use DomainException;
@@ -320,6 +322,77 @@ final class ModerationController extends ApiController
             'total'      => AccountDeletion::pendingCount(),
             'grace_days' => AccountDeletionService::GRACE_DAYS,
         ]);
+    }
+
+    /** GET /admin/group-deletions?status=pending|resolved&page= */
+    public function groupDeletions(): never
+    {
+        $status = Request::queryIn('status', ['pending', 'resolved'], 'pending');
+        $result = GroupDeletion::list($status, $this->pageNumber(), $this->perPage());
+        Reply::ok(array_map([GroupDeletionService::class, 'summary'], $result['items']), $this->nextPage($result['hasMore']) + [
+            'pending' => GroupDeletion::pendingCount(),
+        ]);
+    }
+
+    /** GET /admin/group-deletions/{id} — grupo en revisión y su equipo. */
+    public function groupDeletion(string $id): never
+    {
+        Reply::ok(GroupDeletionService::detail($this->user(), GroupDeletionService::find((int) $id)));
+    }
+
+    /** GET /admin/group-deletions/{id}/messages?before=&media=1 — contenido del grupo en revisión. */
+    public function groupDeletionMessages(string $id): never
+    {
+        $review = GroupDeletionService::find((int) $id);
+        $before = max(0, (int) Request::query('before'));
+        $page = GroupDeletionService::messages($review, $before, Request::query('media') === '1');
+        if ($before === 0) {
+            AuditLog::record($this->uid(), 'group.review', 'group', (int) $review['group_id'], ['name' => (string) $review['title']]);
+        }
+        Reply::ok($page['messages'], ['before' => $page['before']]);
+    }
+
+    /** GET /admin/group-deletions/{id}/media/{id2} — archivo protegido o cifrado de un mensaje del grupo. */
+    public function groupDeletionMedia(string $id, string $messageId): never
+    {
+        $file = GroupDeletionService::media(GroupDeletionService::find((int) $id), (int) $messageId);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: ' . $file['mime']);
+        header('Content-Length: ' . (string) filesize($file['path']));
+        header('Cache-Control: private, no-store');
+        header('X-Content-Type-Options: nosniff');
+        readfile($file['path']);
+        if (!empty($file['temp'])) {
+            @unlink($file['path']);
+        }
+        exit;
+    }
+
+    /** POST /admin/group-deletions/{id}/resolve {decision: clean|restrict|suspend|delete, category?, reason?, parts?, hours?, days?} */
+    public function resolveGroupDeletion(string $id): never
+    {
+        $staff = $this->begin();
+        $review = GroupDeletionService::find((int) $id);
+        $decision = Input::str('decision');
+        $parts = Input::raw('parts');
+        $result = $this->domain(static fn () => GroupDeletionService::resolve(
+            $staff,
+            $review,
+            $decision,
+            Input::str('category'),
+            (string) Guard::singleLine(Input::str('reason', false), (int) Config::get('app.limits.moderation_note', 255)),
+            is_array($parts) ? array_values(array_filter($parts, 'is_string')) : [],
+            Input::int('hours'),
+            Input::int('days')
+        ));
+        $message = match (true) {
+            $decision === 'clean'  => t('Grupo eliminado sin sanciones.'),
+            $result['skipped'] > 0 => t('Grupo eliminado. Cuentas sancionadas: {n}. Omitidas: {skipped}.', ['n' => $result['sanctioned'], 'skipped' => $result['skipped']]),
+            default                => t('Grupo eliminado. Cuentas sancionadas: {n}.', ['n' => $result['sanctioned']]),
+        };
+        Reply::ok(['message' => $message] + $result);
     }
 
     /** POST /admin/users/{id}/delete {reason} — la cuenta entra en fase de eliminación (30 días). */

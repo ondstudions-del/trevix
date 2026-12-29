@@ -333,7 +333,7 @@ final class Notification extends Model
         'content_hidden', 'content_restored', 'content_removed', 'account_restricted', 'account_unrestricted',
         'account_suspended', 'account_banned', 'account_restored', 'warning_revoked', 'role_changed',
         'verified_granted', 'verified_removed', 'community_status',
-        'community_banned', 'community_unbanned', 'community_post_removed', 'group_removed',
+        'community_banned', 'community_unbanned', 'community_post_removed', 'group_removed', 'group_deleted',
         'report_reviewing', 'report_resolved', 'report_dismissed', 'appeal_received', 'support_closed',
         'announcement', 'followup', 'birthday'];
 

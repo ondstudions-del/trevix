@@ -84,6 +84,17 @@ class _AccountStatusScreenState extends State<AccountStatusScreen> {
     'message': 'Por un mensaje',
     'story': 'Por una historia',
     'community': 'Por una comunidad',
+    'group': 'Por un grupo',
+  };
+
+  static const _parts = {
+    'messages': 'enviar mensajes',
+    'posts': 'publicar',
+    'stories': 'subir historias',
+    'comments': 'comentar',
+    'gifts': 'enviar regalos',
+    'profile': 'cambiar el perfil',
+    'communities': 'unirse a grupos o comunidades',
   };
 
   @override
@@ -119,7 +130,7 @@ class _AccountStatusScreenState extends State<AccountStatusScreen> {
             Text(tr('Hasta: {until}', {'until': asStr(restriction['until_label'], asStr(restriction['until']))}), style: Tx.body(13.5, color: Tx.muted)),
             if (restriction['parts'] is List && (restriction['parts'] as List).isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text(tr('No puedes: {parts}', {'parts': (restriction['parts'] as List).join(', ')}), style: Tx.body(13, color: Tx.muted)),
+              Text(tr('No puedes: {parts}', {'parts': (restriction['parts'] as List).map((p) => tr(_parts['$p'] ?? '$p')).join(', ')}), style: Tx.body(13, color: Tx.muted)),
             ],
           ]),
         ),

@@ -321,6 +321,26 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     }
   }
 
+  Future<void> _deleteGroup() async {
+    if (!await confirm(
+      context,
+      tr('Eliminar grupo'),
+      tr('«{group}» se cerrará para todos y TREVIX ODA-DS revisará su contenido antes de eliminarlo por completo. Si incumple las normas, el creador, los administradores y los moderadores del grupo pueden recibir sanciones.', {'group': _c.title}),
+      action: tr('Eliminar grupo'),
+      destructive: true,
+    )) {
+      return;
+    }
+    try {
+      final res = await api.delete('groups/${_c.id}');
+      if (!mounted) return;
+      toast(context, '${res.map['message'] ?? tr('El grupo se cerró y está en revisión. Se eliminará por completo cuando termine.')}');
+      Navigator.of(context).pop(const ChatInfoResult(left: true));
+    } catch (e) {
+      if (mounted) toastError(context, e);
+    }
+  }
+
   Future<void> _toggleSpam() async {
     final spam = !_c.spam;
     try {
@@ -594,9 +614,18 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                   destructive: true,
                   onTap: _clearChat,
                 ),
-                if (c.isGroup)
-                  SettingsRow(icon: CupertinoIcons.square_arrow_left, color: Tx.danger, label: tr('Salir del grupo'), destructive: true, onTap: _leave)
-                else if (c.available) ...[
+                if (c.isGroup) ...[
+                  SettingsRow(icon: CupertinoIcons.square_arrow_left, color: Tx.danger, label: tr('Salir del grupo'), destructive: true, onTap: _leave),
+                  if (_g?.isOwner ?? false)
+                    SettingsRow(
+                      icon: CupertinoIcons.trash_fill,
+                      color: Tx.danger,
+                      label: tr('Eliminar grupo'),
+                      subtitle: tr('Borra el grupo y todo su contenido tras una revisión'),
+                      destructive: true,
+                      onTap: _deleteGroup,
+                    ),
+                ] else if (c.available) ...[
                   SettingsRow(
                     icon: CupertinoIcons.nosign,
                     color: Tx.danger,

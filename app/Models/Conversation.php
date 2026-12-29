@@ -645,7 +645,11 @@ final class Conversation extends Model
      */
     public static function deleteOrphans(): void
     {
-        self::execute('DELETE FROM conversations WHERE NOT EXISTS (SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id = conversations.id AND cp.left_at IS NULL)');
+        // Los grupos que esperan la revisión de su eliminación se conservan aunque ya no tengan participantes.
+        self::execute(
+            'DELETE FROM conversations WHERE NOT EXISTS (SELECT 1 FROM conversation_participants cp WHERE cp.conversation_id = conversations.id AND cp.left_at IS NULL)
+               AND NOT EXISTS (SELECT 1 FROM group_deletions gd WHERE gd.conversation_id = conversations.id)'
+        );
         foreach (self::fetchAll(
             "SELECT c.id FROM conversations c WHERE c.type = 'group'
                AND NOT EXISTS (SELECT 1 FROM conversation_participants o WHERE o.conversation_id = c.id AND o.role = 'owner' AND o.left_at IS NULL)"

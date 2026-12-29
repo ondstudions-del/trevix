@@ -15,6 +15,7 @@ import 'admin_audit_screen.dart';
 import 'admin_communities_screen.dart';
 import 'admin_content_screen.dart';
 import 'admin_deletions_screen.dart';
+import 'admin_group_deletions_screen.dart';
 import '../../widgets/tx_refresh.dart';
 import 'admin_screen.dart';
 import 'admin_settings_screen.dart';
@@ -83,6 +84,10 @@ class _TeamHubScreenState extends State<TeamHubScreen> {
         push(context, const AdminAppealsScreen());
       case TeamNative.deletions:
         push(context, const AdminDeletionsScreen());
+      case TeamNative.groupDeletions:
+        push(context, const AdminGroupDeletionsScreen()).then((_) {
+          if (mounted) _load();
+        });
       case TeamNative.support:
         push(context, const AdminSupportScreen());
       case TeamNative.wallet:

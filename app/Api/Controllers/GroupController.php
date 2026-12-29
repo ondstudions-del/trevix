@@ -11,6 +11,7 @@ use Trevix\Core\Request;
 use Trevix\Models\Conversation;
 use Trevix\Models\Group;
 use Trevix\Services\EntityVerificationService;
+use Trevix\Services\GroupDeletionService;
 use Trevix\Services\GroupService;
 
 /**
@@ -130,6 +131,14 @@ final class GroupController extends ApiController
         $uid = $this->uid();
         GroupService::removeMember($uid, GroupService::load($uid, (int) $id), (int) $userId);
         $this->respond('Quitaste a esa persona del grupo.', (int) $id);
+    }
+
+    /** DELETE /groups/{id} — el creador elimina el grupo; queda en revisión del equipo antes de borrarse. */
+    public function destroy(string $id): never
+    {
+        $uid = $this->uid();
+        GroupDeletionService::request($uid, GroupService::load($uid, (int) $id));
+        Reply::ok(['message' => 'El grupo se cerró y está en revisión. Se eliminará por completo cuando termine.', 'unread' => Conversation::unreadCount($uid)]);
     }
 
     /** DELETE /groups/{id}/membership — salir del grupo. */
