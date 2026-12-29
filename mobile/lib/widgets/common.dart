@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'tx_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation, Tolerance;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../core/api.dart';
@@ -979,43 +980,174 @@ class NotFoundState extends StatelessWidget {
   }
 }
 
-/// Interruptor con los colores de la marca.
-class TxSwitch extends StatelessWidget {
+/// Interruptor con los colores de la marca. Se toca o se arrastra.
+class TxSwitch extends StatefulWidget {
   const TxSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool>? onChanged;
 
   @override
+  State<TxSwitch> createState() => _TxSwitchState();
+}
+
+class _TxSwitchState extends State<TxSwitch> with TickerProviderStateMixin {
+  static const _width = 52.0, _height = 32.0, _pad = 3.0, _knob = 26.0;
+
+  late final AnimationController _pos = AnimationController.unbounded(vsync: this, value: widget.value ? 1 : 0);
+  late final AnimationController _press = AnimationController(vsync: this, duration: const Duration(milliseconds: 140), reverseDuration: const Duration(milliseconds: 200));
+  late final CurvedAnimation _squash = CurvedAnimation(parent: _press, curve: Curves.easeOutCubic);
+  late final Listenable _anim = Listenable.merge([_pos, _squash]);
+  int? _pointer;
+  bool _drag = false;
+
+  bool get _enabled => widget.onChanged != null;
+  double get _target => widget.value ? 1 : 0;
+
+  @override
+  void didUpdateWidget(covariant TxSwitch old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value && !_drag) _settle();
+  }
+
+  @override
+  void dispose() {
+    _squash.dispose();
+    _pos.dispose();
+    _press.dispose();
+    super.dispose();
+  }
+
+  double? _heading;
+
+  static const _spring = SpringDescription(mass: 1, stiffness: 320, damping: 19);
+
+  void _settle() {
+    if (!mounted) return;
+    final to = _target;
+    if (_heading == to && _pos.isAnimating) return;
+    _heading = to;
+    if (Appearance.motionReduced(context) || ((_pos.value - to).abs() < .001 && !_pos.isAnimating)) {
+      _pos.value = to;
+      return;
+    }
+    _pos.animateWith(SpringSimulation(_spring, _pos.value, to, _pos.velocity, tolerance: const Tolerance(distance: .002, velocity: .02)))
+        .then((_) {
+      if (mounted && !_drag && _heading == to) _pos.value = to;
+    });
+  }
+
+  void _commit(bool next) {
+    if (!_enabled) return _settle();
+    if (next != widget.value) {
+      TxHaptic.light();
+      widget.onChanged!(next);
+    }
+    // Si la pantalla no acepta el cambio, la perilla vuelve a su sitio.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_drag) _settle();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _down(PointerDownEvent e) {
+    if (!_enabled || _pointer != null) return;
+    _pointer = e.pointer;
+    if (!Appearance.motionReduced(context)) _press.forward();
+  }
+
+  void _up(PointerEvent e) {
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    _press.reverse();
+  }
+
+  void _dragStart(DragStartDetails d) {
+    _drag = true;
+    _heading = null;
+    _pos.stop();
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    final before = _pos.value >= .5;
+    _pos.value = (_pos.value + d.delta.dx / (_width - _knob - _pad * 2)).clamp(0.0, 1.0);
+    if (before != (_pos.value >= .5)) TxHaptic.tap();
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    _drag = false;
+    final v = d.primaryVelocity ?? 0;
+    _commit(v.abs() > 250 ? v > 0 : _pos.value >= .5);
+  }
+
+  void _dragCancel() {
+    if (!_drag) return;
+    _drag = false;
+    _settle();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final enabled = onChanged != null;
-    return GestureDetector(
-      onTap: enabled ? () => onChanged!(!value) : null,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 180),
-        opacity: enabled ? 1 : .5,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          width: 52,
-          height: 32,
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            gradient: value ? Tx.brand : null,
-            color: value ? null : Tx.surface4,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: AnimatedAlign(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 4, offset: const Offset(0, 1))],
+    final enabled = _enabled;
+    return Semantics(
+      toggled: widget.value,
+      enabled: enabled,
+      child: Listener(
+        onPointerDown: _down,
+        onPointerUp: _up,
+        onPointerCancel: _up,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: enabled ? () => _commit(!widget.value) : null,
+          onHorizontalDragStart: enabled ? _dragStart : null,
+          onHorizontalDragUpdate: enabled ? _dragUpdate : null,
+          onHorizontalDragEnd: enabled ? _dragEnd : null,
+          onHorizontalDragCancel: enabled ? _dragCancel : null,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: enabled ? 1 : .5,
+            child: SizedBox(
+              width: _width,
+              height: _height,
+              child: AnimatedBuilder(
+                animation: _anim,
+                builder: (context, _) {
+                  final raw = _pos.value;
+                  final t = raw.clamp(0.0, 1.0);
+                  final overshoot = raw - t;
+                  final moving = (_pos.isAnimating ? (_pos.velocity.abs() / 8).clamp(0.0, 1.0) : 0.0);
+                  final knobW = _knob + 7 * _squash.value + 4 * moving;
+                  final travel = _width - _pad * 2 - knobW;
+                  final off = TxDark.isScoped(context) ? TxDark.surface4 : Tx.surface4;
+                  return DecoratedBox(
+                    decoration: BoxDecoration(color: off, borderRadius: BorderRadius.circular(_height / 2)),
+                    child: Stack(clipBehavior: Clip.none, children: [
+                      if (t > 0)
+                        Positioned.fill(
+                          child: Opacity(
+                            opacity: Curves.easeInOut.transform(t),
+                            child: Transform.scale(
+                              scale: .94 + .06 * t,
+                              child: DecoratedBox(decoration: BoxDecoration(gradient: Tx.brand, borderRadius: BorderRadius.circular(_height / 2))),
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        left: _pad + travel * t + overshoot * 14,
+                        top: _pad,
+                        width: knobW,
+                        height: _knob,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(_knob / 2),
+                            boxShadow: [BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 4 + 3 * _squash.value, offset: const Offset(0, 1.5))],
+                          ),
+                        ),
+                      ),
+                    ]),
+                  );
+                },
               ),
             ),
           ),

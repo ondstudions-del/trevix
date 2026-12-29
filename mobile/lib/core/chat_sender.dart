@@ -205,6 +205,7 @@ class ChatSender {
         final fields = <String, String>{
           'e2ee_epoch': '$epoch',
           'ciphertext': await e2ee.seal(id, epoch, key, myId, payload),
+          if (path == null && Conversation.groupIds.contains(id)) 'content_kind': '${payload['t']}',
           if (out.replyTo != null) 'reply_to': '${out.replyTo}',
           if (out.forwarded) 'forwarded': '1',
           if (out.viewOnce) 'view_once': '1',

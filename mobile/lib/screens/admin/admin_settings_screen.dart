@@ -105,9 +105,8 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
                   color: Tx.accentSoft,
                   label: tr(asStr(e.value['label'], e.key)),
                   subtitle: asStrOrNull(e.value['hint']) != null ? tr(asStr(e.value['hint'])) : null,
-                  trailing: CupertinoSwitch(
+                  trailing: TxSwitch(
                     value: asBool(e.value['value']),
-                    activeTrackColor: Tx.accentSoft,
                     onChanged: (v) => _toggle(e.key, v),
                   ),
                 ),

@@ -184,6 +184,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     push(context, SecurityCodeScreen(conversationId: id, title: _partnerName));
   }
   bool get _isGroup => _conversation?.isGroup ?? false;
+  bool _allows(String permission) => _conversation?.allows(permission) ?? true;
+
+  /// La vista previa de enlaces se muestra según el rol de quien envió el mensaje.
+  bool _linkPreviewFor(Message m) {
+    final g = _conversation?.group;
+    if (!_isGroup || g == null || (g.permissions['link_previews'] ?? true)) return true;
+    final sender = m.isMine ? _myId : (m.senderId ?? 0);
+    return g.roleOf(sender) != 'member';
+  }
   bool get _isIxChat => !_isGroup && isIxAccount(_user?.username, supportUsername: context.read<AppState>().supportUsername);
   bool get _canWrite => _conversation?.blockedReason == null;
   ChatPalette get _palette => ChatPalette.of(_conversation?.theme);
@@ -589,7 +598,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         unawaited(_load(revalidate: true));
       } else {
         final cachedGroup = _rawConversation?['group'];
-        if (cachedGroup is Map && asBool(cachedGroup['hide_actions']) != hidden) {
+        final nextPerms = conv.group?.permissions ?? const <String, bool>{};
+        final prevPerms = cachedGroup is Map ? GroupInfo.parsePermissions(cachedGroup['permissions']) : const <String, bool>{};
+        if (cachedGroup is Map && (asBool(cachedGroup['hide_actions']) != hidden || nextPerms.entries.any((e) => prevPerms[e.key] != e.value))) {
           _rawConversation = Map<String, dynamic>.from(res.map);
           unawaited(ChatCache.saveFromApi(
             conversationId: conv.id,
@@ -612,6 +623,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Refleja en el chat abierto los cambios de acciones del grupo que llegan en el sondeo. Devuelve true si ya recargó.
   bool _syncGroupActions(Map<String, dynamic> meta) {
     final group = _conversation?.group;
+    if (group != null && meta['permissions'] is Map) {
+      final next = GroupInfo.parsePermissions(meta['permissions']);
+      if (next.entries.any((e) => group.permissions[e.key] != e.value)) {
+        setState(() {
+          group.permissions = next;
+          if (!group.allows('stickers')) _gif = null;
+        });
+      }
+    }
     if (group == null || meta['hide_actions'] == null) return false;
     final hide = asBool(meta['hide_actions']);
     final actionId = asInt(meta['group_action_id']);
@@ -1001,6 +1021,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// Galería propia de TREVIX (como en historias): fotos, videos, cámara y video.
   Future<void> _openLibrary() async {
+    final photos = _allows('photos'), videos = _allows('videos');
+    if (!photos && !videos) return;
+    if (!videos) return _pickPhoto(ImageSource.camera);
+    if (!photos) return _pickVideo(ImageSource.camera);
     final pick = await Navigator.of(context).push<GalleryPick>(
       CupertinoPageRoute(fullscreenDialog: true, builder: (_) => ChatMediaLibrary(recipient: _partnerName)),
     );
@@ -1012,6 +1036,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// Edita antes de cifrar y enviar. Conserva el comentario y la vista temporal del chat.
   Future<void> _sendChatMedia(MediaEditItem item) async {
+    if (!_allows(item.isVideo ? 'videos' : 'photos')) {
+      toast(context, item.isVideo ? tr('Los miembros de este grupo no pueden enviar videos.') : tr('Los miembros de este grupo no pueden enviar fotos.'), error: true);
+      return;
+    }
     final options = ChatMediaOptions(
       viewSeconds: _options.viewSeconds,
       stickers: context.read<AppState>().feature('gifs'),
@@ -1097,7 +1125,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickEmoji() async {
-    final allowStickers = context.read<AppState>().feature('gifs');
+    final allowStickers = context.read<AppState>().feature('gifs') && _allows('stickers');
     final pick = await pickChatKeyboard(
       context,
       pet: _pet,
@@ -1223,12 +1251,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _attachMenu() {
     final state = context.read<AppState>();
     actionSheet(context, [
-      SheetAction(tr('Cámara'), CupertinoIcons.camera, () => _pickPhoto(ImageSource.camera)),
-      SheetAction(tr('Foto de la galería'), CupertinoIcons.photo, () => _pickPhoto(ImageSource.gallery)),
-      SheetAction(tr('Grabar video'), CupertinoIcons.videocam, () => _pickVideo(ImageSource.camera)),
-      SheetAction(tr('Video de la galería'), CupertinoIcons.film, () => _pickVideo(ImageSource.gallery)),
-      if (state.feature('gifs')) SheetAction(tr('GIF y stickers'), CupertinoIcons.smiley, _pickGif),
-      SheetAction(tr('Encuesta'), CupertinoIcons.chart_bar_square, _composePoll),
+      if (_allows('photos')) ...[
+        SheetAction(tr('Cámara'), CupertinoIcons.camera, () => _pickPhoto(ImageSource.camera)),
+        SheetAction(tr('Foto de la galería'), CupertinoIcons.photo, () => _pickPhoto(ImageSource.gallery)),
+      ],
+      if (_allows('videos')) ...[
+        SheetAction(tr('Grabar video'), CupertinoIcons.videocam, () => _pickVideo(ImageSource.camera)),
+        SheetAction(tr('Video de la galería'), CupertinoIcons.film, () => _pickVideo(ImageSource.gallery)),
+      ],
+      if (state.feature('gifs') && _allows('stickers')) SheetAction(tr('GIF y stickers'), CupertinoIcons.smiley, _pickGif),
+      if (_allows('polls')) SheetAction(tr('Encuesta'), CupertinoIcons.chart_bar_square, _composePoll),
       if (!_isGroup && _user != null) SheetAction(tr('Regalo'), CupertinoIcons.gift, _sendGift),
       SheetAction(tr('Ubicación actual'), CupertinoIcons.location, _sendLocation),
     ]);
@@ -1381,7 +1413,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int get _voiceMin => context.read<AppState>().limit('voice_min_seconds', 1);
 
   Future<void> _startRecording() async {
-    if (_recording || _sending) return;
+    if (_recording || _sending || !_allows('voice')) return;
     await songPlayer.stop();
     if (!await DeviceAccess.request(Access.microphone)) {
       if (mounted) toast(context, tr('Permite el micrófono en Ajustes › TREVIX para grabar notas de voz.'), error: true);
@@ -1797,6 +1829,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             message: m,
             palette: palette,
             bubbleStyle: _conversation?.bubbleStyle ?? 'classic',
+            linkPreview: _linkPreviewFor(m),
             first: true,
             last: true,
             avatarSlot: _isGroup,
@@ -2187,7 +2220,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  bool _canEditVideo(Message m) => _id != null && _canWrite && canEditChatVideo(m);
+  bool _canEditVideo(Message m) => _id != null && _canWrite && _allows('videos') && canEditChatVideo(m);
 
   Future<Message?> _editVideo(BuildContext from, Message original) async {
     final m = _messages.where((x) => x.id == original.id).firstOrNull ?? original;
@@ -2284,9 +2317,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           Clipboard.setData(ClipboardData(text: text));
           toast(context, tr('Mensaje copiado.'));
         }),
-      if (!m.deleted) SheetAction(pinLabel, m.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, () => _pin(m, !m.pinned)),
+      if (!m.deleted && _allows('pin_messages')) SheetAction(pinLabel, m.pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin, () => _pin(m, !m.pinned)),
       if (m.isMine && !m.deleted) SheetAction(tr('Info'), CupertinoIcons.info_circle, () => push(context, MessageInfoScreen(message: m, isGroup: _isGroup))),
-      if (!m.deleted) SheetAction(tr('Personalizar reacciones rápidas'), CupertinoIcons.slider_horizontal_3, _editQuickReactions),
+      if (!m.deleted && _allows('reactions')) SheetAction(tr('Personalizar reacciones rápidas'), CupertinoIcons.slider_horizontal_3, _editQuickReactions),
       SheetAction(tr('Eliminar para mí'), CupertinoIcons.eye_slash, () => _hide(m)),
       if (_canDeleteForAll(m)) SheetAction(tr('Eliminar para todos'), CupertinoIcons.trash, () => _deleteForAll(m), destructive: true),
       if (!m.isMine && !m.deleted) SheetAction(tr('Reportar mensaje'), CupertinoIcons.flag, () => showReportSheet(context, 'message', m.id), destructive: true),
@@ -2298,10 +2331,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       previewBody: m.summary,
       mine: m.isMine,
       bubbleGradient: ixMine ? Tx.brand : null,
-      bubbleColor: m.isMine ? ChatPalette.outgoingBubble(_palette) : ChatPalette.incomingBubble(onWallpaper: false),
+      bubbleColor: m.isMine ? ChatPalette.outgoingBubble(_palette) : ChatPalette.incomingBubble(onWallpaper: false, palette: _palette),
       bubbleText: ixMine ? Colors.white : (m.isMine ? ChatPalette.outgoingForeground(_palette) : ChatPalette.incomingForeground()),
       time: m.createdAt == null ? null : chatClock12(m.createdAt),
-      reactionBar: m.deleted
+      reactionBar: m.deleted || !_allows('reactions')
           ? const []
           : [
               for (final e in _options.reactions)
@@ -2355,6 +2388,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     final remove = m.myReaction == emoji;
+    if (!remove && !_allows('reactions')) return;
     final before = (m.reactions, m.myReaction);
     HapticFeedback.lightImpact();
     setState(() => _applyReaction(m, remove ? null : emoji));
@@ -2539,7 +2573,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 Navigator.pop(ctx);
                 _jumpTo(p.id);
               },
-              trailing: IconButton(
+              trailing: !_allows('pin_messages') ? null : IconButton(
                 tooltip: tr('Quitar'),
                 icon: Icon(CupertinoIcons.pin_slash, color: Tx.muted, size: 20),
                 onPressed: () {
@@ -3157,6 +3191,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         senderRole: _isGroup && m.sender != null ? _conversation?.group?.roleOf(m.sender!.id) : null,
                         allowSave: _canShareOut,
                         bubbleStyle: _conversation?.bubbleStyle ?? 'classic',
+                        linkPreview: _linkPreviewFor(m),
                         onVideo: _openVideo,
                         avatarSlot: _isGroup || isIx,
                         ticks: !isIx,
@@ -3166,7 +3201,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         replyName: (r) => r.isMine ? tr('Tú') : (_isGroup ? r.senderName : _partnerName),
                         onAvatarTap: m.sender != null ? () => openProfile(context, m.sender!.username) : null,
                         onLongPress: () => _messageMenu(m),
-                        onDoubleTap: m.deleted || m.viewOnce != null ? null : () => _react(m, _options.reactions.isEmpty ? '❤️' : _options.reactions.first),
+                        onDoubleTap: m.deleted || m.viewOnce != null || !_allows('reactions') ? null : () => _react(m, _options.reactions.isEmpty ? '❤️' : _options.reactions.first),
                         onReplyTap: m.reply != null && m.reply!.available ? () => _jumpTo(m.reply!.id) : null,
                         onLocationTap: () {
                           final loc = m.location ?? MessageLocation.maybe(m.payload?.location);
@@ -3311,7 +3346,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     valueListenable: _input,
                     builder: (_, value, __) {
                       final hasContent = value.text.trim().isNotEmpty || _gif != null;
-                      final canRecord = !isIx && state.feature('voice_notes');
+                      final canRecord = !isIx && state.feature('voice_notes') && _allows('voice');
+                      final canCamera = !isIx && (_allows('photos') || _allows('videos'));
                       final showSend = hasContent || !canRecord;
                       return AnimatedSize(
                         duration: const Duration(milliseconds: 220),
@@ -3324,7 +3360,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               opacity: anim,
                               child: SizeTransition(sizeFactor: anim, axis: Axis.horizontal, child: child),
                             ),
-                            child: showSend || isIx
+                            child: hasContent || !canCamera || (!canRecord && _allows('voice'))
                                 ? const SizedBox(key: ValueKey('no-cam'), width: 6)
                                 : Padding(
                                     key: const ValueKey('cam'),

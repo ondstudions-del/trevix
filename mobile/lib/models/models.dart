@@ -1588,6 +1588,7 @@ class Conversation {
     final type = asStrOrNull(j['type']) ?? 'direct';
     final available = j['available'] == null ? true : asBool(j['available']);
     final isGroup = type == 'group';
+    if (isGroup) groupIds.add(asInt(j['id']));
     final lastSeenAt = asDate(j['last_seen_at']);
     final online = ChatPresence.resolveOnline(
       isGroup: isGroup,
@@ -1706,7 +1707,14 @@ class Conversation {
   final bool petActive;
   final String? petStage;
 
+  /// Conversaciones que se sabe que son grupos.
+  static final Set<int> groupIds = {};
+
   bool get isGroup => type == 'group';
+
+  /// Si quien mira puede hacer esto en el chat según los permisos del grupo.
+  bool allows(String permission) => !isGroup || (group?.allows(permission) ?? true);
+
   /// Mascota activa aunque la racha aún sea 0 días.
   bool get hasPetStreak => !isGroup && (petStage != null || petActive);
 
@@ -1744,9 +1752,29 @@ class GroupInfo {
     this.membersCount = 0,
     this.inviteUrl,
     this.inviteCode,
+    this.permissions = defaultPermissions,
   });
 
+  static const defaultPermissions = <String, bool>{
+    'photos': true,
+    'videos': true,
+    'stickers': true,
+    'voice': true,
+    'polls': true,
+    'link_previews': true,
+    'reactions': true,
+    'add_members': false,
+    'pin_messages': true,
+    'edit_info': false,
+  };
+
+  static Map<String, bool> parsePermissions(Object? raw) {
+    final saved = raw is Map ? asMap(raw) : const <String, dynamic>{};
+    return {for (final e in defaultPermissions.entries) e.key: saved.containsKey(e.key) ? asBool(saved[e.key]) : e.value};
+  }
+
   factory GroupInfo.fromJson(Json j) => GroupInfo(
+        permissions: parsePermissions(j['permissions']),
         title: asStr(j['title']),
         description: asStr(j['description']),
         avatarUrl: asStrOrNull(j['avatar_url']),
@@ -1794,6 +1822,15 @@ class GroupInfo {
   final int membersCount;
   final String? inviteUrl;
   final String? inviteCode;
+
+  /// Lo que pueden hacer los miembros sin rol.
+  Map<String, bool> permissions;
+
+  bool allows(String key) {
+    if (isAdmin) return true;
+    if (isModerator && key != 'add_members' && key != 'edit_info') return true;
+    return permissions[key] ?? defaultPermissions[key] ?? true;
+  }
 
   bool get isPublic => visibility == 'public';
   bool get isOwner => role == 'owner';

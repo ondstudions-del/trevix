@@ -67,6 +67,7 @@ class ChatBubble extends StatelessWidget {
     this.senderIsAdmin = false,
     this.senderRole,
     this.allowSave = true,
+    this.linkPreview = true,
     this.bubbleStyle = 'classic',
     this.onVideo,
   });
@@ -76,6 +77,7 @@ class ChatBubble extends StatelessWidget {
 
   /// false en los grupos privados para quien no es administrador: no se guardan las fotos en el teléfono.
   final bool allowSave;
+  final bool linkPreview;
 
   /// Palomitas de estado (solo mensajes propios): una gris enviada, dos cian leído.
   final bool ticks;
@@ -446,7 +448,7 @@ class ChatBubble extends StatelessWidget {
         photoLike = mediaOnly;
         bare = mediaOnly && head.isEmpty;
         metaInline = !mediaOnly;
-      } else if (content.isEmpty && !emojiOnly && !m.isStoryReaction) {
+      } else if (linkPreview && content.isEmpty && !emojiOnly && !m.isStoryReaction) {
         if (LinkPreviewCard.firstUrl(caption) case final link?) {
           content.add(SizedBox(width: 250, child: LinkPreviewCard(url: link, compact: true, onDark: darkBubble)));
         }
@@ -524,7 +526,7 @@ class ChatBubble extends StatelessWidget {
         ? Tx.alpha(palette.accent, mine ? .72 : .28)
         : (mine
             ? ChatPalette.outgoingBubble(palette)
-            : (ixReply ? (Tx.isDark ? Tx.surface2 : Tx.surface1) : ChatPalette.incomingBubble(onWallpaper: onWallpaper)));
+            : (ixReply ? (Tx.isDark ? Tx.surface2 : Tx.surface1) : ChatPalette.incomingBubble(onWallpaper: onWallpaper, palette: palette)));
     final liquid = Appearance.instance.liquidGlass && style != 'outline' && !highlight && !bare && !Appearance.instance.highContrast;
     // Conserva el contraste del texto cuando el fondo del chat es distinto del tema.
     final lightInk = bubbleFg.computeLuminance() > .5;
@@ -532,11 +534,13 @@ class ChatBubble extends StatelessWidget {
     // Con letras claras sobre un fondo claro, se usa un tono más intenso para conservar la lectura.
     final deepen = mine && !ixMine && lightInk && !onWallpaper && baseBubbleColor.computeLuminance() > .18;
     final liquidTint = deepen ? Color.lerp(baseBubbleColor, palette.end, .7)! : baseBubbleColor;
-    final liquidAlpha = !mismatched
+    final baseAlpha = !mismatched
         ? .34
         : deepen
             ? .72
             : (ixMine ? .78 : .7);
+    final shift = Appearance.instance.glassShift;
+    final liquidAlpha = shift < 0 ? baseAlpha + (.95 - baseAlpha) * -shift : baseAlpha * (1 - (mismatched ? .12 : .3) * shift);
     final bubbleColor = switch (style) {
       'outline' when !highlight => Tx.alpha(mine ? palette.accent : (Tx.isDark ? Tx.surface3 : Colors.white), mine ? .12 : .70),
       _ when liquid => Tx.alpha(liquidTint, liquidAlpha),

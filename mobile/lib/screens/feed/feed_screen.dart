@@ -25,6 +25,7 @@ import '../../widgets/logo.dart';
 import '../../widgets/paged_view.dart';
 import '../../widgets/feed_follow_suggestions.dart';
 import '../../widgets/feed_recommended_rail.dart';
+import '../../widgets/group_invite_card.dart';
 import '../../widgets/link_preview.dart';
 import '../../widgets/media.dart';
 import '../../widgets/post_card.dart';
@@ -128,7 +129,10 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
           MediaGallery.prefetch(context, m);
         }
       }
-      if (post.media.isEmpty && post.shared == null && YouTubeCard.extractId(post.body) == null) {
+      final group = post.shared == null ? GroupInviteCard.extractCode(post.body) : null;
+      if (group != null) {
+        unawaited(GroupInviteCard.load(group));
+      } else if (post.media.isEmpty && post.shared == null && YouTubeCard.extractId(post.body) == null) {
         final link = LinkPreviewCard.firstUrl(post.body);
         if (link != null) unawaited(LinkPreviewCard.load(link));
       }

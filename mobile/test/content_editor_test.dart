@@ -21,6 +21,7 @@ import 'package:trevix/screens/editor/media_editor_screen.dart';
 import 'package:trevix/screens/editor/media_library_screen.dart';
 import 'package:trevix/screens/post/composer_screen.dart';
 import 'package:trevix/screens/stories/story_collage.dart';
+import 'package:trevix/widgets/common.dart';
 import 'package:trevix/widgets/liquid_glass.dart';
 import 'package:trevix/widgets/media_gallery.dart';
 import 'package:trevix/widgets/particle_reveal.dart';
@@ -146,8 +147,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.text(tr('Opciones de la publicación')), findsOneWidget);
-        await tester.ensureVisible(find.byType(CupertinoSwitch).first);
-        await tester.tap(find.byType(CupertinoSwitch).first);
+        await tester.ensureVisible(find.byType(TxSwitch).first);
+        await tester.tap(find.byType(TxSwitch).first);
         await tester.pump();
         Navigator.of(tester.element(find.text(tr('Opciones de la publicación')))).pop();
         await tester.pump();

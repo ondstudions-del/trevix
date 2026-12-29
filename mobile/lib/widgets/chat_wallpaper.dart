@@ -1,8 +1,10 @@
 import 'dart:math' as math;
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../core/appearance.dart';
+import '../core/device_tilt.dart';
 import '../core/theme.dart';
+import 'chat_wallpaper_scenes.dart';
 
 enum _ChatPattern { hearts, stars, bubbles, pride }
 
@@ -63,6 +65,7 @@ class ChatWallpaper extends StatelessWidget {
   static bool usesLightForeground(String name) {
     final key = resolve(name);
     if (key == 'default') return Tx.isDark;
+    if (WallpaperScene.all[key] case final scene?) return !scene.light;
     return !_lightWallpapers.contains(key);
   }
 
@@ -80,12 +83,42 @@ class ChatWallpaper extends StatelessWidget {
     );
   }
 
+  /// Imagen fija del fondo para las miniaturas del selector.
+  static Widget thumbnail(String name) {
+    final key = resolve(name);
+    if (WallpaperScene.all[key] case final scene?) return scene.paint(compact: true);
+    if (_assets[key] case final asset?) return _imageFill(asset, compact: true);
+    final colors = key == 'default' ? _defaultGradient() : _gradients[key];
+    if (colors == null) return ColoredBox(color: Tx.bg);
+    final kind = key == 'default' ? _ChatPattern.stars : _pattern[key];
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors)),
+      child: Stack(fit: StackFit.expand, children: [
+        if (kind == _ChatPattern.pride)
+          DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: _FancyPatternPainter._prideColors.map((c) => Tx.alpha(c, .6)).toList()))),
+        if (kind != null) CustomPaint(painter: _FancyPatternPainter(kind, spacing: 22, compact: true)),
+      ]),
+    );
+  }
+
   /// Muestra pequeña para el selector de fondos.
   static Widget swatch(String name, {double size = 64, bool selected = false}) {
     final key = resolve(name);
     final asset = _assets[key];
     final colors = _gradients[key];
     final kind = _pattern[key];
+    if (WallpaperScene.all[key] case final scene?) {
+      return Container(
+        width: size,
+        height: size * 1.4,
+        padding: EdgeInsets.all(selected ? 3 : 1),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: selected ? Tx.accent : Tx.border,
+        ),
+        child: ClipRRect(borderRadius: BorderRadius.circular(11), child: scene.paint(compact: true)),
+      );
+    }
     return Container(
       width: size,
       height: size * 1.4,
@@ -131,59 +164,149 @@ class ChatWallpaper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = resolve(name);
+    if (WallpaperScene.all[key] case final scene?) {
+      return Stack(fit: StackFit.expand, children: [
+        if (scene.depth)
+          _TiltMotion(builder: (tilt) => scene.paint(tilt: tilt))
+        else
+          _Parallax(child: scene.paint()),
+        child,
+      ]);
+    }
+    final Widget background;
     if (key == 'default') {
       final veil = Tx.isDark ? .2 : .1;
-      return DecoratedBox(
+      background = DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: _defaultGradient()),
         ),
         child: Stack(fit: StackFit.expand, children: [
           ColoredBox(color: Tx.alpha(Tx.isDark ? Colors.black : Colors.white, veil)),
-          IgnorePointer(child: CustomPaint(painter: _FancyPatternPainter(_ChatPattern.stars, spacing: Tx.isDark ? 54 : 68))),
-          child,
+          CustomPaint(painter: _FancyPatternPainter(_ChatPattern.stars, spacing: Tx.isDark ? 54 : 68)),
         ]),
       );
-    }
+    } else {
+      final asset = _assets[key];
+      final colors = _gradients[key];
+      if (asset == null && colors == null) return child;
 
-    final asset = _assets[key];
-    final colors = _gradients[key];
-    if (asset == null && colors == null) return child;
+      final kind = _pattern[key];
+      final light = _lightWallpapers.contains(key);
+      final veil = asset != null ? .18 : (Tx.isDark ? .42 : .28);
 
-    final kind = _pattern[key];
-    final light = _lightWallpapers.contains(key);
-    final veil = asset != null ? .18 : (Tx.isDark ? .42 : .28);
-
-    if (asset != null) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          image: DecorationImage(image: AssetImage(asset), fit: BoxFit.cover),
-        ),
-        child: Stack(fit: StackFit.expand, children: [
-          ColoredBox(color: Tx.alpha(light ? Colors.white : Colors.black, veil)),
-          child,
-        ]),
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors!),
-      ),
-      child: Stack(fit: StackFit.expand, children: [
-        if (key == 'pride')
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment(-1.2, -1),
-                end: Alignment(1.2, 1),
-                colors: [Color(0x99E40303), Color(0x99FF8C00), Color(0x99FFED00), Color(0x99008026), Color(0x9924408E), Color(0x99732982)],
-              ),
-            ),
+      if (asset != null) {
+        background = DecoratedBox(
+          decoration: BoxDecoration(
+            image: DecorationImage(image: AssetImage(asset), fit: BoxFit.cover),
           ),
-        ColoredBox(color: Tx.alpha(light ? Colors.white : Tx.bg, light ? .15 : veil)),
-        if (kind != null) IgnorePointer(child: CustomPaint(painter: _FancyPatternPainter(kind))),
-        child,
-      ]),
+          child: ColoredBox(color: Tx.alpha(light ? Colors.white : Colors.black, veil)),
+        );
+      } else {
+        background = DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors!),
+          ),
+          child: Stack(fit: StackFit.expand, children: [
+            if (key == 'pride')
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment(-1.2, -1),
+                    end: Alignment(1.2, 1),
+                    colors: [Color(0x99E40303), Color(0x99FF8C00), Color(0x99FFED00), Color(0x99008026), Color(0x9924408E), Color(0x99732982)],
+                  ),
+                ),
+              ),
+            ColoredBox(color: Tx.alpha(light ? Colors.white : Tx.bg, light ? .15 : veil)),
+            if (kind != null) CustomPaint(painter: _FancyPatternPainter(kind)),
+          ]),
+        );
+      }
+    }
+    return Stack(fit: StackFit.expand, children: [_Parallax(child: background), child]);
+  }
+}
+
+/// Escucha el movimiento del teléfono solo mientras el fondo está a la vista.
+class _TiltMotion extends StatefulWidget {
+  const _TiltMotion({required this.builder});
+
+  final Widget Function(DeviceTilt? tilt) builder;
+
+  @override
+  State<_TiltMotion> createState() => _TiltMotionState();
+}
+
+class _TiltMotionState extends State<_TiltMotion> with WidgetsBindingObserver {
+  final DeviceTilt _tilt = DeviceTilt();
+  bool _active = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _active = !Appearance.motionReduced(context) && TickerMode.valuesOf(context).enabled;
+    _sync();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _sync(state);
+
+  void _sync([AppLifecycleState? state]) {
+    state ??= WidgetsBinding.instance.lifecycleState;
+    if (_active && (state == null || state == AppLifecycleState.resumed)) {
+      _tilt.start();
+    } else {
+      _tilt.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tilt.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: RepaintBoundary(
+          child: ClipRect(child: widget.builder(Appearance.motionReduced(context) ? null : _tilt)),
+        ),
+      );
+}
+
+/// Desplaza el fondo unos pocos píxeles al mover el teléfono.
+class _Parallax extends StatelessWidget {
+  const _Parallax({required this.child});
+
+  final Widget child;
+  static const double _room = 16;
+
+  @override
+  Widget build(BuildContext context) {
+    final layer = RepaintBoundary(child: child);
+    return _TiltMotion(
+      builder: (tilt) {
+        if (tilt == null) return layer;
+        return LayoutBuilder(builder: (_, box) {
+          final big = SizedBox(width: box.maxWidth + _room * 2, height: box.maxHeight + _room * 2, child: layer);
+          return ValueListenableBuilder<Offset>(
+            valueListenable: tilt,
+            builder: (_, v, moved) => Transform.translate(offset: Offset(v.dx * _room * .8, v.dy * _room * .6), child: moved),
+            child: OverflowBox(
+              maxWidth: box.maxWidth + _room * 2,
+              maxHeight: box.maxHeight + _room * 2,
+              child: big,
+            ),
+          );
+        });
+      },
     );
   }
 }

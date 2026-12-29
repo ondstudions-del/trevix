@@ -74,6 +74,7 @@ return [
     ['GET',    'me/push',                            [Push::class, 'poll'],                        'user'],
     ['POST',   'me/push/devices',                    [Push::class, 'register'],                    'user'],
     ['DELETE', 'me/push/devices',                    [Push::class, 'unregister'],                  'user'],
+    ['GET',    'me/birthday/{id}',                   [Push::class, 'birthday'],                    'user'],
     ['POST',   'me/avatar',                          [Me::class, 'uploadImage', 'avatar'],         'user'],
     ['DELETE', 'me/avatar',                          [Me::class, 'deleteImage', 'avatar'],         'user'],
     ['POST',   'me/cover',                           [Me::class, 'uploadImage', 'cover'],          'user'],

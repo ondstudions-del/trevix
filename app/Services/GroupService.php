@@ -47,6 +47,41 @@ final class GroupService
         }
     }
 
+    /** Permisos ya normalizados venga el grupo de Group::find o de Conversation::findFor. */
+    public static function permissionsOf(array $group): array
+    {
+        $p = $group['permissions'] ?? null;
+        return is_array($p) ? $p : Group::permissions($group['member_permissions'] ?? null);
+    }
+
+    /** Motivo por el que el rol no puede hacer $key, o null si puede. */
+    public static function denial(array $group, ?string $role, ?string $key): ?string
+    {
+        if ($key === null || Group::allows(self::permissionsOf($group), $role, $key)) {
+            return null;
+        }
+        return t(match ($key) {
+            'photos'       => 'Los miembros de este grupo no pueden enviar fotos.',
+            'videos'       => 'Los miembros de este grupo no pueden enviar videos.',
+            'stickers'     => 'Los miembros de este grupo no pueden enviar stickers ni GIF.',
+            'voice'        => 'Los miembros de este grupo no pueden enviar mensajes de voz.',
+            'polls'        => 'Los miembros de este grupo no pueden crear encuestas.',
+            'reactions'    => 'Los miembros de este grupo no pueden reaccionar.',
+            'add_members'  => 'Solo los administradores pueden añadir usuarios a este grupo.',
+            'pin_messages' => 'Los miembros de este grupo no pueden fijar mensajes.',
+            'edit_info'    => 'Solo los administradores pueden editar la información de este grupo.',
+            default        => 'No tienes permiso para hacer esto en el grupo.',
+        });
+    }
+
+    public static function requirePermission(array $group, ?string $role, ?string $key): void
+    {
+        $reason = self::denial($group, $role, $key);
+        if ($reason !== null) {
+            throw new ActionError($reason, 403);
+        }
+    }
+
     private static function moderatorOrManager(array $group): void
     {
         if (!Group::canModerate($group['viewer_role'])) {
@@ -168,10 +203,33 @@ final class GroupService
      */
     public static function update(int $uid, array $group, array $changes): string
     {
-        self::manager($group);
+        if (array_diff(array_keys($changes), ['title', 'description']) === []) {
+            self::requirePermission($group, $group['viewer_role'], 'edit_info');
+        } else {
+            self::manager($group);
+        }
         $groupId = (int) $group['id'];
         $fields = [];
         $notices = [];
+        if (array_key_exists('permissions', $changes)) {
+            $incoming = is_string($changes['permissions']) ? json_decode($changes['permissions'], true) : $changes['permissions'];
+            if (!is_array($incoming)) {
+                throw ActionError::field('permissions', 'Revisa los permisos del grupo.');
+            }
+            if (array_key_exists('messages', $incoming)) {
+                $changes['send_policy'] = filter_var($incoming['messages'], FILTER_VALIDATE_BOOLEAN) ? 'all' : 'admins';
+            }
+            $current = self::permissionsOf($group);
+            $next = $current;
+            foreach ($current as $key => $value) {
+                if (array_key_exists($key, $incoming)) {
+                    $next[$key] = filter_var($incoming[$key], FILTER_VALIDATE_BOOLEAN);
+                }
+            }
+            if ($next !== $current) {
+                $fields['member_permissions'] = json_encode($next);
+            }
+        }
         if (array_key_exists('title', $changes)) {
             $title = self::title((string) $changes['title']);
             if ($title !== $group['title']) {
@@ -260,7 +318,7 @@ final class GroupService
     /** Foto («avatar») o portada («cover») del grupo; $remove la quita. */
     public static function image(int $uid, array $group, string $kind, bool $remove): string
     {
-        self::manager($group);
+        self::requirePermission($group, $group['viewer_role'], 'edit_info');
         $column = $kind === 'cover' ? 'cover_path' : 'avatar_path';
         $old = $group[$column];
         $path = null;
@@ -286,14 +344,14 @@ final class GroupService
     }
 
     /**
-     * Añade personas (solo administradores).
+     * Añade personas (administradores y, si el grupo lo permite, los demás miembros).
      *
      * @param list<string> $usernames
      * @return array{added: list<string>, failed: array<string, string>}
      */
     public static function addMembers(int $uid, array $group, array $usernames): array
     {
-        self::manager($group);
+        self::requirePermission($group, $group['viewer_role'], 'add_members');
         $groupId = (int) $group['id'];
         $people = self::candidates($uid, $usernames, $groupId);
         if ($people['ok'] === []) {

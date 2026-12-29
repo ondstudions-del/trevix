@@ -40,6 +40,17 @@ class Appearance extends ChangeNotifier {
   /// Liquid glass en toda la app: botones, secciones, acciones, barras y hojas. En iOS viene activo; en Android, apagado.
   bool liquidGlass = defaultTargetPlatform == TargetPlatform.iOS;
 
+  /// Transparencia del liquid glass: 0 esmerilado, 1 lo más claro.
+  static const defaultGlassClarity = .6;
+  double glassClarity = defaultGlassClarity;
+
+  /// -1 (esmerilado) a 1 (más transparente); 0 es el aspecto original.
+  double get glassShift => shiftOf(glassClarity);
+
+  static double shiftOf(double clarity) => clarity >= defaultGlassClarity
+      ? (clarity - defaultGlassClarity) / (1 - defaultGlassClarity)
+      : (clarity - defaultGlassClarity) / defaultGlassClarity;
+
   Brightness _platform = Brightness.dark;
 
   Brightness get brightness => switch (choice) {
@@ -61,6 +72,7 @@ class Appearance extends ChangeNotifier {
     hideCommunityFeed = p.getBool('trevix_hide_community_feed') ?? false;
     chatTranslation = p.getBool('trevix_chat_translation') ?? true;
     liquidGlass = p.getBool('trevix_liquid_glass') ?? defaultTargetPlatform == TargetPlatform.iOS;
+    glassClarity = (p.getDouble('trevix_glass_clarity') ?? defaultGlassClarity).clamp(0.0, 1.0);
     _platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     _apply();
     // Solo reaplicar si el lanzador no coincide (evitar thrash disable/enable en cada arranque).
@@ -140,6 +152,12 @@ class Appearance extends ChangeNotifier {
     liquidGlass = v;
     notifyListeners();
     (await SharedPreferences.getInstance()).setBool('trevix_liquid_glass', v);
+  }
+
+  Future<void> setGlassClarity(double v) async {
+    glassClarity = v.clamp(0.0, 1.0);
+    notifyListeners();
+    (await SharedPreferences.getInstance()).setDouble('trevix_glass_clarity', glassClarity);
   }
 
   void _apply() => Tx.use(TxPalette.resolve(brightness, highContrast: highContrast), brand: brand.colors);

@@ -665,16 +665,15 @@ Future<void> openPetStreakSheet(
                         borderRadius: BorderRadius.circular(Tx.radiusLg),
                         border: Border.all(color: Tx.border),
                       ),
-                      child: SwitchListTile.adaptive(
+                      child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        value: current.petAttentionPush,
-                        activeColor: Tx.purple500,
+                        onTap: () => patch({'pet_attention_push': !current.petAttentionPush}),
                         title: Text(tr('Avisos de atención'), style: Tx.body(14.5, weight: FontWeight.w700)),
                         subtitle: Text(
                           tr('Cada 6 horas, si falta cariño, les avisamos a ambos padres (mensaje, emote, Story, post…).'),
                           style: Tx.body(12, color: Tx.muted, height: 1.3),
                         ),
-                        onChanged: (v) => patch({'pet_attention_push': v}),
+                        trailing: TxSwitch(value: current.petAttentionPush, onChanged: (v) => patch({'pet_attention_push': v})),
                       ),
                     ),
                     if (current.attentionTips.isNotEmpty) ...[

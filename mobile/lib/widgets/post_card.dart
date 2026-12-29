@@ -45,6 +45,7 @@ import 'report_sheet.dart';
 import 'rich_body.dart';
 import 'share_sheet.dart';
 import 'post_music.dart';
+import 'group_invite_card.dart';
 import 'link_preview.dart';
 import 'youtube_card.dart';
 
@@ -828,7 +829,10 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ]),
         ),
       if (p.poll != null) _poll(p.poll!),
-      if (p.media.isEmpty && YouTubeCard.extractId(body) == null && p.shared == null)
+      if (p.shared == null && !p.locked && !_needsAdultGate && !(p.spoiler && !_spoilerOpen))
+        if (GroupInviteCard.extractCode(body) case final code?)
+          GroupInviteCard(code: code, padding: const EdgeInsets.fromLTRB(60, 12, 16, 0)),
+      if (p.media.isEmpty && YouTubeCard.extractId(body) == null && p.shared == null && GroupInviteCard.extractCode(body) == null)
         if (LinkPreviewCard.firstUrl(body) case final link?)
           Padding(padding: const EdgeInsets.fromLTRB(60, 12, 16, 0), child: LinkPreviewCard(url: link)),
       if (p.shared != null)

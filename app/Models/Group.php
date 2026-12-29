@@ -64,6 +64,48 @@ final class Group extends Model
         return self::isManager($role) || $role === 'moderator';
     }
 
+    /** Permisos de los participantes. Estos valores conservan el comportamiento de siempre. */
+    public const PERMISSION_DEFAULTS = [
+        'photos' => true,
+        'videos' => true,
+        'stickers' => true,
+        'voice' => true,
+        'polls' => true,
+        'link_previews' => true,
+        'reactions' => true,
+        'add_members' => false,
+        'pin_messages' => true,
+        'edit_info' => false,
+    ];
+
+    /** @return array<string, bool> */
+    public static function permissions(?string $raw): array
+    {
+        $saved = $raw !== null && $raw !== '' ? json_decode($raw, true) : [];
+        $out = self::PERMISSION_DEFAULTS;
+        if (is_array($saved)) {
+            foreach ($out as $key => $default) {
+                if (array_key_exists($key, $saved)) {
+                    $out[$key] = (bool) $saved[$key];
+                }
+            }
+        }
+        return $out;
+    }
+
+    /** Administradores y moderadores conservan sus permisos; los demás siguen los del grupo. */
+    public static function allows(array $permissions, ?string $role, string $key): bool
+    {
+        if (self::isManager($role)) {
+            return true;
+        }
+        $member = (bool) ($permissions[$key] ?? self::PERMISSION_DEFAULTS[$key] ?? true);
+        if ($role === 'moderator' && !in_array($key, ['add_members', 'edit_info'], true)) {
+            return true;
+        }
+        return $member;
+    }
+
     public static function setVerified(int $id, bool $verified): bool
     {
         return self::execute(
@@ -207,7 +249,7 @@ final class Group extends Model
     /** Cambia los datos indicados (columnas permitidas). */
     public static function update(int $groupId, array $fields): void
     {
-        $allowed = ['title', 'description', 'avatar_path', 'cover_path', 'visibility', 'send_policy', 'history_visible', 'hide_actions', 'invite_code'];
+        $allowed = ['title', 'description', 'avatar_path', 'cover_path', 'visibility', 'send_policy', 'history_visible', 'hide_actions', 'member_permissions', 'invite_code'];
         $sets = [];
         $params = [];
         foreach ($fields as $column => $value) {

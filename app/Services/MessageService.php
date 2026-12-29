@@ -78,6 +78,14 @@ final class MessageService
         if (!empty($extra['poll']) && is_array($extra['poll'])) {
             $pollJson = self::pollPayload($extra['poll']);
         }
+        self::checkGroup($conversation, match (true) {
+            $files !== []    => 'photos',
+            $video !== []    => 'videos',
+            $voice !== []    => 'voice',
+            $gifId !== ''    => 'stickers',
+            $pollJson !== null => 'polls',
+            default          => null,
+        });
         // Las encuestas van en claro (el servidor cuenta los votos); el resto del chat cifrado sigue en la app.
         if ($conversation !== null && $conversation['e2ee'] && $pollJson === null) {
             throw new ActionError('Este chat está cifrado de extremo a extremo. Ábrelo en la app TREVIX para escribir.', 403);
@@ -182,6 +190,16 @@ final class MessageService
         return [$conversation, $recipient, $conversationId];
     }
 
+    /** Permisos de los miembros del grupo sobre el tipo de contenido o la acción. */
+    private static function checkGroup(?array $conversation, ?string $permission): void
+    {
+        if ($permission === null || $conversation === null || ($conversation['type'] ?? '') !== 'group') {
+            return;
+        }
+        $group = $conversation['group'] ?? [];
+        GroupService::requirePermission($group, $group['role'] ?? null, $permission);
+    }
+
     private static function checkReply(int $uid, ?int $conversationId, int $replyTo): void
     {
         if ($replyTo < 1) {
@@ -253,6 +271,23 @@ final class MessageService
             throw ActionError::field('view_once', 'La visualización única es para fotos, videos y notas de voz.');
         }
         $viewSeconds = $viewOnce ? self::viewSeconds($input['view_seconds'] ?? 0) : null;
+        // En los grupos la app declara solo el tipo de contenido para aplicar los permisos; no se guarda.
+        $kind = (string) ($input['content_kind'] ?? '');
+        $hasFile = $files !== [] || $forwardOf > 0;
+        $permission = match ($kind) {
+            'image' => 'photos',
+            'video' => 'videos',
+            'voice' => 'voice',
+            'gif'   => 'stickers',
+            default => null,
+        };
+        if ($hasFile && !in_array($permission, ['photos', 'videos', 'voice'], true)) {
+            foreach (['photos', 'videos', 'voice'] as $needed) {
+                self::checkGroup($conversation, $needed);
+            }
+        } else {
+            self::checkGroup($conversation, $permission);
+        }
         $replyTo = (int) ($input['reply_to'] ?? 0);
         self::checkReply($uid, $conversationId, $replyTo);
         $source = null;
@@ -584,6 +619,9 @@ final class MessageService
     {
         $message = self::usable($uid, $messageId);
         $emoji = $emoji !== null ? self::emoji($emoji) : null;
+        if ($emoji !== null) {
+            self::checkGroup(Conversation::findFor((int) $message['conversation_id'], $uid), 'reactions');
+        }
         self::action($uid);
         Message::react((int) $message['id'], $uid, $emoji);
         return Message::findFull((int) $message['id'], $uid) ?? $message;
@@ -663,6 +701,7 @@ final class MessageService
     {
         $message = self::usable($uid, $messageId);
         $conversationId = (int) $message['conversation_id'];
+        self::checkGroup(Conversation::findFor($conversationId, $uid), 'pin_messages');
         if ($pin) {
             if ($message['pinned_at'] !== null) {
                 throw new ActionError('Este mensaje ya está fijado.');
@@ -783,6 +822,14 @@ final class MessageService
                 throw $e;
             }
         }
+        $mime = (string) ($message['media_mime'] ?? '');
+        $forwardKind = match (true) {
+            $message['gif_id'] !== null       => 'stickers',
+            $message['media_path'] === null   => null,
+            str_starts_with($mime, 'video/')  => 'videos',
+            str_starts_with($mime, 'audio/')  => 'voice',
+            default                           => 'photos',
+        };
         foreach ($groupIds as $gid) {
             $key = 'group:' . $gid;
             $conv = Conversation::findFor($gid, $uid);
@@ -791,6 +838,10 @@ final class MessageService
                 $reason = t('Ya no perteneces a ese grupo.');
             } elseif (!empty($conv['e2ee'])) {
                 $reason = t('Ese grupo está cifrado de extremo a extremo: reenvíalo desde la app.');
+            } elseif (($conv['group']['send_policy'] ?? 'all') === 'admins' && !Group::canModerate($conv['group']['role'] ?? null)) {
+                $reason = t('Solo los administradores pueden enviar mensajes en este grupo.');
+            } elseif (($denied = GroupService::denial($conv['group'] ?? [], $conv['group']['role'] ?? null, $forwardKind)) !== null) {
+                $reason = $denied;
             } elseif (RateLimit::tooManyAttempts('message_send', $rateKey)) {
                 $reason = t('Enviaste muchos mensajes seguidos. Espera un momento.');
             }
@@ -1160,6 +1211,7 @@ final class MessageService
         }
         $conversationId = (int) $message['conversation_id'];
         [$conversation, $recipient] = self::target($uid, $conversationId, '');
+        self::checkGroup($conversation, 'videos');
         if ($encrypted || $recipient === null || (!Support::isAccount((int) $recipient['id']) && !MichaelAi::isAccount((int) $recipient['id']))) {
             Guard::verifiedEmail($user);
         }

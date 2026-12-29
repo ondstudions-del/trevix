@@ -10,10 +10,16 @@ import '../../widgets/logo.dart';
 
 /// Colores de cada estilo del chat (las claves las define el servidor en app.chat.themes).
 class ChatPalette {
-  const ChatPalette(this.start, this.end);
+  const ChatPalette(this.start, this.end, {this.dark, this.light});
 
   final Color start;
   final Color end;
+
+  /// Tonos propios de la burbuja enviada en los temas modernos.
+  final Color? dark;
+  final Color? light;
+
+  bool get modern => dark != null;
 
   LinearGradient get gradient => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [start, end]);
   Color get accent => Color.lerp(start, end, .5)!;
@@ -36,6 +42,18 @@ class ChatPalette {
     'pride_sky': ChatPalette(Color(0xFF22D3EE), Color(0xFFE11D48)),
     'violet_hearts': ChatPalette(Color(0xFFF472B6), Color(0xFF7C3AED)),
     'rooftop': ChatPalette(Color(0xFFFBBF24), Color(0xFF7C3AED)),
+    'iris': ChatPalette(Color(0xFFA78BFA), Color(0xFF5B4BDB), dark: Color(0xFF3F348F), light: Color(0xFFE6E1FF)),
+    'lagoon': ChatPalette(Color(0xFF2DD4BF), Color(0xFF0E7490), dark: Color(0xFF11515C), light: Color(0xFFD3F5F1)),
+    'ember_glow': ChatPalette(Color(0xFFFB923C), Color(0xFFC2410C), dark: Color(0xFF6E2F17), light: Color(0xFFFFE6D3)),
+    'jade': ChatPalette(Color(0xFF6EE7B7), Color(0xFF047857), dark: Color(0xFF145240), light: Color(0xFFD6F6E7)),
+    'cobalt': ChatPalette(Color(0xFF60A5FA), Color(0xFF1D4ED8), dark: Color(0xFF1C3A85), light: Color(0xFFDCE8FF)),
+    'blush': ChatPalette(Color(0xFFFDA4C8), Color(0xFFBE4B82), dark: Color(0xFF682A4C), light: Color(0xFFFFE2EE)),
+    'mocha': ChatPalette(Color(0xFFD6A77A), Color(0xFF7C4A2D), dark: Color(0xFF513628), light: Color(0xFFF3E4D6)),
+    'slate': ChatPalette(Color(0xFF94A3B8), Color(0xFF334155), dark: Color(0xFF2E3847), light: Color(0xFFE2E8F0)),
+    'orchid': ChatPalette(Color(0xFFE879F9), Color(0xFF9D2FB5), dark: Color(0xFF5E2670), light: Color(0xFFF8DEFF)),
+    'citrus': ChatPalette(Color(0xFFFDE047), Color(0xFFA16207), dark: Color(0xFF5B4612), light: Color(0xFFFFF3C4)),
+    'arctic': ChatPalette(Color(0xFF7DD3FC), Color(0xFF0369A1), dark: Color(0xFF154869), light: Color(0xFFD9F1FF)),
+    'crimson': ChatPalette(Color(0xFFFB7185), Color(0xFF9F1239), dark: Color(0xFF6A1B2E), light: Color(0xFFFFDFE4)),
   };
 
   static ChatPalette of(String? key) {
@@ -47,6 +65,8 @@ class ChatPalette {
 
   /// Burbujas enviadas: tinte del estilo del chat (iOS: pastel en claro, profundo en oscuro).
   static Color outgoingBubble(ChatPalette palette) {
+    final own = Tx.isDark ? palette.dark : palette.light;
+    if (own != null) return own;
     if (Tx.isDark) {
       return Color.lerp(palette.end, const Color(0xFF005C4B), 0.58)!;
     }
@@ -62,8 +82,14 @@ class ChatPalette {
   static Color incomingForeground() => Tx.isDark ? Colors.white : _bubbleInk;
 
   /// Recibidos: blanco opaco en claro; en oscuro gris azulado tipo iOS.
-  static Color incomingBubble({required bool onWallpaper}) =>
-      Tx.isDark ? const Color(0xFF1F2C33) : const Color(0xFFFFFFFF);
+  static Color incomingBubble({required bool onWallpaper, ChatPalette? palette}) {
+    if (palette != null && palette.modern) {
+      return Tx.isDark
+          ? Color.lerp(const Color(0xFF1C1C22), palette.end, .14)!
+          : Color.lerp(const Color(0xFFFFFFFF), palette.start, .07)!;
+    }
+    return Tx.isDark ? const Color(0xFF1F2C33) : const Color(0xFFFFFFFF);
+  }
 }
 
 /// Foto del chat: la de la persona o la del grupo (con un icono de grupo si no tiene foto).

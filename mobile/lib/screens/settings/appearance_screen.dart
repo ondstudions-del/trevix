@@ -6,6 +6,7 @@ import '../../core/brand_theme.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/glass_clarity_control.dart';
 import '../../widgets/settings_tiles.dart';
 
 /// Ajustes → Apariencia y accesibilidad. Todo se aplica al instante y se guarda en el teléfono.
@@ -55,6 +56,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                   subtitle: tr('Vidrio líquido transparente en toda la app.'),
                   trailing: TxSwitch(value: a.liquidGlass, onChanged: a.setLiquidGlass),
                 ),
+                if (a.liquidGlass) GlassClarityControl(key: ValueKey(a.glassClarity)),
               ],
             ),
             SettingsGroup(

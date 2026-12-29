@@ -270,9 +270,8 @@ class _StreamStudioScreenState extends State<StreamStudioScreen> {
                     ],
                   ),
                 ),
-                CupertinoSwitch(
+                TxSwitch(
                   value: _isAdultLive,
-                  activeTrackColor: Tx.purple500,
                   onChanged: (v) => setState(() => _isAdultLive = v),
                 ),
               ],

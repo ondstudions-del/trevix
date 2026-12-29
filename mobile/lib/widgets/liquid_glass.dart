@@ -9,9 +9,13 @@ import '../core/theme.dart';
 import 'liquid_refraction.dart';
 
 /// Vidrio líquido TREVIX: el contenido de detrás sigue reconociéndose a través del cristal.
-ImageFilter liquidGlassFilter({double sigma = 10}) {
+ImageFilter liquidGlassFilter({double sigma = 10, double? shift}) {
   // Solo un desenfoque ligero: el filtro compuesto anterior podía verse opaco en iPhone.
-  final clear = math.min(sigma, 10.0) * (Appearance.instance.highContrast ? 1.0 : .35);
+  var clear = math.min(sigma, 10.0) * (Appearance.instance.highContrast ? 1.0 : .35);
+  if (!Appearance.instance.highContrast) {
+    shift ??= Appearance.instance.glassShift;
+    clear = shift < 0 ? clear + -shift * 13 : clear * (1 - .6 * shift);
+  }
   return ImageFilter.blur(sigmaX: clear, sigmaY: clear);
 }
 
@@ -60,7 +64,11 @@ class LiquidGlassPane extends StatelessWidget {
     this.frosted = false,
     this.dark,
     this.fill,
+    this.clarity,
   });
+
+  /// Transparencia propia (vista previa de Apariencia); sin ella usa la elegida.
+  final double? clarity;
 
   /// Desenfoque más marcado para hojas con mucho texto.
   final bool frosted;
@@ -90,8 +98,9 @@ class LiquidGlassPane extends StatelessWidget {
     final contrast = Appearance.instance.highContrast;
     final content = padding == null ? child : Padding(padding: padding!, child: child);
     final press = contrast ? null : LiquidPressScope.of(context);
+    final shift = contrast ? 0.0 : (clarity == null ? Appearance.instance.glassShift : Appearance.shiftOf(clarity!));
     final surface = CustomPaint(
-      painter: _GlassLensPainter(radius: borderRadius, dark: dark, contrast: contrast, press: press, fill: fill),
+      painter: _GlassLensPainter(radius: borderRadius, dark: dark, contrast: contrast, press: press, fill: fill, shift: shift),
       foregroundPainter: rim ? _GlassRimPainter(radius: borderRadius, dark: dark, rimTop: rimTop, press: press) : null,
       child: LiquidGlassScope(child: content),
     );
@@ -99,17 +108,18 @@ class LiquidGlassPane extends StatelessWidget {
     // Un cristal dentro de otro no debe reutilizar la captura de la barra.
     final nested = LiquidGlassScope.nested(context);
     if (frosted) {
+      final blur = shift < 0 ? 16 - shift * 10 : 16 * (1 - .5 * shift);
       return ClipRRect(
         borderRadius: borderRadius,
-        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16), child: surface),
+        child: BackdropFilter(filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: surface),
       );
     }
-    final filter = liquidGlassFilter(sigma: sigma);
+    final filter = liquidGlassFilter(sigma: sigma, shift: shift);
     return ClipRRect(
       borderRadius: borderRadius,
       child: nested
           ? BackdropFilter(filter: filter, child: surface)
-          : refraction && !contrast
+          : refraction && !contrast && shift > -.35
               ? LiquidRefraction(radius: borderRadius, fallback: filter, child: surface)
               : BackdropFilter.grouped(filter: filter, child: surface),
     );
@@ -117,7 +127,9 @@ class LiquidGlassPane extends StatelessWidget {
 }
 
 class _GlassLensPainter extends CustomPainter {
-  _GlassLensPainter({required this.radius, required this.dark, required this.contrast, this.press, this.fill}) : super(repaint: press);
+  _GlassLensPainter({required this.radius, required this.dark, required this.contrast, this.press, this.fill, this.shift = 0}) : super(repaint: press);
+
+  final double shift;
 
   final BorderRadius radius;
   final bool dark;
@@ -139,7 +151,16 @@ class _GlassLensPainter extends CustomPainter {
       canvas.restore();
       return;
     }
-    if (fill != null) canvas.drawRect(rect, Paint()..color = fill!);
+    final base = fill;
+    if (base != null) {
+      // El tinte nunca baja de la mitad para conservar la lectura.
+      final alpha = shift > 0 ? base.a * (1 - .45 * shift) : base.a;
+      canvas.drawRect(rect, Paint()..color = base.withValues(alpha: alpha));
+    }
+    if (shift < 0) {
+      final frost = dark ? (Tx.isDark ? Tx.surface2 : TxDark.surface2) : (Tx.isDark ? Colors.white : Tx.surface1);
+      canvas.drawRect(rect, Paint()..color = Tx.alpha(frost, -shift * (dark ? .62 : .68)));
+    }
 
     // La luz se concentra en los bordes; el centro queda casi transparente.
     canvas.drawRect(
@@ -189,7 +210,8 @@ class _GlassLensPainter extends CustomPainter {
       oldDelegate.dark != dark ||
       oldDelegate.contrast != contrast ||
       oldDelegate.press != press ||
-      oldDelegate.fill != fill;
+      oldDelegate.fill != fill ||
+      oldDelegate.shift != shift;
 }
 
 class _GlassRimPainter extends CustomPainter {

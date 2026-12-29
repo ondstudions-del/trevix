@@ -21,6 +21,12 @@ header('Cache-Control: no-store');
 use Trevix\Services\SuggestionPushService;
 
 try {
+    echo 'OK birthdays=' . \Trevix\Services\BirthdayService::run(500) . "\n";
+} catch (Throwable $e) {
+    error_log('[trevix] birthdays: ' . $e->getMessage());
+}
+
+try {
     $stats = SuggestionPushService::run();
     echo 'OK post=' . $stats['post'] . ' friend=' . $stats['friend']
         . ' group=' . $stats['group'] . ' community=' . $stats['community']

@@ -165,6 +165,7 @@ final class MessageController extends ApiController
                 'key_epoch' => $conversation['key_epoch'],
                 'read_states' => $this->readStates($conversation, $uid),
                 'hide_actions' => $hideActions,
+                'permissions' => $conversation['group']['permissions'] ?? null,
                 'group_action_id' => $hideActions ? Message::lastGroupAction($conversationId, $after) : null,
                 'pet'     => $pet,
             ]);
@@ -219,6 +220,7 @@ final class MessageController extends ApiController
                 'view_once'        => Input::bool('view_once') ?? false,
                 'view_seconds'     => Input::int('view_seconds'),
                 'forward_media_of' => Input::int('forward_media_of'),
+                'content_kind'     => Input::str('content_kind'),
             ], MediaUpload::collect('file')));
         }
         $this->sent(MessageService::send(
@@ -321,9 +323,9 @@ final class MessageController extends ApiController
     {
         $uid = $this->uid();
         $conversation = $this->conversation((int) $id);
-        $type = Request::queryIn('type', ['media', 'links'], 'media');
+        $type = Request::queryIn('type', ['media', 'links', 'all'], 'media');
         $before = max(0, (int) Request::query('before'));
-        $page = Message::shared((int) $conversation['id'], $uid, $type, $before ?: null, 30);
+        $page = Message::shared((int) $conversation['id'], $uid, $type, $before ?: null, $type === 'all' ? 100 : 30);
         Reply::ok(Present::messages($page['messages'], $this->partnerName($conversation)), [
             'next' => $page['hasMore'] && $page['messages'] !== [] ? ['before' => (int) end($page['messages'])['id']] : null,
         ]);

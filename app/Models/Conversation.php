@@ -39,7 +39,7 @@ final class Conversation extends Model
 
     /** Columnas comunes de la bandeja y de una conversación. */
     private const FIELDS = 'c.id, c.type, c.title, c.description, c.avatar_path AS group_avatar, c.cover_path AS group_cover, c.theme,
-        c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.hide_actions, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
+        c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.hide_actions, c.member_permissions, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
         cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, cp.spam_state, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
         u.show_activity, u.last_seen_at';
 
@@ -809,6 +809,7 @@ final class Conversation extends Model
                 'is_verified'   => !empty($r['group_is_verified']),
                 'history_visible' => !empty($r['history_visible']),
                 'hide_actions'  => !empty($r['hide_actions']),
+                'permissions'   => Group::permissions($r['member_permissions'] ?? null),
                 'role'          => $r['role'] ?? 'member',
                 'owner_id'      => $ids(['owner'])[0] ?? null,
                 'admin_ids'     => $ids(['owner', 'admin']),

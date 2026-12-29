@@ -31,6 +31,7 @@ final class PushController extends ApiController
     public function poll(): never
     {
         $uid = $this->uid();
+        \Trevix\Services\BirthdayService::later();
         $since = (string) Request::query('r');
         if (!PushFeed::validDate($since)) {
             Conversation::markDelivered($uid);
@@ -75,6 +76,12 @@ final class PushController extends ApiController
         $device = PushDevice::find($id);
         $failing = $device !== null && $device['last_error'] !== null && (int) $device['failures'] >= 2;
         Reply::ok(['registered' => true, 'delivery' => $failing ? 'failing' : 'ok']);
+    }
+
+    /** GET /me/birthday/{id} — carta de cumpleaños propia. */
+    public function birthday(string $id): never
+    {
+        Reply::ok(\Trevix\Services\BirthdayService::find($this->uid(), (int) $id));
     }
 
     /** DELETE /me/push/devices {token} — el teléfono deja de recibir avisos de esta cuenta (al cerrar sesión). */

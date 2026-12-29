@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app.dart';
 import '../screens/ads/ads_screen.dart';
+import '../screens/birthday/birthday_letter_screen.dart';
 import '../screens/explore/post_list_screens.dart';
 import '../screens/notifications/follow_requests_screen.dart';
 import '../screens/profile/profile_photo_viewer.dart';
@@ -130,6 +131,8 @@ class DeepLinks with WidgetsBindingObserver {
         openPost(context, id, commentId: int.parse(q['comment']!));
       case 'post.php' when id > 0:
         openPostOrReel(context, id);
+      case 'birthday.php' when id > 0:
+        push(context, BirthdayLetterScreen(id: id), fullscreen: true);
       case 'appeals.php':
         push(context, const AccountStatusScreen());
       case 'playlist.php' when id > 0:

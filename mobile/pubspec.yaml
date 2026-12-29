@@ -2,7 +2,7 @@ name: trevix
 description: TREVIX para iOS y Android — Conecta. Comparte. Descubre.
 publish_to: 'none'
 # OND 4.5.0 = 4.5.0 (AppConfig.version en lib/core/config.dart). El número tras «+» es el de compilación.
-version: 6.0.27+246
+version: 6.0.28+247
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -66,6 +66,7 @@ dependencies:
   # Iconos alternativos en iOS (en Android el canal está en MainActivity).
   trevix_app_icon:
     path: packages/trevix_app_icon
+  sensors_plus: ^7.1.1
 dev_dependencies:
   flutter_test:
     sdk: flutter

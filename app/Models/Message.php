@@ -396,14 +396,19 @@ final class Message extends Model
      */
     public static function shared(int $conversationId, int $viewerId, string $type, ?int $beforeId, int $limit): array
     {
-        $limit = max(1, min(60, $limit));
+        // «all» incluye los mensajes cifrados: la app los descifra y clasifica en el teléfono.
+        $limit = max(1, min($type === 'all' ? 100 : 60, $limit));
         $params = [$conversationId, $viewerId];
         if ($beforeId) {
             $params[] = $beforeId;
         }
-        $filter = $type === 'links'
-            ? "m.e2ee_epoch IS NULL AND (m.body LIKE '%http://%' OR m.body LIKE '%https://%')"
-            : 'm.view_once = 0 AND (m.media_path IS NOT NULL OR m.gif_id IS NOT NULL)';
+        $filter = match ($type) {
+            'links' => "m.e2ee_epoch IS NULL AND (m.body LIKE '%http://%' OR m.body LIKE '%https://%')",
+            'all' => "m.view_once = 0 AND (m.e2ee_epoch IS NOT NULL OR m.media_path IS NOT NULL OR m.gif_id IS NOT NULL
+                OR m.poll IS NOT NULL OR m.shared_post_id IS NOT NULL OR m.location_lat IS NOT NULL
+                OR m.body LIKE '%http://%' OR m.body LIKE '%https://%')",
+            default => 'm.view_once = 0 AND (m.media_path IS NOT NULL OR m.gif_id IS NOT NULL)',
+        };
         $rows = self::fetchAll(
             'SELECT ' . self::COLUMNS . ' FROM messages m WHERE m.conversation_id = ? AND ' . self::VISIBLE . "
                AND m.kind = 'message' AND m.deleted_at IS NULL AND $filter" . ($beforeId ? ' AND m.id < ?' : '') . '

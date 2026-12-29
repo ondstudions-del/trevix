@@ -485,10 +485,12 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
       final res = await api.patch('groups/${_c.id}', {
         'title': _title.text.trim(),
         'description': _description.text.trim(),
-        'visibility': _visibility,
-        'send_policy': _sendPolicy,
-        'history_visible': _historyVisible,
-        'hide_actions': !_showActions,
+        if (_c.group?.isAdmin ?? false) ...{
+          'visibility': _visibility,
+          'send_policy': _sendPolicy,
+          'history_visible': _historyVisible,
+          'hide_actions': !_showActions,
+        },
       });
       if (!mounted) return;
       _apply(res);
@@ -536,7 +538,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
     final state = context.read<AppState>();
     return Scaffold(
       appBar: GlassBar(
-        title: tr('Ajustes del grupo'),
+        title: (g?.isAdmin ?? false) ? tr('Ajustes del grupo') : tr('Editar información'),
         actions: [
           TextButton(
             onPressed: _saving ? null : _save,
@@ -607,6 +609,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
               style: Tx.body(15),
               decoration: fieldDecoration(tr('Descripción')).copyWith(errorText: _errors['description']),
             ),
+            if (g?.isAdmin ?? false) ...[
             const SizedBox(height: 10),
             _visibilityPicker(_visibility, (v) => setState(() => _visibility = v)),
             if (_errors['visibility'] != null) Text(_errors['visibility']!, style: Tx.body(13, color: Tx.danger)),
@@ -634,9 +637,8 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
                     ),
                   ]),
                 ),
-                CupertinoSwitch(
+                TxSwitch(
                   value: _historyVisible && !_c.e2ee,
-                  activeTrackColor: Tx.purple500,
                   onChanged: _c.e2ee ? null : (v) => setState(() => _historyVisible = v),
                 ),
               ]),
@@ -660,9 +662,8 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
                     ),
                   ]),
                 ),
-                CupertinoSwitch(
+                TxSwitch(
                   value: _showActions,
-                  activeTrackColor: Tx.purple500,
                   onChanged: (v) => setState(() => _showActions = v),
                 ),
               ]),
@@ -699,6 +700,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
             ],
             const SizedBox(height: 8),
             Text(tr('El estilo del grupo y los mensajes temporales se cambian desde la información del chat.'), style: Tx.body(12.5, color: Tx.subtle)),
+            ],
           ]),
         ),
       ]),
@@ -863,7 +865,7 @@ class _GroupMembersScreenState extends State<GroupMembersScreen> {
       appBar: GlassBar(
         title: _count > 0 ? tr('Miembros ({n})', {'n': _count}) : tr('Miembros'),
         actions: [
-          if (_admin) IconButton(onPressed: _add, tooltip: tr('Añadir'), icon: Icon(CupertinoIcons.person_add, color: Tx.text)),
+          if (_c.allows('add_members')) IconButton(onPressed: _add, tooltip: tr('Añadir'), icon: Icon(CupertinoIcons.person_add, color: Tx.text)),
         ],
       ),
       body: _loading

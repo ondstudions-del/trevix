@@ -616,6 +616,7 @@ final class Present
                 'moderator_ids' => array_map('intval', $g['moderator_ids'] ?? []),
                 'history_visible' => !empty($g['history_visible']),
                 'hide_actions'  => !empty($g['hide_actions']),
+                'permissions'   => $g['permissions'] ?? \Trevix\Models\Group::PERMISSION_DEFAULTS,
                 // En los privados solo los administradores sacan fotos, videos y audios del grupo.
                 'can_share_out' => $manager || $g['visibility'] !== 'private',
                 'members_count' => (int) $g['members_count'],

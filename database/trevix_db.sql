@@ -645,6 +645,7 @@ CREATE TABLE IF NOT EXISTS conversations (
     send_policy      ENUM('all', 'admins') NOT NULL DEFAULT 'all' COMMENT 'Grupos: all = todos escriben; admins = solo administradores',
     history_visible  TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Grupos: los nuevos miembros ven los mensajes anteriores',
     hide_actions     TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Grupos: no muestra los avisos de acciones en el chat',
+    member_permissions JSON          NULL COMMENT 'Grupos: lo que pueden hacer los miembros',
     invite_code      CHAR(16)        NULL COMMENT 'Enlace de invitación del grupo',
     created_by       BIGINT UNSIGNED NULL,
     last_message_id  BIGINT UNSIGNED NULL,
@@ -1642,6 +1643,19 @@ CREATE TABLE IF NOT EXISTS android_early_access (
     UNIQUE KEY uq_android_early_email (email),
     KEY idx_android_early_status (status, id),
     CONSTRAINT fk_android_early_reviewer FOREIGN KEY (reviewed_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS birthday_letters (
+    id          BIGINT UNSIGNED   NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT UNSIGNED   NOT NULL,
+    year        SMALLINT UNSIGNED NOT NULL,
+    design      TINYINT UNSIGNED  NOT NULL DEFAULT 0,
+    note        TINYINT UNSIGNED  NOT NULL DEFAULT 0,
+    opened_at   DATETIME          NULL,
+    created_at  DATETIME          NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_birthday_letters_year (user_id, year),
+    CONSTRAINT fk_birthday_letters_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS app_settings (

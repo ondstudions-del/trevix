@@ -335,7 +335,7 @@ final class Notification extends Model
         'verified_granted', 'verified_removed', 'community_status',
         'community_banned', 'community_unbanned', 'community_post_removed', 'group_removed',
         'report_reviewing', 'report_resolved', 'report_dismissed', 'appeal_received', 'support_closed',
-        'announcement', 'followup'];
+        'announcement', 'followup', 'birthday'];
 
     /** Avisos de ODA-DS (ref_id = la campaña). */
     public const AD_TYPES = ['ad_approved', 'ad_rejected', 'ad_finished'];
@@ -543,6 +543,9 @@ final class Notification extends Model
 
     public static function unreadCount(int $userId): int
     {
+        if (defined('TREVIX_API')) {
+            \Trevix\Services\BirthdayService::later();
+        }
         return (int) self::fetchValue(
             "SELECT COUNT(*) FROM notifications n LEFT JOIN users a ON a.id = n.actor_id
              WHERE n.user_id = ? AND n.read_at IS NULL AND (n.actor_id IS NULL OR a.status = 'active')",
@@ -665,6 +668,7 @@ final class Notification extends Model
         $meta = self::meta($r);
         $photoKind = ((int) ($r['ref_id'] ?? 0) === 2) ? 'cover' : 'avatar';
         return match (true) {
+            $type === 'birthday'                                  => 'birthday.php?id=' . (int) ($r['ref_id'] ?? 0),
             in_array($type, self::WALLET_TYPES, true)             => 'wallet.php',
             $type === 'collaborator_enabled'                      => 'wallet.php?tab=collaborator',
             $type === 'gift'                                      => 'gifts.php?tab=received',

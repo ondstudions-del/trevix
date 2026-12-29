@@ -331,6 +331,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       if (wasUnread && mounted) context.read<AppState>().refreshCounts();
     } catch (_) {}
     if (!mounted) return;
+    if (n.type == 'birthday') {
+      final link = DeepLinks.link(n.link);
+      if (link != null && DeepLinks.open(context, link)) return;
+    }
     if (n.isSystem && !n.isMusic && !n.isEntityVerification && !n.type.startsWith('verification_') && !n.type.startsWith('topup_') &&
         !n.type.startsWith('withdrawal_') && !n.type.startsWith('ad_') && n.type != 'wallet_adjusted' && n.type != 'collaborator_enabled') {
       if (n.type.startsWith('verified_') || n.type.startsWith('account_') || n.type == 'role_changed' || n.type == 'warning' || n.type == 'warning_revoked') {
@@ -764,6 +768,7 @@ class _NotificationTile extends StatelessWidget {
         'support_closed' => CupertinoIcons.chat_bubble_2_fill,
         'announcement' => CupertinoIcons.speaker_2_fill,
         'followup' => CupertinoIcons.bell_fill,
+        'birthday' => CupertinoIcons.gift_fill,
         'like' || 'profile_photo_like' || 'comment_like' || 'note_like' => CupertinoIcons.heart_fill,
         'comment' || 'reply' || 'profile_photo_comment' => CupertinoIcons.chat_bubble_fill,
         'mention' || 'story_mention' => CupertinoIcons.at,

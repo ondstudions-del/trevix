@@ -43,6 +43,7 @@ import '../../widgets/mention_field.dart';
 import '../../widgets/rich_body.dart';
 import '../../widgets/song_chip.dart';
 import '../../widgets/styled_body_controller.dart';
+import '../../widgets/group_invite_card.dart';
 import '../../widgets/link_preview.dart';
 import '../../widgets/youtube_card.dart';
 import '../../widgets/story_layers.dart' show filtered;
@@ -1357,12 +1358,14 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(tr('El video no se puede cambiar al editar. Puedes editar el texto.'), style: Tx.body(12.5, color: Tx.subtle)),
               ),
+            if (GroupInviteCard.extractCode(_body.text) case final code?)
+              GroupInviteCard(code: code, padding: const EdgeInsets.only(top: 12), interactive: false),
             if (YouTubeCard.extractId(_body.text) case final ytId?)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: YouTubeCard(key: ValueKey(ytId), videoId: ytId, interactive: false),
               )
-            else if (!_hasFiles && LinkPreviewCard.firstUrl(_body.text) != null)
+            else if (!_hasFiles && GroupInviteCard.extractCode(_body.text) == null && LinkPreviewCard.firstUrl(_body.text) != null)
               if (LinkPreviewCard.firstUrl(_body.text) case final link?)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -1638,9 +1641,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
                   ]),
                 ),
                 const SizedBox(width: 8),
-                CupertinoSwitch(
+                TxSwitch(
                   value: value,
-                  activeTrackColor: Tx.purple,
                   onChanged: (_) async {
                     await change();
                     if (ctx.mounted) refresh(() {});

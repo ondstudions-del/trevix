@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
+import '../../core/appearance.dart';
 import '../../core/chat_cache.dart';
 import '../../core/e2ee.dart';
 import '../../core/format.dart';
@@ -14,13 +15,17 @@ import '../../core/routes.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../models/pet_streak.dart';
+import '../../widgets/chat_glass.dart';
 import '../../widgets/chat_wallpaper.dart';
+import '../../widgets/liquid_glass.dart';
 import '../../widgets/common.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/settings_tiles.dart';
 import 'chat_storage_screens.dart';
 import 'chat_style.dart';
+import 'chat_style_picker.dart';
 import 'e2ee_screens.dart';
+import 'group_permissions_screen.dart';
 import 'group_screens.dart';
 
 /// Lo que el chat debe hacer al volver de la información.
@@ -105,54 +110,15 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
 
   // ---- Personalizar ----
 
-  void _chooseTheme() {
+  Future<void> _chooseTheme() async {
     if (_c.isGroup && !_admin) {
       toast(context, tr('Solo los administradores cambian el estilo del grupo.'), error: true);
       return;
     }
     final themes = _options.themes.isEmpty ? const [MapEntry('trevix', 'TREVIX')] : _options.themes;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => SheetFrame(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(tr('Tema del chat'), style: Tx.display(18), textAlign: TextAlign.center),
-          const SizedBox(height: 4),
-          Text(_c.isGroup ? tr('Lo verán todos los miembros del grupo.') : tr('Lo verán los dos en este chat.'),
-              style: Tx.body(13, color: Tx.muted), textAlign: TextAlign.center),
-          const SizedBox(height: 16),
-          Wrap(spacing: 14, runSpacing: 16, alignment: WrapAlignment.center, children: [
-            for (final t in themes)
-              GestureDetector(
-                onTap: () {
-                  Navigator.pop(ctx);
-                  if (t.key == _c.theme) return;
-                  _c.isGroup ? _patchGroup({'theme': t.key}) : _patchConversation({'theme': t.key});
-                },
-                child: SizedBox(
-                  width: 70,
-                  child: Column(children: [
-                    Container(
-                      width: 58,
-                      height: 58,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: ChatPalette.of(t.key).gradient,
-                        border: Border.all(color: t.key == _c.theme ? Tx.text : Colors.transparent, width: 3),
-                      ),
-                      child: t.key == _c.theme ? const Icon(CupertinoIcons.checkmark_alt, color: Colors.white) : null,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(t.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: t.key == _c.theme ? Tx.text : Tx.muted)),
-                  ]),
-                ),
-              ),
-          ]),
-        ]),
-      ),
-    );
+    final key = await pickChatStyle(context, wallpaper: false, group: _c.isGroup, options: themes, theme: _c.theme, background: _c.wallpaper);
+    if (key == null || key == _c.theme || !mounted) return;
+    _c.isGroup ? _patchGroup({'theme': key}) : _patchConversation({'theme': key});
   }
 
   static List<MapEntry<String, String>> _bubbleStyles() => [
@@ -227,46 +193,15 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     );
   }
 
-  void _chooseWallpaper() {
+  Future<void> _chooseWallpaper() async {
     if (_c.isGroup && !_admin) {
       toast(context, tr('Solo los administradores cambian el fondo del grupo.'), error: true);
       return;
     }
     final wallpapers = _options.wallpapers.isEmpty ? [MapEntry('default', tr('Predeterminado'))] : _options.wallpapers;
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => SheetFrame(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(tr('Fondo del chat'), style: Tx.display(18), textAlign: TextAlign.center),
-            const SizedBox(height: 4),
-            Text(_c.isGroup ? tr('Lo verán todos los miembros del grupo.') : tr('Lo verán los dos en este chat.'),
-                style: Tx.body(13, color: Tx.muted), textAlign: TextAlign.center),
-            const SizedBox(height: 14),
-            Wrap(spacing: 12, runSpacing: 14, alignment: WrapAlignment.center, children: [
-              for (final w in wallpapers)
-                GestureDetector(
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    if (w.key != _c.wallpaper) _patchConversation({'wallpaper': w.key});
-                  },
-                  child: SizedBox(
-                    width: 72,
-                    child: Column(children: [
-                      ChatWallpaper.swatch(w.key, size: 66, selected: w.key == _c.wallpaper),
-                      const SizedBox(height: 5),
-                      Text(w.value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, color: w.key == _c.wallpaper ? Tx.accent : Tx.muted)),
-                    ]),
-                  ),
-                ),
-            ]),
-          ]),
-        ),
-      ),
-    );
+    final key = await pickChatStyle(context, wallpaper: true, group: _c.isGroup, options: wallpapers, theme: _c.theme, background: ChatWallpaper.resolve(_c.wallpaper));
+    if (key == null || key == _c.wallpaper || !mounted) return;
+    _patchConversation({'wallpaper': key});
   }
 
   Future<void> _editNickname() async {
@@ -429,14 +364,20 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
           child: Column(children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(color: Tx.surface2, shape: BoxShape.circle),
-              child: Icon(icon, color: Tx.text, size: 21),
+            LiquidGlassPress(
+              enabled: Appearance.instance.liquidGlass,
+              child: ChatGlass(
+                radius: 23,
+                refraction: true,
+                original: (child) => DecoratedBox(
+                  decoration: BoxDecoration(color: Tx.surface2, shape: BoxShape.circle),
+                  child: child,
+                ),
+                child: SizedBox(width: 46, height: 46, child: Icon(icon, color: Tx.text, size: 21)),
+              ),
             ),
             const SizedBox(height: 6),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.muted)),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12.5, color: Tx.onGlassMuted)),
           ]),
         ),
       );
@@ -450,7 +391,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     final themeName = _options.themes.where((t) => t.key == c.theme).map((t) => t.value).firstOrNull ?? 'TREVIX';
     return Scaffold(
       appBar: const GlassBar(title: ''),
-      body: TxRefresh(
+      body: ChatGlassBackground(child: TxRefresh(
         onRefresh: _reload,
         child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
           if (g?.coverUrl != null) NetImage(g!.coverUrl, height: 150, width: double.infinity),
@@ -491,13 +432,13 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               const SizedBox(height: 18),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Row(children: [
+                child: LiquidGlassGroup(child: Row(children: [
                   if (!c.isGroup && c.available) _quick(CupertinoIcons.person_fill, tr('Perfil'), () => openProfile(context, c.user.username)),
-                  if (c.isGroup && _admin) _quick(CupertinoIcons.person_add_solid, tr('Añadir'), _addMembers),
+                  if (c.isGroup && c.allows('add_members')) _quick(CupertinoIcons.person_add_solid, tr('Añadir'), _addMembers),
                   _quick(c.muted ? CupertinoIcons.bell_fill : CupertinoIcons.bell_slash_fill, c.muted ? tr('Reactivar') : tr('Silenciar'), _toggleMute),
                   _quick(CupertinoIcons.search, tr('Buscar'), () => Navigator.of(context).pop(const ChatInfoResult(search: true))),
                   if (c.isGroup && g?.inviteUrl != null) _quick(CupertinoIcons.link, tr('Invitar'), _shareInvite),
-                ]),
+                ])),
               ),
               if (c.isGroup && (g?.description ?? '').isNotEmpty)
                 Padding(
@@ -537,9 +478,8 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                     icon: CupertinoIcons.cube_box_fill,
                     color: Tx.cyan,
                     label: tr('Mostrar mascota en el chat'),
-                    trailing: CupertinoSwitch(
+                    trailing: TxSwitch(
                       value: !_pet!.petHidden,
-                      activeColor: Tx.purple500,
                       onChanged: (on) async {
                         try {
                           final res = await api.patch('conversations/${c.id}/pet', {'pet_hidden': !on});
@@ -592,12 +532,23 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                       },
                     ),
                   if (g?.inviteUrl != null) SettingsRow(icon: CupertinoIcons.link, color: Tx.cyan, label: tr('Enlace de invitación'), onTap: _shareInvite),
-                  if (_admin)
+                  if (_admin && g != null)
                     SettingsRow(
-                      icon: CupertinoIcons.slider_horizontal_3,
+                      icon: CupertinoIcons.lock_shield,
+                      color: Tx.success,
+                      label: tr('Permisos'),
+                      subtitle: tr('Lo que pueden hacer los miembros'),
+                      onTap: () async {
+                        await push(context, GroupPermissionsScreen(conversation: c));
+                        _reload();
+                      },
+                    ),
+                  if (_admin || (g?.allows('edit_info') ?? false))
+                    SettingsRow(
+                      icon: _admin ? CupertinoIcons.slider_horizontal_3 : CupertinoIcons.pencil,
                       color: Tx.purple,
-                      label: tr('Ajustes del grupo'),
-                      subtitle: tr('Nombre, descripción, foto, portada y privacidad'),
+                      label: _admin ? tr('Ajustes del grupo') : tr('Editar información'),
+                      subtitle: _admin ? tr('Nombre, descripción, foto, portada y privacidad') : tr('Nombre, descripción, foto y portada'),
                       onTap: () async {
                         await push(context, GroupEditScreen(conversation: c));
                         _reload();
@@ -665,7 +616,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
             ]),
           ),
         ]),
-      ),
+      )),
     );
   }
 }

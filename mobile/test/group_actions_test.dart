@@ -20,6 +20,7 @@ import 'package:trevix/models/models.dart';
 import 'package:trevix/screens/messages/chat_bubble.dart';
 import 'package:trevix/screens/messages/chat_screen.dart';
 import 'package:trevix/screens/messages/group_screens.dart';
+import 'package:trevix/widgets/common.dart';
 
 http.Response _ok(Object? data, [Map<String, dynamic>? meta]) => http.Response(
       jsonEncode({'ok': true, 'data': data, 'meta': meta ?? {}}),
@@ -141,11 +142,11 @@ void main() {
     await tester.pumpWidget(app(GroupEditScreen(conversation: Conversation.fromJson(_group()))));
     await settle(tester, 2);
     expect(find.text('Mostrar acciones del grupo'), findsOneWidget);
-    final toggle = find.byType(CupertinoSwitch).last;
-    expect(tester.widget<CupertinoSwitch>(toggle).value, isTrue);
+    final toggle = find.byType(TxSwitch).last;
+    expect(tester.widget<TxSwitch>(toggle).value, isTrue);
     await tester.tap(toggle);
     await tester.pump();
-    expect(tester.widget<CupertinoSwitch>(toggle).value, isFalse);
+    expect(tester.widget<TxSwitch>(toggle).value, isFalse);
     expect(find.text('Los avisos de entradas, salidas y cambios de ajustes quedan ocultos para todos.'), findsOneWidget);
     await tester.tap(find.text('Guardar'));
     await settle(tester, 2);
