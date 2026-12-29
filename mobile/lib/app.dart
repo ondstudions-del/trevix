@@ -14,6 +14,7 @@ import 'core/theme.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_shell.dart';
 import 'screens/intro/intro_screen.dart';
+import 'screens/intro/universe_welcome_screen.dart';
 import 'screens/livekit/incoming_call_sheet.dart';
 import 'screens/settings/app_lock_screen.dart';
 import 'widgets/common.dart';
@@ -168,6 +169,8 @@ class _GateState extends State<_Gate> {
       child = _BootError(key: const ValueKey('error'), message: state.bootError ?? '', onRetry: state.start);
     } else if (!state.introSeen) {
       child = const IntroScreen(key: ValueKey('intro'));
+    } else if (state.universePending) {
+      child = const UniverseWelcomeScreen(key: ValueKey('universe'));
     } else if (!state.signedIn || state.addingAccount) {
       child = const LoginScreen(key: ValueKey('login'));
     } else {

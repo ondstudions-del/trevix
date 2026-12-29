@@ -12,6 +12,7 @@ use Trevix\Middleware\Authenticate;
 use Trevix\Models\Post;
 use Trevix\Models\Story;
 use Trevix\Services\AdService;
+use Trevix\Services\ForYouService;
 use Trevix\Services\InterestService;
 use Trevix\Services\TasteService;
 
@@ -113,7 +114,7 @@ final class FeedController extends Controller
                             AND (p.likes_count + p.comments_count + p.shares_count + p.saves_count) > 0",
                 'order' => 'score',
             ],
-            // Para ti: lo visible de los últimos FOR_YOU_DAYS días, ordenado por intereses (forYouOrder).
+            // Para ti: lo visible de los últimos FOR_YOU_DAYS días, ordenado por gustos y calidad (ForYouService).
             default     => [
                 'where'  => 'p.created_at > (NOW() - INTERVAL ' . self::FOR_YOU_DAYS . ' DAY)',
             ],
@@ -122,52 +123,6 @@ final class FeedController extends Controller
 
     /** Horas en las que lo que publica la persona va primero en su «Para ti». */
     private const OWN_FIRST_HOURS = 6;
-    /** Horas en las que una publicación de sus intereses cuenta como nueva y va antes que el resto. */
-    private const FRESH_HOURS = 48;
-
-    /**
-     * Orden de «Para ti»: lo propio reciente, lo fresco de intereses (# / temas / IA) y el resto.
-     * Dentro de cada tramo: afinidad, engagement, frescura, cuentas que sigue, amigos de amigos (FoF),
-     * cercanía por ciudad pública y una variación estable por semilla ($seed).
-     */
-    private static function forYouOrder(int $uid, int $seed): string
-    {
-        $affinity = InterestService::affinitySql($uid);
-        $follows = "EXISTS (SELECT 1 FROM follows ff WHERE ff.follower_id = $uid AND ff.following_id = p.user_id)";
-        // Amigos de amigos: alguien que sigues también sigue al autor (y tú aún no lo sigues).
-        $fof = "EXISTS (
-                    SELECT 1 FROM follows f1
-                    JOIN follows f2 ON f2.follower_id = f1.following_id AND f2.following_id = p.user_id
-                    WHERE f1.follower_id = $uid
-                      AND NOT EXISTS (SELECT 1 FROM follows fx WHERE fx.follower_id = $uid AND fx.following_id = p.user_id)
-                )";
-        // Misma ciudad pública (no revela ciudades privadas).
-        $near = "EXISTS (
-                    SELECT 1 FROM user_profiles me
-                    JOIN user_profiles them ON them.user_id = p.user_id
-                        AND them.city_key = me.city_key
-                        AND them.details_audience = 'everyone'
-                    WHERE me.user_id = $uid AND me.city_key IS NOT NULL AND me.city_key <> ''
-                )";
-        $views = '(SELECT COUNT(*) FROM post_views pv WHERE pv.post_id = p.id)';
-        $inCommunity = "EXISTS (SELECT 1 FROM community_members cm
-            WHERE cm.community_id = p.community_id AND cm.user_id = $uid AND cm.status = 'active')";
-        $engage = "(p.likes_count + p.comments_count + p.shares_count + $views)";
-        // Impulso a lo poco visto (pocos likes / pocas visualizaciones).
-        $discovery = "(1 + 16 / POW(GREATEST($engage, 0) + 5, 0.62))";
-        // Variación fuerte por semilla (cada refresco reordena distinto).
-        $random = '(0.25 + CRC32(CONCAT(p.id, \':\', ' . $seed . ')) / 4294967295 * 2.35)';
-        return "(p.user_id <> $uid AND p.created_at > NOW() - INTERVAL " . self::FRESH_HOURS . " HOUR AND $affinity > 0) DESC,
-                (" . InterestService::factorSql($uid) . "
-                * $discovery
-                * (1 + LEAST(LN(p.likes_count * 2 + p.comments_count * 3 + p.shares_count * 4 + p.saves_count + 1), 3.2) / 4)
-                * (1 + 1.2 * $follows)
-                * (1 + 0.9 * $fof)
-                * (1 + 0.45 * $near)
-                * (1 + 0.4 * $inCommunity)
-                / POW(TIMESTAMPDIFF(HOUR, p.created_at, NOW()) + 4, 0.72)
-                * $random) DESC, p.id DESC";
-    }
 
     /**
      * Una página del inicio (web y API). Cuando se terminan las publicaciones de la pestaña, el feed sigue con
@@ -191,21 +146,35 @@ final class FeedController extends Controller
         }
         $query = self::withoutNotInterested(self::query($feed, $uid), $uid);
         if ($feed === 'foryou') {
+            $first = (int) ($paging['page'] ?? 1) <= 1;
             if ($refresh) {
                 $seed = random_int(1, 999999);
             } else {
-                $seed = $seed > 0 ? $seed % 1000000 : random_int(1, 999999);
+                $seed = $seed > 0 ? max(1, $seed % 1000000) : random_int(1, 999999);
             }
-            $query += ['order' => 'custom', 'orderBy' => self::forYouOrder($uid, $seed)];
-            if ((int) ($paging['page'] ?? 1) <= 1 && !$refresh) {
+            $featured = $first && (int) ($paging['before'] ?? 0) === 0
+                ? Post::featured($uid, 1, (int) Config::get('app.limits.featured_on_feed', 3))['posts']
+                : [];
+            // La app envía refresh=1 también al abrir el feed; la predicción solo se rehace una vez al día.
+            if ($first) {
                 TasteService::refreshLater($uid);
             }
+            $hidden = array_map('intval', array_column($featured, 'id'));
+            try {
+                $ranked = ForYouService::page($uid, $query, $paging, $seed, $hidden);
+            } catch (\Throwable $e) {
+                error_log('[trevix] for you: ' . $e->getMessage());
+                $ranked = Post::feed($uid, $query + $paging + ['order' => 'custom', 'orderBy' => InterestService::factorSql($uid) . ' DESC, p.id DESC']);
+            }
+            $result = self::withFeatured($ranked, $feed, $uid, $paging, $refresh, $featured);
+            return [
+                'posts'     => $result['posts'],
+                'next'      => $result['next'] !== null ? $result['next'] + ['seed' => $seed] : ['more' => 1],
+                'suggested' => false,
+            ];
         }
-        $result = self::withFeatured(Post::feed($uid, $query + $paging), $feed, $uid, $paging, $refresh);
+        $result = Post::feed($uid, $query + $paging);
         $next = $result['next'];
-        if ($next !== null && $feed === 'foryou') {
-            $next += ['seed' => $seed];
-        }
         return [
             'posts'     => $result['posts'],
             'next'      => $next ?? ['more' => 1],
@@ -226,26 +195,13 @@ final class FeedController extends Controller
      * Primera página de «Para ti»: lo que la persona acaba de publicar va primero; después, las destacadas por la
      * administración (sin repetirse en esa página) y el resto.
      */
-    public static function withFeatured(array $result, string $feed, int $uid, array $paging, bool $refresh = false): array
+    public static function withFeatured(array $result, string $feed, int $uid, array $paging, bool $refresh = false, ?array $featured = null): array
     {
         if ($feed !== 'foryou' || (int) ($paging['before'] ?? 0) > 0 || (int) ($paging['page'] ?? 1) > 1) {
             return $result;
         }
-        $featured = Post::featured($uid, 1, (int) Config::get('app.limits.featured_on_feed', 3))['posts'];
+        $featured ??= Post::featured($uid, 1, (int) Config::get('app.limits.featured_on_feed', 3))['posts'];
         $featuredIds = $featured !== [] ? array_column($featured, 'id') : [];
-        if ($refresh) {
-            if ($featured === []) {
-                return $result;
-            }
-            $rest = [];
-            foreach ($result['posts'] as $p) {
-                if (!in_array($p['id'], $featuredIds, true)) {
-                    $rest[] = $p;
-                }
-            }
-            $result['posts'] = array_merge($featured, $rest);
-            return $result;
-        }
         if ($featured === []) {
             return $result;
         }

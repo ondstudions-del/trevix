@@ -9,6 +9,11 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.29 (compilación de Android 248)
+- Bienvenida animada a TREVIX UNIVERSE 6.0 para quienes ya tenían la app instalada. Se muestra una sola vez y se puede repetir desde Ajustes › «Novedades de UNIVERSE 6.0».
+- Incluye un saludo en varios idiomas, las novedades de la versión con figuras holográficas, la despedida de OND-S y la llegada de OOODAAA, OOODAAA STUDIONS y ODA-DS.
+- El feed «Para ti» ordena mejor las publicaciones según los gustos de cada persona (mejora del servidor).
+
 ## UNIVERSE 6.0.28 (compilación de Android 247)
 - 12 temas y 12 fondos nuevos para los chats, y 4 fondos 3D que se mueven al inclinar el teléfono.
 - Los enlaces de grupo en publicaciones muestran la portada, la foto, los miembros y el botón «Unirse al grupo».

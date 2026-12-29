@@ -32,6 +32,7 @@ enum BootState { loading, failed, ready }
 class AppState extends ChangeNotifier {
   static const _tokenKey = 'trevix_token';
   static const _introKey = 'trevix_intro_seen';
+  static const universeKey = 'trevix_universe_welcome';
   static const _meSnapshotKey = 'trevix_me_snapshot';
   static const _configSnapshotKey = 'trevix_config_snapshot';
   static const _followOnboardingPrefix = 'trevix_follow_onboarding_';
@@ -49,6 +50,9 @@ class AppState extends ChangeNotifier {
   BootState boot = BootState.loading;
   String? bootError;
   bool introSeen = true;
+
+  /// Bienvenida a UNIVERSE 6.0 pendiente para quien ya tenía la app instalada.
+  bool universePending = false;
   Me? _me;
   Json config = {};
 
@@ -95,6 +99,7 @@ class AppState extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       introSeen = prefs.getBool(_introKey) ?? false;
+      universePending = await resolveUniverseWelcome(prefs);
       accounts = await _accounts.read();
       final token = await _storage.read(key: _tokenKey);
       if (token != null && token.isNotEmpty) api.token = token;
@@ -173,6 +178,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_introKey, true);
+  }
+
+  /// Se decide una sola vez por instalación: solo quien ya había pasado la bienvenida inicial recibe la de UNIVERSE.
+  static Future<bool> resolveUniverseWelcome(SharedPreferences prefs) async {
+    final saved = prefs.getString(universeKey);
+    if (saved != null) return saved == 'pending';
+    final existing = prefs.getBool(_introKey) ?? false;
+    await prefs.setString(universeKey, existing ? 'pending' : 'done');
+    return existing;
+  }
+
+  Future<void> finishUniverseWelcome() async {
+    universePending = false;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(universeKey, 'done');
+  }
+
+  void replayUniverseWelcome() {
+    universePending = true;
+    notifyListeners();
   }
 
   Future<void> replayIntro() async {

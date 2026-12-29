@@ -201,6 +201,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _ChildItem(CupertinoIcons.info_circle, Tx.muted, tr('Política de cookies'), () => openInApp(context, AppConfig.web('legal.php?doc=cookies'))),
           _ChildItem(CupertinoIcons.arrow_uturn_left_circle, Tx.muted, tr('Política de reembolsos'), () => openInApp(context, AppConfig.web('legal.php?doc=reembolsos'))),
           _ChildItem(CupertinoIcons.sparkles, Tx.accent, tr('Ver la bienvenida otra vez'), () => state.replayIntro()),
+          _ChildItem(CupertinoIcons.rocket, Tx.accent, tr('Novedades de UNIVERSE 6.0'), state.replayUniverseWelcome),
         ];
       case SettingsCategory.session:
         return [

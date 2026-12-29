@@ -622,6 +622,7 @@ class _SettingsCategoryScreenState extends State<SettingsCategoryScreen> with Wi
             SettingsRow(icon: CupertinoIcons.info_circle, color: Tx.muted, label: tr('Política de cookies'), onTap: () => openInApp(context, AppConfig.web('legal.php?doc=cookies'))),
             SettingsRow(icon: CupertinoIcons.arrow_uturn_left_circle, color: Tx.muted, label: tr('Política de reembolsos'), onTap: () => openInApp(context, AppConfig.web('legal.php?doc=reembolsos'))),
             SettingsRow(icon: CupertinoIcons.sparkles, color: Tx.accent, label: tr('Ver la bienvenida otra vez'), onTap: () => context.read<AppState>().replayIntro()),
+            SettingsRow(icon: CupertinoIcons.rocket, color: Tx.accent, label: tr('Novedades de UNIVERSE 6.0'), onTap: () => context.read<AppState>().replayUniverseWelcome()),
           ]),
         ];
       case SettingsCategory.session:

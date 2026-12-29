@@ -220,6 +220,59 @@ final class Post extends Model
         return ['posts' => $posts, 'next' => $next];
     }
 
+    /** Datos ligeros de las publicaciones visibles de un filtro para ordenarlas en PHP. No registra visualizaciones. */
+    public static function rankCandidates(int $viewerId, array $q, int $limit): array
+    {
+        [$visSql, $visParams] = self::visibleTo($viewerId);
+        $src = 'COALESCE(p.shared_post_id, p.id)';
+        return self::fetchAll(
+            "SELECT p.id, p.user_id, p.community_id, p.shared_post_id, p.format, p.visibility, p.is_adult,
+                    p.likes_count, p.comments_count, p.shares_count, p.saves_count,
+                    CHAR_LENGTH(COALESCE(p.body, '')) AS body_length,
+                    TIMESTAMPDIFF(MINUTE, p.created_at, NOW()) AS age_minutes,
+                    u.is_verified, u.country, u.locale,
+                    (SELECT GROUP_CONCAT(pt.topic_id) FROM post_topics pt WHERE pt.post_id = $src) AS topic_ids,
+                    (SELECT GROUP_CONCAT(ph.hashtag_id) FROM post_hashtags ph WHERE ph.post_id = $src) AS hashtag_ids,
+                    (SELECT m.type FROM post_media m WHERE m.post_id = $src ORDER BY m.position LIMIT 1) AS media_type,
+                    (SELECT COUNT(*) FROM post_media m2 WHERE m2.post_id = $src) AS media_count
+             FROM posts p
+             JOIN users u ON u.id = p.user_id
+             LEFT JOIN communities c ON c.id = p.community_id
+             WHERE $visSql AND ({$q['where']})
+             ORDER BY p.id DESC LIMIT " . max(1, $limit),
+            array_merge($visParams, $q['params'] ?? [])
+        );
+    }
+
+    /** Ids visibles de un filtro, más antiguos que $beforeId, del más reciente al más antiguo. */
+    public static function rankOverflow(int $viewerId, array $q, int $beforeId, int $limit): array
+    {
+        [$visSql, $visParams] = self::visibleTo($viewerId);
+        $rows = self::fetchAll(
+            "SELECT p.id FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN communities c ON c.id = p.community_id
+             WHERE $visSql AND ({$q['where']}) AND p.id < ? ORDER BY p.id DESC LIMIT " . max(1, $limit),
+            array_merge($visParams, $q['params'] ?? [], [$beforeId])
+        );
+        return array_map('intval', array_column($rows, 'id'));
+    }
+
+    /** Las publicaciones $ids que siguen siendo visibles, en ese mismo orden. */
+    public static function rankedPage(int $viewerId, array $q, array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            return [];
+        }
+        $result = self::feed($viewerId, [
+            'where'   => '(' . $q['where'] . ') AND p.id IN (' . implode(',', $ids) . ')',
+            'params'  => $q['params'] ?? [],
+            'order'   => 'custom',
+            'orderBy' => 'FIELD(p.id, ' . implode(',', $ids) . ')',
+            'limit'   => count($ids),
+        ]);
+        return $result['posts'];
+    }
+
     /**
      * Publicaciones visibles de otras cuentas posteriores a $afterId con el filtro de una pestaña (aviso «nuevas
      * publicaciones» del inicio). Cuenta hasta 99; no registra visualizaciones.
@@ -281,12 +334,12 @@ final class Post extends Model
         $tail = implode(' AND ', $tailParts);
         $where = !empty($q['where']) ? '(' . $q['where'] . ') AND ' . $tail : $tail;
         $params = array_merge($q['params'] ?? [], $tailParams);
-        return self::feed($viewerId, $q + [
+        return self::feed($viewerId, [
             'where'  => $where,
             'params' => $params,
             'order'  => 'recent',
             'limit'  => $limit,
-        ]);
+        ] + $q);
     }
 
     /**
