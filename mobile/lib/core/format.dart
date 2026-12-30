@@ -74,6 +74,24 @@ String fullDate(DateTime? date) {
 
 String shortMonth(DateTime date) => _months[date.month - 1];
 
+/// «12 mar» / «Mar 12»; con el año si no es el actual.
+String shortDay(DateTime date) {
+  final base = _en ? '${shortMonth(date)} ${date.day}' : '${date.day} ${shortMonth(date)}';
+  if (date.year == DateTime.now().year) return base;
+  return _en ? '$base, ${date.year}' : '$base ${date.year}';
+}
+
+/// Última conexión al estilo de los chats: «últ. vez hoy a las 3:45 p. m.».
+String lastSeenLabel(DateTime seen, {DateTime? now}) {
+  final today = now ?? DateTime.now();
+  final days = (DateTime(today.year, today.month, today.day).difference(DateTime(seen.year, seen.month, seen.day)).inHours / 24).round();
+  final time = chatClock12(seen);
+  if (days <= 0) return tr('últ. vez hoy a las {time}', {'time': time});
+  if (days == 1) return tr('últ. vez ayer a las {time}', {'time': time});
+  if (days < 7) return tr('últ. vez el {day} a las {time}', {'day': _days[seen.weekday - 1], 'time': time});
+  return tr('últ. vez el {day}', {'day': shortDay(seen)});
+}
+
 /// Fecha y horario de un evento.
 String eventWhen(DateTime? starts, DateTime? ends) {
   if (starts == null) return '';

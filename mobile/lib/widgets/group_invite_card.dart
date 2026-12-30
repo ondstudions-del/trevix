@@ -15,7 +15,13 @@ import 'common.dart';
 
 /// Tarjeta de un grupo cuando una publicación incluye su enlace de invitación.
 class GroupInviteCard extends StatefulWidget {
-  const GroupInviteCard({super.key, required this.code, this.padding = EdgeInsets.zero, this.interactive = true});
+  const GroupInviteCard({super.key, required this.code, this.padding = EdgeInsets.zero, this.interactive = true, this.compact = false, this.fallback});
+
+  /// Variante pequeña para dentro de una burbuja de chat.
+  final bool compact;
+
+  /// Se muestra si el grupo no existe o no se pudo cargar.
+  final Widget? fallback;
 
   final String code;
   final EdgeInsets padding;
@@ -40,6 +46,14 @@ class GroupInviteCard extends StatefulWidget {
       if (uri != null && uri.path == '/g.php' && isTrevixSiteHost(uri.host)) return m.group(1)!.toLowerCase();
     }
     return null;
+  }
+
+  /// true si el texto es solo el enlace de invitación.
+  static bool isOnlyLink(String text) {
+    final t = text.trim();
+    if (extractCode(t) == null) return false;
+    final m = _pattern.firstMatch(t);
+    return m != null && m.start == 0 && m.end == t.length;
   }
 
   static void _scope() {
@@ -85,6 +99,7 @@ class GroupInviteCard extends StatefulWidget {
 
 class _GroupInviteCardState extends State<GroupInviteCard> {
   bool _joining = false;
+  bool _loading = false;
 
   @override
   void initState() {
@@ -111,8 +126,101 @@ class _GroupInviteCardState extends State<GroupInviteCard> {
 
   void _fetch() {
     GroupInviteCard._scope();
-    if (GroupInviteCard._cache.containsKey(widget.code)) return;
-    unawaited(GroupInviteCard.load(widget.code).then((_) => _refresh()));
+    if (GroupInviteCard._cache.containsKey(widget.code)) {
+      _loading = false;
+      return;
+    }
+    _loading = !GroupInviteCard._missing.contains(widget.code);
+    unawaited(GroupInviteCard.load(widget.code).then((_) {
+      _loading = false;
+      _refresh();
+    }));
+  }
+
+  Widget _compact(Json g) {
+    final cover = asStrOrNull(g['cover_url']);
+    final avatar = asStrOrNull(g['avatar_url']);
+    final state = asStr(g['state'], 'none');
+    final isPublic = g['visibility'] == 'public';
+    const coverHeight = 74.0;
+    const avatarSize = 46.0;
+    return Container(
+      width: 248,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Tx.surface1,
+        borderRadius: BorderRadius.circular(Tx.radiusMd),
+        border: Border.all(color: Tx.border),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+          height: coverHeight + avatarSize / 2 + 3,
+          child: Stack(children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: coverHeight,
+              child: cover != null
+                  ? NetImage(cover)
+                  : DecoratedBox(
+                      decoration: BoxDecoration(gradient: Tx.brand),
+                      child: Align(
+                        alignment: const Alignment(.85, 0),
+                        child: Icon(CupertinoIcons.person_3_fill, size: 44, color: Colors.white.withAlpha(70)),
+                      ),
+                    ),
+            ),
+            Positioned(
+              left: 10,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(color: Tx.surface1, shape: BoxShape.circle),
+                child: ClipOval(
+                  child: avatar != null
+                      ? NetImage(avatar, width: avatarSize, height: avatarSize)
+                      : Container(
+                          width: avatarSize,
+                          height: avatarSize,
+                          decoration: BoxDecoration(gradient: Tx.brand),
+                          child: const Icon(CupertinoIcons.person_3_fill, color: Colors.white, size: 22),
+                        ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 10 + avatarSize + 14,
+              right: 10,
+              top: coverHeight + 6,
+              child: Row(children: [
+                Icon(isPublic ? CupertinoIcons.globe : CupertinoIcons.lock_fill, size: 12, color: Tx.muted),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(plural(asInt(g['members_count']), 'miembro', 'miembros'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(12, weight: FontWeight.w600, color: Tx.muted)),
+                ),
+              ]),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            Text(asStr(g['title']), maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.display(15.5)),
+            const SizedBox(height: 2),
+            Text(tr('Invitación a un grupo'), style: Tx.body(11.5, color: Tx.subtle)),
+            const SizedBox(height: 10),
+            if (state == 'member')
+              SoftButton(label: tr('Abrir'), icon: CupertinoIcons.chat_bubble_2_fill, expand: true, height: 38, onPressed: () => _join(g))
+            else if (state == 'requested')
+              SoftButton(label: tr('Solicitud enviada'), icon: CupertinoIcons.clock, expand: true, height: 38, onPressed: () => _join(g))
+            else
+              GradientButton(label: tr('Unirse'), icon: CupertinoIcons.person_add_solid, height: 38, loading: _joining, onPressed: () => _join(g)),
+          ]),
+        ),
+      ]),
+    );
   }
 
   Future<void> _join(Json g) async {
@@ -148,7 +256,26 @@ class _GroupInviteCardState extends State<GroupInviteCard> {
   @override
   Widget build(BuildContext context) {
     final g = GroupInviteCard._cache[widget.code];
-    if (g == null) return const SizedBox.shrink();
+    if (g == null) {
+      if (widget.compact && _loading) {
+        return Container(
+          width: 248,
+          height: 196,
+          decoration: BoxDecoration(color: Tx.surface1, borderRadius: BorderRadius.circular(Tx.radiusMd)),
+          child: const Center(child: CupertinoActivityIndicator()),
+        );
+      }
+      return widget.fallback ?? const SizedBox.shrink();
+    }
+    if (widget.compact) {
+      final small = _compact(g);
+      return Padding(
+        padding: widget.padding,
+        child: widget.interactive
+            ? GestureDetector(onTap: () => openGroupInvite(context, widget.code), child: small)
+            : IgnorePointer(child: small),
+      );
+    }
     final cover = asStrOrNull(g['cover_url']);
     final avatar = asStrOrNull(g['avatar_url']);
     final state = asStr(g['state'], 'none');

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +25,7 @@ import '../../widgets/chat_reactions_anim.dart';
 import '../../widgets/emoji_text.dart';
 import '../../widgets/twemoji_emoji.dart';
 import '../../widgets/gif_picker.dart';
+import '../../widgets/group_invite_card.dart';
 import '../../widgets/link_preview.dart';
 import '../../widgets/media.dart';
 import '../../widgets/rich_body.dart';
@@ -241,6 +244,8 @@ class ChatBubble extends StatelessWidget {
     var metaInline = false;
     var photoLike = false;
     var videoLayout = false;
+    var imageLayout = false;
+    var hideCaption = false;
     if (m.deleted) {
       content.add(Text(tr('Mensaje eliminado'), style: Tx.body(14.5, color: soft).copyWith(fontStyle: FontStyle.italic)));
     } else if (m.viewOnce != null) {
@@ -404,17 +409,16 @@ class ChatBubble extends StatelessWidget {
       final gif = m.gif ?? (type == 'gif' && p?.gif != null ? Gif.fromJson(_gifJson(p!.gif!)) : null);
       final location = m.location ?? (type == 'location' && p?.location != null ? MessageLocation.maybe(p!.location) : null);
       final localImage = m.localPath != null && m.video == null && m.voice == null && type != 'video' && type != 'voice';
-      if (m.imageUrl != null || localImage) {
-        final imageSrc = localImage ? Uri.file(m.localPath!).toString() : m.imageUrl!;
-        content.add(GestureDetector(
-          onTap: () => pushFade(context, MediaViewer(media: [Media(type: 'image', url: imageSrc)], allowSave: allowSave)),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 300, maxWidth: 240),
-            child: NetImage(imageSrc, radius: 18, fit: BoxFit.cover),
-          ),
-        ));
-      } else if (type == 'image') {
-        content.add(_SecureImage(message: m));
+      if (m.imageUrl != null || localImage || type == 'image') {
+        imageLayout = content.isEmpty;
+        if (!imageLayout) {
+          content.add(ChatImage(
+            message: m,
+            room: 230,
+            allowSave: allowSave,
+            builder: (_, __, image) => image(BorderRadius.circular(14)),
+          ));
+        }
       } else if (m.video != null || type == 'video') {
         videoLayout = story == null;
         if (!videoLayout) {
@@ -443,17 +447,35 @@ class ChatBubble extends StatelessWidget {
         content.add(SizedBox(width: 250, child: SongChip(song: m.song!, playKey: 'msg:${m.id}', compact: true)));
       }
       final caption = type == 'voice' ? '' : text;
+      if (imageLayout) videoLayout = true;
       if (videoLayout) mediaOnly = caption.isEmpty;
       if (videoLayout) {
         photoLike = mediaOnly;
         bare = mediaOnly && head.isEmpty;
         metaInline = !mediaOnly;
       } else if (linkPreview && content.isEmpty && !emojiOnly && !m.isStoryReaction) {
-        if (LinkPreviewCard.firstUrl(caption) case final link?) {
+        final invite = GroupInviteCard.extractCode(caption);
+        if (invite != null) {
+          hideCaption = GroupInviteCard.isOnlyLink(caption);
+          content.add(Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: GroupInviteCard(
+              key: ValueKey('invite-${m.id}-$invite'),
+              code: invite,
+              compact: true,
+              fallback: hideCaption
+                  ? SizedBox(
+                      width: 248,
+                      child: RichBody(caption, onlyLinks: true, style: Tx.body(16, color: fg, height: 1.3), linkColor: bubbleLink),
+                    )
+                  : null,
+            ),
+          ));
+        } else if (LinkPreviewCard.firstUrl(caption) case final link?) {
           content.add(SizedBox(width: 250, child: LinkPreviewCard(url: link, compact: true, onDark: darkBubble)));
         }
       }
-      if (caption.isNotEmpty && !videoLayout) {
+      if (caption.isNotEmpty && !videoLayout && !hideCaption) {
         if (content.isNotEmpty) content.add(const SizedBox(height: 6));
         if (emojiOnly) {
           content.add(ChatBigEmoji(text: caption));
@@ -558,9 +580,7 @@ class ChatBubble extends StatelessWidget {
 
     Widget column0;
     if (videoLayout) {
-      column0 = LayoutBuilder(builder: (context, box) {
-        final room = box.maxWidth.isFinite ? box.maxWidth : 300.0;
-        final size = chatVideoSize(chatVideoAspect(m), room.clamp(80.0, 300.0).toDouble());
+      Widget media(BuildContext context, Size size, Widget Function(BorderRadius) tile) {
         final hasTop = content.isNotEmpty;
         final inner = Radius.circular(style == 'sharp' ? 4 : 6);
         final tileRadius = BorderRadius.only(
@@ -577,7 +597,7 @@ class ChatBubble extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(8, 5, 8, 4),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content),
               ),
-            ChatVideoTile(message: m, size: size, radius: tileRadius, onOpen: onVideo),
+            tile(tileRadius),
             if (!mediaOnly)
               Padding(
                 padding: const EdgeInsets.fromLTRB(10, 6, 9, 6),
@@ -588,6 +608,13 @@ class ChatBubble extends StatelessWidget {
               ),
           ]),
         );
+      }
+
+      column0 = LayoutBuilder(builder: (context, box) {
+        final room = box.maxWidth.isFinite ? box.maxWidth : 300.0;
+        if (imageLayout) return ChatImage(message: m, room: room, allowSave: allowSave, builder: media);
+        final size = chatVideoSize(chatVideoAspect(m), room.clamp(80.0, 300.0).toDouble());
+        return media(context, size, (r) => ChatVideoTile(message: m, size: size, radius: r, onOpen: onVideo));
       });
     } else {
       column0 = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: content);
@@ -1036,59 +1063,284 @@ class _ViewOnceTile extends StatelessWidget {
 }
 
 /// Foto cifrada: se descarga y descifra al mostrarla (queda en la caché del teléfono).
-class _SecureImage extends StatefulWidget {
-  const _SecureImage({required this.message});
-
-  final Message message;
-
-  @override
-  State<_SecureImage> createState() => _SecureImageState();
+/// Tamaño de una foto en la burbuja, proporcional a la pantalla.
+Size chatImageSize(double aspect, double room, Size screen) {
+  final a = (aspect.isFinite && aspect > 0 ? aspect : 1.0).clamp(.5, 2.2).toDouble();
+  final limit = math.max(80.0, math.min(room, math.min(340.0, screen.width * .72)));
+  final maxHeight = math.max(200.0, math.min(420.0, screen.height * .46));
+  var w = limit;
+  var h = w / a;
+  if (h > maxHeight) {
+    w = math.max(math.min(limit, 200.0), maxHeight * a);
+    h = math.min(w / a, maxHeight);
+  }
+  return Size(w, math.max(h, math.min(110.0, w)));
 }
 
-class _SecureImageState extends State<_SecureImage> {
-  late Future<File> _file = ChatMedia.load(widget.message);
+/// Foto de un chat, normal o cifrada: reserva su espacio, aparece con suavidad y permite reintentar.
+class ChatImage extends StatefulWidget {
+  const ChatImage({super.key, required this.message, required this.room, required this.builder, this.allowSave = true});
+
+  final Message message;
+  final double room;
+  final bool allowSave;
+
+  /// Coloca la foto dentro de la burbuja con el tamaño calculado.
+  final Widget Function(BuildContext context, Size size, Widget Function(BorderRadius radius) image) builder;
+
+  static final Map<String, double> _aspects = {};
+  static final Map<String, File> _files = {};
+
+  static bool shows(Message m) {
+    if (m.deleted || m.viewOnce != null || m.video != null || m.voice != null) return false;
+    final type = m.payload?.type;
+    if (type == 'video' || type == 'voice') return false;
+    return m.imageUrl != null || m.localPath != null || type == 'image';
+  }
+
+  @override
+  State<ChatImage> createState() => _ChatImageState();
+}
+
+class _ChatImageState extends State<ChatImage> {
+  File? _file;
+  bool _failed = false;
+  int _attempt = 0;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  Message get _m => widget.message;
+  String get _key => _m.localPath ?? '${_m.conversationId}:${_m.mediaKey}:${_m.imageUrl ?? ''}';
+
+  bool get _secure => _m.localPath == null && _m.imageUrl == null;
+
+  double? get _known {
+    final w = _m.imageWidth ?? 0, h = _m.imageHeight ?? 0;
+    if (w > 0 && h > 0) return w / h;
+    return _m.payload?.aspect ?? ChatImage._aspects[_key];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _measure();
+  }
+
+  @override
+  void didUpdateWidget(ChatImage old) {
+    super.didUpdateWidget(old);
+    final o = old.message;
+    if (o.mediaKey != _m.mediaKey || o.localPath != _m.localPath || o.imageUrl != _m.imageUrl) {
+      _failed = false;
+      _resolve();
+      _measure();
+    }
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
+  }
+
+  void _stop() {
+    final l = _listener;
+    if (l != null) _stream?.removeListener(l);
+    _stream = null;
+    _listener = null;
+  }
+
+  void _resolve() {
+    final local = _m.localPath;
+    final url = _m.imageUrl;
+    if (local != null) {
+      _file = File(local);
+      return;
+    }
+    if (url != null && url.startsWith('file:')) {
+      _file = File(Uri.parse(url).toFilePath(windows: Platform.isWindows));
+      return;
+    }
+    if (!_secure) {
+      _file = null;
+      return;
+    }
+    final key = _key;
+    _file = ChatImage._files[key];
+    if (_file != null) return;
+    ChatMedia.load(_m).then((file) {
+      if (ChatImage._files.length > 300) ChatImage._files.remove(ChatImage._files.keys.first);
+      ChatImage._files[key] = file;
+      if (!mounted || key != _key) return;
+      setState(() => _file = file);
+      _measure();
+    }, onError: (Object _) {
+      if (mounted && key == _key) setState(() => _failed = true);
+    });
+  }
+
+  ImageProvider? _provider() {
+    final file = _file;
+    final ImageProvider base;
+    if (file != null) {
+      base = FileImage(file);
+    } else if (_m.imageUrl != null) {
+      base = CachedNetworkImageProvider(_m.imageUrl!);
+    } else {
+      return null;
+    }
+    final px = (math.min(widget.room, 340.0) * MediaQuery.devicePixelRatioOf(context)).round().clamp(200, 1080);
+    return ResizeImage(base, width: px, allowUpscaling: false);
+  }
+
+  void _measure() {
+    _stop();
+    if (_known != null) return;
+    final provider = _provider();
+    if (provider == null) return;
+    final key = _key;
+    final listener = ImageStreamListener((info, sync) {
+      final w = info.image.width, h = info.image.height;
+      info.dispose();
+      if (w <= 0 || h <= 0) return;
+      if (ChatImage._aspects.length > 500) ChatImage._aspects.remove(ChatImage._aspects.keys.first);
+      ChatImage._aspects[key] = w / h;
+      if (mounted && !sync) setState(() {});
+      _stop();
+    }, onError: (_, __) => _stop());
+    _listener = listener;
+    _stream = provider.resolve(createLocalImageConfiguration(context))..addListener(listener);
+  }
+
+  Future<void> _retry() async {
+    final provider = _provider();
+    await provider?.evict();
+    final url = _m.imageUrl;
+    if (url != null && url.startsWith('http')) await CachedNetworkImage.evictFromCache(url).catchError((_) => false);
+    if (_secure) {
+      ChatImage._files.remove(_key);
+      await ChatMedia.evict(_m.conversationId, _m.id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _failed = false;
+      _attempt++;
+      _resolve();
+    });
+    _measure();
+  }
+
+  void _open() {
+    final file = _file;
+    if (file != null && _secure) {
+      pushFade(context, MediaViewer.file(file));
+      return;
+    }
+    final src = file != null ? Uri.file(file.path).toString() : _m.imageUrl;
+    if (src == null) return;
+    pushFade(context, MediaViewer(media: [Media(type: 'image', url: src)], allowSave: widget.allowSave));
+  }
+
+  Widget _error() => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _retry,
+        child: Container(
+          color: Tx.surface3,
+          alignment: Alignment.center,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(CupertinoIcons.arrow_clockwise, color: Tx.muted),
+            const SizedBox(height: 6),
+            Text(tr('Toca para reintentar'), style: Tx.body(12.5, color: Tx.muted)),
+          ]),
+        ),
+      );
+
+  Widget _placeholder() => ColoredBox(color: Tx.surface3, child: const Center(child: CupertinoActivityIndicator()));
+
+  Widget _image(Size size, BorderRadius radius) {
+    final m = _m;
+    final provider = _provider();
+    final still = Appearance.motionReduced(context);
+    final progress = m.uploadProgress;
+    Widget picture;
+    if (_failed) {
+      picture = _error();
+    } else if (provider == null) {
+      picture = _placeholder();
+    } else {
+      picture = GestureDetector(
+        onTap: _open,
+        child: Image(
+          key: ValueKey('$_key#$_attempt'),
+          image: provider,
+          fit: BoxFit.cover,
+          width: size.width,
+          height: size.height,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.medium,
+          frameBuilder: (context, child, frame, sync) {
+            if (sync || still) return frame == null ? _placeholder() : child;
+            return Stack(fit: StackFit.expand, children: [
+              ColoredBox(color: Tx.surface3),
+              AnimatedOpacity(
+                opacity: frame == null ? 0 : 1,
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                child: child,
+              ),
+            ]);
+          },
+          errorBuilder: (_, __, ___) => _error(),
+        ),
+      );
+    }
+    return Semantics(
+      image: true,
+      label: tr('Foto'),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox.fromSize(
+          size: size,
+          child: Stack(fit: StackFit.expand, children: [
+            picture,
+            if (m.pending || m.failed)
+              IgnorePointer(
+                child: ColoredBox(
+                  color: Colors.black.withAlpha(70),
+                  child: Center(
+                    child: Container(
+                      width: 50,
+                      height: 50,
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(color: Colors.black.withAlpha(130), shape: BoxShape.circle),
+                      child: m.failed
+                          ? const Icon(CupertinoIcons.exclamationmark, color: Colors.white, size: 22)
+                          : CircularProgressIndicator(
+                              value: progress == null || progress <= 0 ? null : progress.clamp(0.02, 1.0),
+                              strokeWidth: 2.6,
+                              color: Colors.white,
+                              backgroundColor: Colors.white24,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final aspect = (widget.message.payload?.aspect ?? 1).clamp(.5, 2.0);
-    const width = 230.0;
-    return FutureBuilder<File>(
-      future: _file,
-      builder: (context, snap) {
-        final file = snap.data;
-        Widget child;
-        if (file != null) {
-          child = GestureDetector(
-            onTap: () => pushFade(context, MediaViewer.file(file)),
-            child: Image.file(file, fit: BoxFit.cover, width: width, height: width / aspect, gaplessPlayback: true),
-          );
-        } else if (snap.hasError) {
-          child = GestureDetector(
-            onTap: () => setState(() => _file = ChatMedia.load(widget.message)),
-            child: Container(
-              width: width,
-              height: width / aspect,
-              color: Tx.surface3,
-              alignment: Alignment.center,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(CupertinoIcons.exclamationmark_circle, color: Tx.subtle),
-                const SizedBox(height: 6),
-                Text(tr('Toca para reintentar'), style: Tx.body(12.5, color: Tx.subtle)),
-              ]),
-            ),
-          );
-        } else {
-          child = Container(
-            width: width,
-            height: width / aspect,
-            color: Tx.surface3,
-            alignment: Alignment.center,
-            child: const CupertinoActivityIndicator(),
-          );
-        }
-        return ClipRRect(borderRadius: BorderRadius.circular(18), child: child);
-      },
-    );
+    final size = chatImageSize(_known ?? .8, widget.room, MediaQuery.sizeOf(context));
+    return widget.builder(context, size, (radius) => _image(size, radius));
   }
 }
 

@@ -8,6 +8,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import '../core/appearance.dart';
 import '../core/audio.dart';
 import '../core/feed_sound.dart';
+import '../core/format.dart';
 import '../core/haptics.dart';
 import '../core/i18n.dart';
 import '../core/routes.dart';
@@ -88,7 +89,7 @@ class PostMusicChip extends StatelessWidget {
   }
 }
 
-/// Publicación solo con música: portada, disco y, si hay letra, el fragmento resaltado.
+/// Publicación solo con música: portada difuminada de fondo, controles del fragmento y letra.
 class PostMusicDeck extends StatefulWidget {
   const PostMusicDeck({super.key, required this.song, required this.soundKey, this.lyrics = ''});
 
@@ -102,100 +103,217 @@ class PostMusicDeck extends StatefulWidget {
 
 class _PostMusicDeckState extends State<PostMusicDeck> {
   Color? _tint;
+  bool _moreLyrics = false;
+  late final Listenable _sound = Listenable.merge([songPlayer, feedSound]);
 
   @override
   void initState() {
     super.initState();
-    _tint = _coverTints[widget.song.coverUrl];
-    _tintOf(widget.song.coverUrl).then((color) {
-      if (mounted && color != null) setState(() => _tint = color);
+    _loadTint();
+  }
+
+  @override
+  void didUpdateWidget(PostMusicDeck old) {
+    super.didUpdateWidget(old);
+    if (old.song.coverUrl != widget.song.coverUrl) _loadTint();
+  }
+
+  void _loadTint() {
+    final url = widget.song.coverUrl;
+    _tint = _coverTints[url];
+    _tintOf(url).then((color) {
+      if (mounted && color != null && widget.song.coverUrl == url) setState(() => _tint = color);
     });
   }
+
+  void _open() => openSong(context, widget.song.id, song: widget.song);
 
   @override
   Widget build(BuildContext context) {
     final song = widget.song;
-    final lyrics = widget.lyrics;
-    final lines = lyrics
-        .split(RegExp(r'\r?\n'))
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .take(6)
-        .toList();
-    final tint = _tint;
+    final still = Appearance.motionReduced(context);
+    final tint = _tint ?? Tx.brandColors.core;
+    final base = Color.alphaBlend(Tx.alpha(tint, Tx.isDark ? .42 : .2), Tx.surface2);
+    final cover = song.coverUrl;
+    final lines = widget.lyrics.split(RegExp(r'\r?\n')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    final clip = song.hasClip ? math.max(1, song.clipEnd! - song.clipStart!) : song.duration;
+    final meta = [
+      if (song.genreLabel.trim().isNotEmpty && song.genre != 'other') song.genreLabel.trim(),
+      if (song.duration > 0) clock(song.duration),
+    ];
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 280),
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-        decoration: BoxDecoration(
-          color: tint == null ? Tx.surface2 : Color.alphaBlend(Tx.alpha(tint, Tx.isDark ? .28 : .16), Tx.surface2),
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: tint == null ? Tx.border : Tx.alpha(tint, .35)),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            GestureDetector(
-              onTap: () => openSong(context, song.id, song: song),
-              child: _CoverVinyl(song: song, soundKey: widget.soundKey),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => openSong(context, song.id, song: song),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(15, weight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(song.artistLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13, color: Tx.muted)),
-                ]),
-              ),
-            ),
-            ListenableBuilder(
-              listenable: Listenable.merge([songPlayer, feedSound]),
-              builder: (_, __) => IconButton(
-                onPressed: () {
-                  TxHaptic.music();
-                  feedSound.toggleMute();
-                },
-                tooltip: feedSound.muted ? tr('Activar la música de las publicaciones') : tr('Silenciar la música de las publicaciones'),
-                icon: Icon(
-                  feedSound.muted ? CupertinoIcons.speaker_slash_fill : CupertinoIcons.speaker_2_fill,
-                  size: 18,
-                  color: Tx.muted,
-                ),
-              ),
-            ),
-          ]),
-          if (lines.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            for (var i = 0; i < lines.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: i == 0 ? const Color(0xFFFDE047) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(4),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(Tx.radiusLg),
+        child: Stack(children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: Stack(fit: StackFit.expand, children: [
+                AnimatedContainer(duration: still ? Duration.zero : const Duration(milliseconds: 260), color: base),
+                if (cover != null)
+                  Opacity(
+                    opacity: Tx.isDark ? .55 : .35,
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28, tileMode: TileMode.clamp),
+                      child: Transform.scale(scale: 1.3, child: NetImage(cover)),
+                    ),
                   ),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: i == 0 ? 4 : 0, vertical: i == 0 ? 1 : 0),
-                    child: Text(
-                      lines[i],
-                      style: Tx.body(14.5, height: 1.35, color: i == 0 ? const Color(0xFF1C1917) : Tx.muted, weight: i == 0 ? FontWeight.w600 : FontWeight.w400),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Tx.alpha(base, Tx.isDark ? .35 : .55),
+                        Tx.alpha(Color.alphaBlend(Tx.alpha(tint, Tx.isDark ? .25 : .1), Tx.surface1), Tx.isDark ? .82 : .88),
+                      ],
                     ),
                   ),
                 ),
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _open,
+                child: Row(children: [
+                  _DeckCover(song: song, soundKey: widget.soundKey, sound: _sound, tint: tint),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        _Equalizer(soundKey: widget.soundKey),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(tr('Música').toUpperCase(),
+                              maxLines: 1, style: Tx.body(10.5, weight: FontWeight.w700, color: Tx.muted).copyWith(letterSpacing: 1.1)),
+                        ),
+                      ]),
+                      const SizedBox(height: 6),
+                      Text(song.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Tx.display(18, height: 1.15)),
+                      const SizedBox(height: 3),
+                      Row(children: [
+                        if (song.isExplicit) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(color: Tx.alpha(Tx.text, .16), borderRadius: BorderRadius.circular(3)),
+                            child: Text('E', style: Tx.body(9.5, weight: FontWeight.w800)),
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text(song.artistLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: Tx.body(13.5, weight: FontWeight.w500, color: Tx.muted)),
+                        ),
+                      ]),
+                      if (meta.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(spacing: 6, runSpacing: 4, children: [
+                          for (final m in meta)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(color: Tx.alpha(Tx.text, .1), borderRadius: BorderRadius.circular(6)),
+                              child: Text(m, maxLines: 1, style: Tx.body(11, weight: FontWeight.w600, color: Tx.muted)),
+                            ),
+                        ]),
+                      ],
+                    ]),
+                  ),
+                ]),
               ),
-          ],
-          const SizedBox(height: 8),
-          GestureDetector(
-            onTap: () => openSong(context, song.id, song: song),
-            child: Row(children: [
-              Icon(CupertinoIcons.music_note, size: 13, color: Tx.subtle),
-              const SizedBox(width: 6),
-              Text('${tr('Música')} · ${tr('Escuchar')}', style: Tx.body(12.5, color: Tx.subtle)),
+              const SizedBox(height: 14),
+              ListenableBuilder(
+                listenable: _sound,
+                builder: (_, __) {
+                  final playing = songPlayer.isPlaying(widget.soundKey);
+                  final loading = songPlayer.isLoading(widget.soundKey);
+                  return Row(children: [
+                    Semantics(
+                      button: true,
+                      label: playing ? tr('Silenciar la música de las publicaciones') : tr('Reproducir'),
+                      excludeSemantics: true,
+                      child: GestureDetector(
+                        onTap: () {
+                          TxHaptic.music();
+                          feedSound.toggleFor(widget.soundKey, song);
+                        },
+                        child: Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(shape: BoxShape.circle, gradient: Tx.brand),
+                          child: loading
+                              ? const CupertinoActivityIndicator(color: Colors.white, radius: 9)
+                              : Icon(playing ? CupertinoIcons.speaker_2_fill : CupertinoIcons.play_fill, size: 18, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: _ClipProgress(soundKey: widget.soundKey, seconds: clip, active: playing)),
+                  ]);
+                },
+              ),
+              if (lines.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: Tx.alpha(Tx.isDark ? Colors.black : Colors.white, Tx.isDark ? .28 : .55),
+                    borderRadius: BorderRadius.circular(Tx.radiusMd),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(CupertinoIcons.quote_bubble_fill, size: 13, color: Tx.accent),
+                      const SizedBox(width: 6),
+                      Text(tr('Letra'), style: Tx.body(11.5, weight: FontWeight.w700, color: Tx.muted)),
+                    ]),
+                    const SizedBox(height: 8),
+                    AnimatedSize(
+                      duration: still ? Duration.zero : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topLeft,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        for (final line in lines.take(_moreLyrics ? 60 : 4))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 5),
+                            child: Text(line, style: Tx.body(15, weight: FontWeight.w600, height: 1.35)),
+                          ),
+                      ]),
+                    ),
+                    if (lines.length > 4)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _moreLyrics = !_moreLyrics),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(_moreLyrics ? tr('Ver menos') : tr('Ver más'), style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accent)),
+                        ),
+                      ),
+                  ]),
+                ),
+              ],
+              const SizedBox(height: 10),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _open,
+                child: Row(children: [
+                  Expanded(child: Text(tr('Escuchar completa'), style: Tx.body(12.5, weight: FontWeight.w600, color: Tx.muted))),
+                  Icon(CupertinoIcons.chevron_right, size: 13, color: Tx.muted),
+                ]),
+              ),
             ]),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(Tx.radiusLg),
+                  border: Border.all(color: Tx.alpha(Tx.text, Appearance.instance.highContrast ? .5 : .08)),
+                ),
+              ),
+            ),
           ),
         ]),
       ),
@@ -203,18 +321,102 @@ class _PostMusicDeckState extends State<PostMusicDeck> {
   }
 }
 
-class _CoverVinyl extends StatefulWidget {
-  const _CoverVinyl({required this.song, required this.soundKey});
+class _DeckCover extends StatelessWidget {
+  const _DeckCover({required this.song, required this.soundKey, required this.sound, required this.tint});
 
   final Song song;
   final String soundKey;
+  final Listenable sound;
+  final Color tint;
 
   @override
-  State<_CoverVinyl> createState() => _CoverVinylState();
+  Widget build(BuildContext context) {
+    final still = Appearance.motionReduced(context);
+    return ListenableBuilder(
+      listenable: sound,
+      builder: (_, child) => AnimatedScale(
+        scale: songPlayer.isPlaying(soundKey) || still ? 1 : .94,
+        duration: still ? Duration.zero : const Duration(milliseconds: 260),
+        curve: Curves.easeOutBack,
+        child: child,
+      ),
+      child: Container(
+        width: 104,
+        height: 104,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Tx.radiusMd),
+          boxShadow: [BoxShadow(color: Tx.alpha(Color.lerp(tint, Colors.black, .5)!, .4), blurRadius: 18, offset: const Offset(0, 8))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Tx.radiusMd),
+          child: song.coverUrl == null
+              ? DecoratedBox(
+                  decoration: BoxDecoration(gradient: Tx.brand),
+                  child: const Icon(CupertinoIcons.music_note_2, size: 36, color: Colors.white),
+                )
+              : NetImage(song.coverUrl!, width: 104, height: 104),
+        ),
+      ),
+    );
+  }
 }
 
-class _CoverVinylState extends State<_CoverVinyl> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(seconds: 8));
+class _ClipProgress extends StatelessWidget {
+  const _ClipProgress({required this.soundKey, required this.seconds, required this.active});
+
+  final String soundKey;
+  final int seconds;
+  final bool active;
+
+  Widget _bar(Duration at) {
+    final total = math.max(1, seconds) * 1000;
+    final ms = at.inMilliseconds.clamp(0, total);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: SizedBox(
+          height: 5,
+          child: Stack(fit: StackFit.expand, children: [
+            ColoredBox(color: Tx.alpha(Tx.text, .14)),
+            FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: ms / total,
+              child: DecoratedBox(decoration: BoxDecoration(gradient: Tx.brand)),
+            ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 5),
+      Row(children: [
+        Text(clock(ms ~/ 1000), style: Tx.body(11, weight: FontWeight.w500, color: Tx.muted)),
+        const Spacer(),
+        Text(clock(seconds), style: Tx.body(11, weight: FontWeight.w500, color: Tx.muted)),
+      ]),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!active) return _bar(Duration.zero);
+    return StreamBuilder<Duration>(
+      stream: songPlayer.position,
+      initialData: songPlayer.positionNow,
+      builder: (_, snap) => _bar(songPlayer.currentKey == soundKey ? (snap.data ?? Duration.zero) : Duration.zero),
+    );
+  }
+}
+
+class _Equalizer extends StatefulWidget {
+  const _Equalizer({required this.soundKey});
+
+  final String soundKey;
+
+  @override
+  State<_Equalizer> createState() => _EqualizerState();
+}
+
+class _EqualizerState extends State<_Equalizer> with SingleTickerProviderStateMixin {
+  late final AnimationController _beat = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
 
   @override
   void initState() {
@@ -225,66 +427,61 @@ class _CoverVinylState extends State<_CoverVinyl> with SingleTickerProviderState
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _sync();
+    _apply();
   }
 
   @override
   void dispose() {
     songPlayer.removeListener(_sync);
-    _spin.dispose();
+    _beat.dispose();
     super.dispose();
   }
 
   void _sync() {
+    if (!mounted) return;
+    _apply();
+    setState(() {});
+  }
+
+  void _apply() {
     final playing = songPlayer.isPlaying(widget.soundKey) && !Appearance.motionReduced(context);
-    if (playing && !_spin.isAnimating) {
-      _spin.repeat();
-    } else if (!playing && _spin.isAnimating) {
-      _spin.stop();
+    if (playing && !_beat.isAnimating) {
+      _beat.repeat();
+    } else if (!playing && _beat.isAnimating) {
+      _beat.stop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final song = widget.song;
-    return SizedBox(
-      width: 118,
-      height: 72,
-      child: Stack(children: [
-        Positioned(
-          left: 42,
-          top: 0,
-          child: RotationTransition(
-            turns: _spin,
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF111114)),
-              child: Center(
-                child: ClipOval(
-                  child: SizedBox(
-                    width: 28,
-                    height: 28,
-                    child: song.coverUrl == null ? ColoredBox(color: Tx.surface3) : NetImage(song.coverUrl!, fit: BoxFit.cover),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(
-            width: 72,
-            height: 72,
-            child: song.coverUrl == null
-                ? ColoredBox(color: Tx.surface3, child: Icon(CupertinoIcons.music_note, color: Tx.muted))
-                : NetImage(song.coverUrl!, fit: BoxFit.cover),
-          ),
-        ),
-      ]),
+    final playing = songPlayer.isPlaying(widget.soundKey);
+    return RepaintBoundary(
+      child: CustomPaint(size: const Size(16, 12), painter: _EqualizerPainter(_beat, playing, Tx.accent)),
     );
   }
+}
+
+class _EqualizerPainter extends CustomPainter {
+  _EqualizerPainter(this.beat, this.playing, this.color) : super(repaint: beat);
+
+  final Animation<double> beat;
+  final bool playing;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    const bars = 4;
+    final w = size.width / (bars * 2 - 1);
+    for (var i = 0; i < bars; i++) {
+      final wave = (math.sin(beat.value * math.pi * 2 * (i.isEven ? 1 : 2) + i * 1.3) + 1) / 2;
+      final h = playing ? size.height * (.3 + .7 * wave) : size.height * .3;
+      canvas.drawRRect(RRect.fromLTRBR(i * w * 2, size.height - h, i * w * 2 + w, size.height, const Radius.circular(1.5)), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EqualizerPainter old) => old.playing != playing || old.color != color;
 }
 
 /// Texto de una publicación temporal dentro de una burbuja discontinua.

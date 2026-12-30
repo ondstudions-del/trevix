@@ -210,7 +210,7 @@ final class MeController extends ApiController
     }
 
     /**
-     * POST /me/presence {state: online|away} — la app lo envía cada ~25 s en primer plano (online) y al pasar a
+     * POST /me/presence {state: online|away} — la app lo envía cada 15 s en primer plano (online) y al pasar a
      * segundo plano (away), para que «en línea» se vea al momento.
      */
     public function presence(): never
@@ -219,7 +219,7 @@ final class MeController extends ApiController
         if ($state === 'away') {
             User::markAway($this->uid());
         } else {
-            User::touchPresence($this->user());
+            User::touchPresence($this->user(), true);
         }
         Reply::ok(['state' => $state]);
     }

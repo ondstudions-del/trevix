@@ -21,6 +21,7 @@ import '../../widgets/liquid_glass.dart';
 import '../../widgets/common.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/settings_tiles.dart';
+import 'chat_location_map.dart';
 import 'chat_storage_screens.dart';
 import 'chat_style.dart';
 import 'chat_style_picker.dart';
@@ -52,6 +53,7 @@ class ChatInfoScreen extends StatefulWidget {
 class _ChatInfoScreenState extends State<ChatInfoScreen> {
   late Conversation _c = widget.conversation;
   int _requests = 0;
+  int _locationRefresh = 0;
   PetStreak? _pet;
 
   ChatOptions get _options => _c.options ?? ChatOptions();
@@ -412,7 +414,10 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     return Scaffold(
       appBar: const GlassBar(title: ''),
       body: ChatGlassBackground(child: TxRefresh(
-        onRefresh: _reload,
+        onRefresh: () {
+          setState(() => _locationRefresh++);
+          return _reload();
+        },
         child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
           if (g?.coverUrl != null) NetImage(g!.coverUrl, height: 150, width: double.infinity),
           SizedBox(height: g?.coverUrl != null ? 0 : 18),
@@ -470,6 +475,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (!c.isGroup && c.available && !c.blocked) ChatLocationSection(conversation: c, refresh: _locationRefresh),
               SettingsGroup(title: tr('Personalizar'), children: [
                 SettingsRow(
                   icon: CupertinoIcons.circle_lefthalf_fill,

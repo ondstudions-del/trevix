@@ -40,6 +40,12 @@ final class PostService
         Guard::assertAllowed($user, 'posts');
         Guard::rateLimit('post_create', $rateKey, 'Publicaste muchas veces seguidas. Inténtalo de nuevo en {min} min.');
 
+        $scheduledAt = null;
+        if (trim((string) ($input['scheduled_at'] ?? '')) !== '') {
+            $scheduledAt = ScheduledPostService::parse((string) $input['scheduled_at']);
+            ScheduledPostService::assertRoom($uid);
+        }
+
         $format = (string) ($input['format'] ?? '');
         $format = in_array($format, Post::FORMATS, true) ? $format : 'post';
         if ($format === 'thread' && User::isCreator($user)) {
@@ -176,6 +182,11 @@ final class PostService
         }
 
         $cover = null;
+        $originalSound = $song === null && $visibility === 'public' && $communityId === null;
+        $scheduleMeta = [
+            'original_sound' => $originalSound && array_filter($media, static fn (array $m): bool => $m['type'] === 'video' && !empty($m['has_audio'])) !== [],
+        ];
+
         $eventId = null;
         try {
             if ($extras['event'] !== null) {
@@ -196,6 +207,8 @@ final class PostService
                 'spoiler'    => $spoiler,
                 'temporary'  => $temporary,
                 'poll'       => $poll,
+                'scheduled_at'  => $scheduledAt,
+                'schedule_meta' => $scheduleMeta,
             ]);
         } catch (Throwable $e) {
             foreach ($media as $item) {
@@ -207,18 +220,28 @@ final class PostService
             ImageUpload::delete($cover);
             throw $e;
         }
-        self::registerOriginalSound($uid, $postId, $media, $song === null && $visibility === 'public' && $communityId === null);
         if ($listingData !== null) {
             ListingService::attach($postId, $listingData);
         }
+        $result = ['id' => $postId, 'format' => $format, 'community_id' => $communityId, 'shared_id' => $sharedId];
+        if ($scheduledAt !== null) {
+            return $result + ['scheduled_at' => $scheduledAt];
+        }
+        self::afterPublish($uid, (int) $postId, $body, $media, $originalSound, $sharedId, $communityId);
+
+        return $result;
+    }
+
+    /** Efectos de una publicación que acaba de salir: sonido original, avisos, y revisión de contenido. */
+    public static function afterPublish(int $uid, int $postId, string $body, array $media, bool $originalSound, ?int $sharedId, ?int $communityId): void
+    {
+        self::registerOriginalSound($uid, $postId, $media, $originalSound);
         self::notifyNewPost($uid, $postId, $body, $sharedId, $communityId);
         if ($sharedId !== null) {
             InterestService::fromPost($uid, $sharedId, InterestService::SHARE);
         } else {
             ContentAi::analyzeLater($postId);
         }
-
-        return ['id' => $postId, 'format' => $format, 'community_id' => $communityId, 'shared_id' => $sharedId];
     }
 
     /**

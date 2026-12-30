@@ -1,28 +1,16 @@
-/// Presencia en chats directos: el servidor marca «en línea» en una ventana corta;
-/// el cliente solo confía si [lastSeenAt] encaja con esa ventana (evita activos falsos tras un poll).
+/// Presencia en chats directos: manda el estado del servidor, que ya aplica privacidad y la ventana de presencia.
 class ChatPresence {
   ChatPresence._();
 
-  static const onlineWindow = Duration(seconds: 75);
+  /// Cada cuánto la app avisa que sigue abierta.
+  static const heartbeat = Duration(seconds: 15);
 
-  static bool looksOnline({required bool isGroup, required bool available, DateTime? lastSeenAt}) {
-    if (isGroup || !available || lastSeenAt == null) return false;
-    final seen = lastSeenAt.toUtc();
-    return DateTime.now().toUtc().difference(seen) <= onlineWindow;
-  }
-
-  /// El servidor ya aplica privacidad y ventana de presencia; si marca en línea, confiar.
-  /// Sin bandera del servidor, inferir solo con [lastSeenAt] reciente.
   static bool resolveOnline({
     required bool isGroup,
     required bool available,
     required bool serverOnline,
-    DateTime? lastSeenAt,
-  }) {
-    if (isGroup || !available) return false;
-    if (serverOnline) return true;
-    return looksOnline(isGroup: isGroup, available: available, lastSeenAt: lastSeenAt);
-  }
+  }) =>
+      !isGroup && available && serverOnline;
 }
 
 /// Estado de confirmación del último mensaje propio en chats 1:1.

@@ -134,6 +134,7 @@ final class FeedController extends Controller
      */
     public static function page(string $feed, int $uid, array $paging, bool $more, int $seed = 0, bool $refresh = false): array
     {
+        \Trevix\Services\ScheduledPostService::later();
         if ($more) {
             $base = self::query($feed, $uid);
             $rest = self::withoutNotInterested(['where' => 'NOT (' . $base['where'] . ')', 'params' => $base['params'] ?? []], $uid);

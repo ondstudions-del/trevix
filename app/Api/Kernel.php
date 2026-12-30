@@ -39,7 +39,7 @@ final class Kernel
             $route = Router::match($method, self::path(), require APP_PATH . '/Api/routes.php');
             Input::boot($method);
             // La consulta de avisos de segundo plano (me/push) no cuenta como estar «en línea».
-            $presence = self::path() !== 'me/push' && Request::header('X-Trevix-Background') !== '1';
+            $presence = !in_array(self::path(), ['me/push', 'me/presence'], true) && Request::header('X-Trevix-Background') !== '1';
             self::authenticate($route['access'], $presence);
             self::maintenance($route['access']);
 

@@ -76,6 +76,24 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  /// Control de una publicación concreta: la hace sonar o silencia la música del feed.
+  Future<void> toggleFor(String key, Song song) async {
+    if (songPlayer.isPlaying(key)) {
+      if (!_muted) await toggleMute();
+      return;
+    }
+    if (!song.available || song.audioUrl.isEmpty) return;
+    _songs[key] = song;
+    _visible
+      ..remove(key)
+      ..add(key);
+    if (_muted) {
+      await toggleMute();
+    } else {
+      _sync();
+    }
+  }
+
   void _sync() {
     if (!_prefsReady || _muted || !_foreground || _visible.isEmpty) return;
     final key = _visible.last;

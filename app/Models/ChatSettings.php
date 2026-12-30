@@ -13,11 +13,17 @@ final class ChatSettings extends Model
     public const SPAM_YES = 1;
     public const SPAM_NO = 2;
 
-    /** @return array{block_spam:bool, welcome_enabled:bool, welcome_text:string, away_enabled:bool, away_text:string} */
+    public const MAP_AUDIENCES = ['friends', 'followers', 'nobody'];
+
+    /** @return array{block_spam:bool, welcome_enabled:bool, welcome_text:string, away_enabled:bool, away_text:string, map_audience:string, map_consent:bool, map_available:bool} */
     public static function of(int $userId): array
     {
         $row = self::fetchOne('SELECT * FROM user_chat_settings WHERE user_id = ? LIMIT 1', [$userId]) ?? [];
+        $audience = (string) ($row['map_audience'] ?? 'friends');
         return [
+            'map_audience'    => in_array($audience, self::MAP_AUDIENCES, true) ? $audience : 'friends',
+            'map_consent'     => !empty($row['map_consent_at']),
+            'map_available'   => Post::viewerIsAdult($userId),
             'block_spam'      => !empty($row['block_spam']),
             'welcome_enabled' => !empty($row['welcome_enabled']),
             'welcome_text'    => (string) ($row['welcome_text'] ?? ''),
@@ -35,6 +41,50 @@ final class ChatSettings extends Model
                 welcome_text = VALUES(welcome_text), away_enabled = VALUES(away_enabled), away_text = VALUES(away_text)',
             [$userId, (int) $s['block_spam'], (int) $s['welcome_enabled'], $s['welcome_text'], (int) $s['away_enabled'], $s['away_text']]
         );
+        if (isset($s['map_audience'])) {
+            self::execute(
+                'UPDATE user_chat_settings SET map_audience = ?, map_consent_at = IF(? = 1, COALESCE(map_consent_at, NOW()), NULL) WHERE user_id = ?',
+                [$s['map_audience'], empty($s['map_consent']) ? 0 : 1, $userId]
+            );
+        }
+    }
+
+    /** @return array{lat:float, lng:float, accuracy:?int, place:?string, updated_at:string}|null */
+    public static function location(int $userId): ?array
+    {
+        $row = self::fetchOne('SELECT lat, lng, accuracy, place, updated_at FROM user_locations WHERE user_id = ? LIMIT 1', [$userId]);
+        if ($row === null) {
+            return null;
+        }
+        return [
+            'lat'        => (float) $row['lat'],
+            'lng'        => (float) $row['lng'],
+            'accuracy'   => $row['accuracy'] !== null ? (int) $row['accuracy'] : null,
+            'place'      => $row['place'],
+            'updated_at' => (string) $row['updated_at'],
+        ];
+    }
+
+    public static function saveLocation(int $userId, float $lat, float $lng, ?int $accuracy, ?string $place): void
+    {
+        self::execute(
+            'INSERT INTO user_locations (user_id, lat, lng, accuracy, place, updated_at) VALUES (?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE lat = VALUES(lat), lng = VALUES(lng), accuracy = VALUES(accuracy), place = VALUES(place), updated_at = NOW()',
+            [$userId, $lat, $lng, $accuracy, $place]
+        );
+    }
+
+    public static function setLocationPlace(int $userId, float $lat, float $lng, string $place): void
+    {
+        self::execute(
+            'UPDATE user_locations SET place = ? WHERE user_id = ? AND ABS(lat - ?) < 0.00001 AND ABS(lng - ?) < 0.00001',
+            [mb_substr($place, 0, 120), $userId, $lat, $lng]
+        );
+    }
+
+    public static function deleteLocation(int $userId): void
+    {
+        self::execute('DELETE FROM user_locations WHERE user_id = ?', [$userId]);
     }
 
     /** La otra persona de un chat directo con su estado de spam y respuestas automáticas. */

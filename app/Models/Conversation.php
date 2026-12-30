@@ -41,7 +41,7 @@ final class Conversation extends Model
     private const FIELDS = 'c.id, c.type, c.title, c.description, c.avatar_path AS group_avatar, c.cover_path AS group_cover, c.theme,
         c.wallpaper, c.bubble_style, c.visibility, c.send_policy, c.history_visible, c.hide_actions, c.member_permissions, c.is_verified AS group_is_verified, c.invite_code, c.e2ee, c.key_epoch, c.last_message_at, c.disappear_seconds, cp.role, cp.is_muted,
         cp.nickname, cp.pinned_at, cp.is_favorite, cp.private_at, cp.spam_state, u.id AS partner_id, u.username, u.display_name, u.avatar_path, u.is_verified, u.status AS partner_status,
-        u.show_activity, u.last_seen_at';
+        u.show_activity, u.last_seen_at, u.presence_away';
 
     /** Chats con mensajes sin leer (los silenciados y los privados no cuentan). */
     public static function unreadCount(int $userId): int
@@ -734,7 +734,7 @@ final class Conversation extends Model
             'available'         => $available,
             'blocked'           => $blocked,
             'online'            => !$isGroup && $available && !$blocked && $viewerShows && !empty($r['show_activity']) && User::isOnline($r),
-            'last_seen_at'      => !$isGroup && $available && !$blocked && $viewerShows ? ($r['last_seen_at'] ?? null) : null,
+            'last_seen_at'      => !$isGroup && $available && !$blocked && $viewerShows && !empty($r['show_activity']) ? ($r['last_seen_at'] ?? null) : null,
             'unread'            => (int) ($r['spam_state'] ?? 0) === 1 ? 0 : (int) $r['unread'],
             'spam'              => !$isGroup && (int) ($r['spam_state'] ?? 0) === 1,
             'muted'             => (bool) $r['is_muted'],

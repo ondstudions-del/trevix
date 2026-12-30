@@ -151,6 +151,7 @@ List<SettingsSearchHit> settingsSearchIndex() => [
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Cifrado'), keywords: 'e2ee seguridad chat'),
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Chats privados'), keywords: 'pin privado'),
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Bloquear mensajes SPAM'), keywords: 'spam filtro mensajes'),
+      SettingsSearchHit(category: SettingsCategory.chats, label: tr('Mapa de ubicación'), keywords: 'mapa ubicacion localizacion amigos seguidores'),
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Mensaje de bienvenida'), keywords: 'bienvenida automatico respuesta'),
       SettingsSearchHit(category: SettingsCategory.chats, label: tr('Mensaje de ausencia'), keywords: 'ausencia automatico respuesta away'),
       SettingsSearchHit(category: SettingsCategory.notifications, label: tr('Notificaciones'), keywords: 'avisos push likes comentarios'),

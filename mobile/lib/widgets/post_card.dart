@@ -45,6 +45,7 @@ import 'report_sheet.dart';
 import 'rich_body.dart';
 import 'share_sheet.dart';
 import 'post_music.dart';
+import 'post_poll_card.dart';
 import 'group_invite_card.dart';
 import 'link_preview.dart';
 import 'youtube_card.dart';
@@ -609,61 +610,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     );
   }
 
-  Widget _poll(PostPoll poll) {
-    final canVote = !poll.showResults && !poll.ended;
-    final left = poll.endsAt?.difference(DateTime.now());
-    final when = poll.ended || left == null || left.isNegative
-        ? tr('Encuesta terminada')
-        : left.inHours < 1
-            ? tr('Quedan {n} min', {'n': '${math.max(1, left.inMinutes)}'})
-            : left.inDays < 1
-                ? tr('Quedan {n} h', {'n': '${left.inHours}'})
-                : (left.inDays == 1 ? tr('Queda {n} día', {'n': '1'}) : tr('Quedan {n} días', {'n': '${left.inDays}'}));
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        for (final option in poll.options)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: canVote
-                ? OutlinedButton(
-                    onPressed: _voting ? null : () => _vote(option),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Tx.accent,
-                      side: BorderSide(color: Tx.alpha(Tx.purple500, .5)),
-                      shape: const StadiumBorder(),
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-                    ),
-                    child: Text(option.label, textAlign: TextAlign.center, style: Tx.body(14.5, weight: FontWeight.w600, color: Tx.accent)),
-                  )
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Stack(children: [
-                      Positioned.fill(child: Container(color: Tx.surface3)),
-                      Positioned.fill(
-                        child: FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: ((option.percent ?? 0) / 100).clamp(0.0, 1.0).toDouble(),
-                          child: Container(color: Tx.alpha(Tx.purple500, poll.viewerVote == option.id ? .45 : .22)),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
-                        child: Row(children: [
-                          Expanded(child: Text(option.label, style: Tx.body(14.5, weight: FontWeight.w600))),
-                          if (poll.viewerVote == option.id) ...[Icon(CupertinoIcons.checkmark_alt, size: 16, color: Tx.accent), const SizedBox(width: 6)],
-                          Text('${option.percent ?? 0}%', style: Tx.body(14, weight: FontWeight.w700)),
-                        ]),
-                      ),
-                    ]),
-                  ),
-          ),
-        Text('${poll.total == 1 ? tr('{n} voto', {'n': '1'}) : tr('{n} votos', {'n': compact(poll.total)})} · $when',
-            style: Tx.body(12.5, color: Tx.subtle)),
-      ]),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -828,7 +774,11 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
             if (!p.locked && !_needsAdultGate) IgnorePointer(child: _BigHeart(controller: _heart)),
           ]),
         ),
-      if (p.poll != null) _poll(p.poll!),
+      if (p.poll != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(60, 12, 16, 0),
+          child: PostPollCard(key: ValueKey('poll-${p.id}'), poll: p.poll!, voting: _voting, onVote: _vote),
+        ),
       if (p.shared == null && !p.locked && !_needsAdultGate && !(p.spoiler && !_spoilerOpen))
         if (GroupInviteCard.extractCode(body) case final code?)
           GroupInviteCard(code: code, padding: const EdgeInsets.fromLTRB(60, 12, 16, 0)),

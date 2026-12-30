@@ -31,6 +31,7 @@ import 'en_v627.dart';
 import 'en_v628.dart';
 import 'en_universe.dart';
 import 'en_group_deletion.dart';
+import 'en_schedule_map.dart';
 import 'en_wallet.dart';
 
 /// Inglés: texto en español tal como está en el código → traducción. Un archivo por área de la app.
@@ -69,4 +70,5 @@ final Map<String, String> en = {
   ...enV628,
   ...enUniverse,
   ...enGroupDeletion,
+  ...enScheduleMap,
 };

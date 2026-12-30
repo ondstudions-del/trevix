@@ -431,8 +431,24 @@ final class MessageService
             Guard::verifiedEmail($user);
             Guard::assertAllowed($user, 'messages');
         }
+        if (isset($changes['map_audience'])) {
+            $audience = (string) $changes['map_audience'];
+            if (!in_array($audience, ChatSettings::MAP_AUDIENCES, true)) {
+                throw ActionError::field('map_audience', 'Elige quién puede ver tu mapa.');
+            }
+            $settings['map_audience'] = $audience;
+        }
+        if (isset($changes['map_consent'])) {
+            $settings['map_consent'] = (bool) $changes['map_consent'];
+        }
+        if ($settings['map_audience'] === 'nobody' || !$settings['map_available']) {
+            $settings['map_consent'] = false;
+        }
         self::action($uid);
         ChatSettings::save($uid, $settings);
+        if (!$settings['map_consent']) {
+            ChatSettings::deleteLocation($uid);
+        }
         return $settings;
     }
 

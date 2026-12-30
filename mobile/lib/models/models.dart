@@ -1594,7 +1594,6 @@ class Conversation {
       isGroup: isGroup,
       available: available,
       serverOnline: asBool(j['online']),
-      lastSeenAt: lastSeenAt,
     );
     return Conversation(
         type: type,
@@ -2178,6 +2177,8 @@ class Message {
     this.isMine = false,
     this.body,
     this.imageUrl,
+    this.imageWidth,
+    this.imageHeight,
     this.video,
     this.voice,
     this.gif,
@@ -2229,6 +2230,8 @@ class Message {
         isMine: asBool(j['is_mine']),
         body: asStrOrNull(j['body']),
         imageUrl: asStrOrNull(j['image_url']),
+        imageWidth: asIntOrNull(j['image_width']),
+        imageHeight: asIntOrNull(j['image_height']),
         video: MessageVideo.maybe(j['video']),
         voice: VoiceNote.maybe(j['voice']),
         gif: Gif.maybe(j['gif']),
@@ -2266,6 +2269,8 @@ class Message {
   final bool isMine;
   String? body;
   String? imageUrl;
+  int? imageWidth;
+  int? imageHeight;
   MessageVideo? video;
   VoiceNote? voice;
   Gif? gif;

@@ -647,6 +647,8 @@ final class Present
         $voice = !$protected && !empty($m['media_path']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'audio/');
         $video = !$protected && !empty($m['media_path']) && str_starts_with((string) ($m['media_mime'] ?? ''), 'video/');
         $viewOnce = !$deleted && !empty($m['view_once']);
+        $imageSize = !$deleted && !$voice && !$video && !$protected && !empty($m['media_path'])
+            && !empty($m['media_width']) && !empty($m['media_height']);
         $story = $m['story'] ?? null;
         $sender = $m['sender'] ?? null;
         $actor = $partnerName !== '' ? $partnerName : (string) ($m['sender_name'] ?? '');
@@ -664,6 +666,8 @@ final class Present
                 'opened'     => $opened,
             ] : null,
             'image_url'       => $deleted || $voice || $video || $protected ? null : self::file($m['media_path'] ?? null),
+            'image_width'     => $imageSize ? (int) $m['media_width'] : null,
+            'image_height'    => $imageSize ? (int) $m['media_height'] : null,
             'video'           => !$deleted && $video ? [
                 'url'        => self::file($m['media_path']),
                 'mime'       => $m['media_mime'],

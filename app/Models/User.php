@@ -11,7 +11,7 @@ final class User extends Model
         connections_privacy, notify_follows, notify_likes, notify_comments, notify_mentions, notify_suggestions,
         notify_posts, notify_stories, notify_live, notify_communities, notify_followups, role, status, email_verified_at,
         restricted_until, restriction_reason, restriction_parts,
-        last_seen_at, followers_count, following_count, posts_count, created_at';
+        last_seen_at, presence_away, followers_count, following_count, posts_count, created_at';
 
     public const ACCOUNT_TYPES = ['personal' => 'Cuenta normal', 'creator' => 'Creador'];
 
@@ -216,11 +216,11 @@ final class User extends Model
     /** La persona tiene actividad reciente y permite mostrarla. */
     public static function isOnline(array $user): bool
     {
-        if (empty($user['show_activity']) || empty($user['last_seen_at'])) {
+        if (empty($user['show_activity']) || empty($user['last_seen_at']) || !empty($user['presence_away'])) {
             return false;
         }
         $seen = strtotime((string) $user['last_seen_at']);
-        return $seen !== false && time() - $seen <= (int) \Trevix\Core\Config::get('app.presence_window', 75);
+        return $seen !== false && time() - $seen <= (int) \Trevix\Core\Config::get('app.presence_window', 40);
     }
 
     /** Datos mínimos de una cuenta no eliminada para acciones de seguimiento y bloqueo. */
@@ -380,30 +380,32 @@ final class User extends Model
 
     public static function touchLastSeen(int $id): void
     {
-        self::execute('UPDATE users SET last_seen_at = NOW() WHERE id = ?', [$id]);
+        self::execute('UPDATE users SET last_seen_at = NOW(), presence_away = 0 WHERE id = ?', [$id]);
     }
 
-    /** Actividad de la app o la web en primer plano: renueva «en línea» como máximo cada 20 segundos. */
-    public static function touchPresence(array $user): void
+    /**
+     * Actividad de la app o la web en primer plano: renueva «en línea» como máximo cada 10 segundos. Tras salir,
+     * las peticiones que aún llegaban no la reactivan; solo lo hace la señal explícita ($explicit).
+     */
+    public static function touchPresence(array $user, bool $explicit = false): void
     {
         if (empty($user['show_activity'])) {
             return;
         }
         $seen = !empty($user['last_seen_at']) ? strtotime((string) $user['last_seen_at']) : false;
-        if ($seen === false || time() - $seen >= 20) {
+        $age = $seen === false ? PHP_INT_MAX : time() - $seen;
+        if ($explicit || $age >= 10) {
             self::touchLastSeen((int) $user['id']);
         }
     }
 
-    /**
-     * La persona cerró la app o la pestaña: deja de verse «en línea» al instante. La última conexión queda justo
-     * fuera de la ventana de presencia (se muestra «hace 1 min»).
-     */
+    /** La persona cerró la app o la pestaña: deja de verse «en línea» al instante y se guarda la hora real. */
     public static function markAway(int $id): void
     {
         self::execute(
-            'UPDATE users SET last_seen_at = NOW() - INTERVAL ? SECOND WHERE id = ?',
-            [(int) \Trevix\Core\Config::get('app.presence_window', 75) + 1, $id]
+            'UPDATE users SET last_seen_at = IF(presence_away = 0 AND last_seen_at >= NOW() - INTERVAL ? SECOND, NOW(), last_seen_at),
+                presence_away = 1 WHERE id = ?',
+            [(int) \Trevix\Core\Config::get('app.presence_window', 40), $id]
         );
     }
 

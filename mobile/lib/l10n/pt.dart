@@ -24,6 +24,7 @@ import 'pt_v627.dart';
 import 'pt_v628.dart';
 import 'pt_universe.dart';
 import 'pt_group_deletion.dart';
+import 'pt_schedule_map.dart';
 
 /// Português: texto en español del código → traducción. Misma clave que el inglés.
 final Map<String, String> pt = {
@@ -53,4 +54,5 @@ final Map<String, String> pt = {
   ...ptV628,
   ...ptUniverse,
   ...ptGroupDeletion,
+  ...ptScheduleMap,
 };

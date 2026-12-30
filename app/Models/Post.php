@@ -573,6 +573,8 @@ final class Post extends Model
                     'is_verified' => !empty($r['community_verified']),
                 ] : null,
                 'listing'        => $listings[$id] ?? null,
+                'scheduled_at'   => $r['scheduled_at'] ?? null,
+                'schedule_meta'  => isset($r['schedule_meta']) ? (json_decode((string) $r['schedule_meta'], true) ?: []) : [],
                 'media'          => $postMedia,
                 'song'           => $song,
                 'shared'         => $shared[$sharedId] ?? null,
@@ -683,11 +685,19 @@ final class Post extends Model
             if (!empty($extras['poll'])) {
                 PostPoll::create($postId, $extras['poll']['options'], (int) $extras['poll']['days']);
             }
-            if ($song !== null) {
-                Song::incrementUses((int) $song['id']);
-            }
-            if ($communityId !== null) {
-                self::execute('UPDATE communities SET posts_count = posts_count + 1 WHERE id = ?', [$communityId]);
+            $scheduled = !empty($extras['scheduled_at']);
+            if ($scheduled) {
+                self::execute(
+                    "UPDATE posts SET status = 'scheduled', scheduled_at = ?, schedule_meta = ? WHERE id = ?",
+                    [$extras['scheduled_at'], json_encode($extras['schedule_meta'] ?? []), $postId]
+                );
+            } else {
+                if ($song !== null) {
+                    Song::incrementUses((int) $song['id']);
+                }
+                if ($communityId !== null) {
+                    self::execute('UPDATE communities SET posts_count = posts_count + 1 WHERE id = ?', [$communityId]);
+                }
             }
 
             foreach (array_values($media) as $position => $m) {
@@ -701,6 +711,9 @@ final class Post extends Model
                 );
             }
 
+            if ($scheduled) {
+                return $postId;
+            }
             Hashtag::sync($postId, (string) $body);
             self::execute('UPDATE users SET posts_count = posts_count + 1 WHERE id = ?', [$userId]);
             if ($sharedPostId !== null) {
@@ -708,6 +721,105 @@ final class Post extends Model
             }
             return $postId;
         });
+    }
+
+    // -------------------------------------------------------------------------
+    // Programadas
+    // -------------------------------------------------------------------------
+
+    /** Publicaciones programadas de $userId, la más próxima primero. */
+    public static function scheduledOf(int $userId): array
+    {
+        $rows = self::fetchAll(
+            str_replace('SELECT p.id,', 'SELECT p.id, p.scheduled_at, p.schedule_meta,', self::SELECT)
+            . " WHERE p.user_id = ? AND p.status = 'scheduled' ORDER BY p.scheduled_at ASC, p.id ASC LIMIT 50",
+            [$userId, $userId, $userId, $userId, $userId]
+        );
+        return self::hydrate($rows, $userId);
+    }
+
+    public static function scheduledCount(int $userId): int
+    {
+        return (int) self::fetchValue("SELECT COUNT(*) FROM posts WHERE user_id = ? AND status = 'scheduled'", [$userId]);
+    }
+
+    public static function findScheduled(int $id): ?array
+    {
+        return self::fetchOne("SELECT * FROM posts WHERE id = ? AND status = 'scheduled' LIMIT 1", [$id]);
+    }
+
+    /** @return list<int> */
+    public static function dueScheduled(int $limit): array
+    {
+        return array_map('intval', array_column(self::fetchAll(
+            "SELECT id FROM posts WHERE status = 'scheduled' AND scheduled_at <= NOW() ORDER BY scheduled_at ASC LIMIT " . max(1, $limit)
+        ), 'id'));
+    }
+
+    public static function reschedule(int $id, string $at): bool
+    {
+        self::execute("UPDATE posts SET scheduled_at = ?, schedule_meta = JSON_REMOVE(COALESCE(schedule_meta, '{}'), '$.failed') WHERE id = ? AND status = 'scheduled'", [$at, $id]);
+        return self::findScheduled($id) !== null;
+    }
+
+    /** Deja la programada sin fecha automática para que su autor decida qué hacer. */
+    public static function failScheduled(int $id, string $reason): void
+    {
+        self::execute(
+            "UPDATE posts SET scheduled_at = NULL, schedule_meta = JSON_SET(COALESCE(schedule_meta, '{}'), '$.failed', ?) WHERE id = ? AND status = 'scheduled'",
+            [$reason, $id]
+        );
+    }
+
+    /**
+     * Publica una programada. Se crea una fila nueva para que reciba un id reciente, porque los feeds se ordenan
+     * por id. Devuelve el id publicado o null si ya no estaba programada.
+     */
+    public static function publishScheduled(int $id, bool $onlyDue): ?int
+    {
+        return Database::transaction(static function () use ($id, $onlyDue): ?int {
+            $row = self::fetchOne(
+                "SELECT * FROM posts WHERE id = ? AND status = 'scheduled'" . ($onlyDue ? ' AND scheduled_at <= NOW()' : '') . ' FOR UPDATE',
+                [$id]
+            );
+            if ($row === null) {
+                return null;
+            }
+            $waited = (int) self::fetchValue('SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) FROM posts WHERE id = ?', [$id]);
+            $skip = ['id', 'status', 'scheduled_at', 'schedule_meta', 'created_at', 'updated_at', 'expires_at', 'ai_checked_at'];
+            $columns = array_values(array_diff(array_keys($row), $skip));
+            $list = implode(', ', array_map(static fn (string $c) => "`$c`", $columns));
+            self::execute("INSERT INTO posts ($list) SELECT $list FROM posts WHERE id = ?", [$id]);
+            $newId = (int) self::db()->lastInsertId();
+            if (!empty($row['temporary'])) {
+                self::execute('UPDATE posts SET expires_at = NOW() + INTERVAL 1 DAY WHERE id = ?', [$newId]);
+            }
+            self::execute('UPDATE post_media SET post_id = ? WHERE post_id = ?', [$newId, $id]);
+            self::execute('UPDATE post_listings SET post_id = ? WHERE post_id = ?', [$newId, $id]);
+            if (self::execute('INSERT INTO post_polls (post_id, ends_at) SELECT ?, ends_at + INTERVAL ? SECOND FROM post_polls WHERE post_id = ?', [$newId, max(0, $waited), $id]) > 0) {
+                self::execute('UPDATE post_poll_options SET post_id = ? WHERE post_id = ?', [$newId, $id]);
+            }
+            self::execute('DELETE FROM posts WHERE id = ?', [$id]);
+
+            if (!empty($row['song_id'])) {
+                Song::incrementUses((int) $row['song_id']);
+            }
+            if (!empty($row['community_id'])) {
+                self::execute('UPDATE communities SET posts_count = posts_count + 1 WHERE id = ?', [(int) $row['community_id']]);
+            }
+            Hashtag::sync($newId, (string) ($row['body'] ?? ''));
+            self::execute('UPDATE users SET posts_count = posts_count + 1 WHERE id = ?', [(int) $row['user_id']]);
+            if (!empty($row['shared_post_id'])) {
+                self::incrementShares((int) $row['shared_post_id']);
+            }
+            return $newId;
+        });
+    }
+
+    /** Archivos de una publicación tal como se guardaron. */
+    public static function mediaRows(int $id): array
+    {
+        return self::fetchAll('SELECT * FROM post_media WHERE post_id = ? ORDER BY position', [$id]);
     }
 
     /** Suma un compartido (repost, externo o envío por chat). */
@@ -845,7 +957,7 @@ final class Post extends Model
 
         Database::transaction(static function () use ($post, $postId, $counted): void {
             Hashtag::detachAll($postId);
-            if (!empty($post['shared_post_id'])) {
+            if (!empty($post['shared_post_id']) && ($post['status'] ?? '') !== 'scheduled') {
                 self::execute('UPDATE posts SET shares_count = shares_count - (shares_count > 0) WHERE id = ?', [(int) $post['shared_post_id']]);
             }
             if ($counted && !empty($post['community_id'])) {
@@ -950,7 +1062,7 @@ final class Post extends Model
      */
     public static function adminList(string $term, ?string $status, int $page, int $limit): array
     {
-        $where = ["p.status <> 'removed'"];
+        $where = ["p.status NOT IN ('removed', 'scheduled')"];
         $params = [];
         $term = trim($term);
         if (str_starts_with($term, '@')) {

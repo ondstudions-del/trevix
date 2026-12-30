@@ -17,6 +17,7 @@ use Trevix\Services\CommentService;
 use Trevix\Services\MediaUpload;
 use Trevix\Services\PostService;
 use Trevix\Services\FeedRecommendService;
+use Trevix\Services\ScheduledPostService;
 use Trevix\Services\TasteService;
 use Trevix\Services\Translator;
 
@@ -162,9 +163,50 @@ final class PostController extends ApiController
             'poll_options'   => Input::raw('poll_options'),
             'poll_days'      => Input::int('poll_days', 1),
             'listing'        => Input::map('listing'),
+            'scheduled_at'   => Input::str('scheduled_at'),
         ], MediaUpload::collect('media'));
+        if (isset($result['scheduled_at'])) {
+            $this->created(['id' => $result['id'], 'scheduled_at' => Present::date($result['scheduled_at'])]);
+        }
         $post = Post::findVisible($result['id'], (int) $user['id']);
         $this->created($post !== null ? Present::post($post) : ['id' => $result['id']]);
+    }
+
+    /** GET /posts/scheduled — publicaciones programadas propias, la más próxima primero. */
+    public function scheduled(): never
+    {
+        $list = array_map(static function (array $post): array {
+            $failed = $post['schedule_meta']['failed'] ?? null;
+            return [
+                'post'         => Present::post($post),
+                'scheduled_at' => Present::date($post['scheduled_at']),
+                'failed'       => $failed !== null ? t((string) $failed) : null,
+            ];
+        }, Post::scheduledOf($this->uid()));
+        Reply::ok($list);
+    }
+
+    /** PATCH /posts/scheduled/{id} {scheduled_at} */
+    public function reschedule(string $id): never
+    {
+        ScheduledPostService::reschedule($this->uid(), (int) $id, Input::str('scheduled_at'));
+        Reply::ok(['message' => 'Fecha actualizada.']);
+    }
+
+    /** POST /posts/scheduled/{id}/publish — publica ahora una programada. */
+    public function publishScheduled(string $id): never
+    {
+        $uid = $this->uid();
+        $newId = ScheduledPostService::publishNow($uid, (int) $id);
+        $post = Post::findVisible($newId, $uid);
+        Reply::ok($post !== null ? Present::post($post) : ['id' => $newId]);
+    }
+
+    /** DELETE /posts/scheduled/{id} */
+    public function deleteScheduled(string $id): never
+    {
+        ScheduledPostService::delete($this->uid(), (int) $id);
+        Reply::ok(['message' => 'Publicación programada eliminada.']);
     }
 
     /** GET /posts/{id} */

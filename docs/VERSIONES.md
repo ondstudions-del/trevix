@@ -9,6 +9,13 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.32 (compilación de Android 251)
+- Publicaciones programadas: se elige fecha y hora y el servidor las publica solas. Se gestionan en «Programadas», dentro de los borradores del perfil.
+- Mapa 3D de la última ubicación en la información del chat, con ajuste para mostrarlo a amigos, seguidores o a nadie.
+- Nuevo diseño animado para las encuestas y para las publicaciones de solo música.
+- Los enlaces de grupo en los chats se muestran como tarjeta y las fotos ocupan todo el ancho de la burbuja.
+- Estado activo más preciso y última conexión bajo el nombre del chat.
+
 ## UNIVERSE 6.0.31 (compilación de Android 250)
 - El creador de un grupo puede eliminarlo desde la información del chat. Antes de borrarse, el grupo pasa a revisión de TREVIX ODA-DS.
 - En el panel del equipo, «Grupos en eliminación» permite revisar el contenido y decidir: sin sanción, restricción parcial, suspensión o eliminación de las cuentas del creador, los administradores y los moderadores.

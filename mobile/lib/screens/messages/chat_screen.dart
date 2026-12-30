@@ -199,10 +199,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   int get _myId => context.read<AppState>().me?.user.id ?? 0;
 
   void _applyPartnerPresence(Conversation c, {bool? serverOnline, DateTime? lastSeenAt}) {
-    if (lastSeenAt != null) c.lastSeenAt = lastSeenAt;
+    if (serverOnline != null) c.lastSeenAt = lastSeenAt;
     final see = context.read<AppState>().me?.setting('show_activity') ?? true;
     if (!see) {
       c.online = false;
+      c.lastSeenAt = null;
       _online = false;
       return;
     }
@@ -211,7 +212,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       isGroup: c.isGroup,
       available: c.available,
       serverOnline: flag,
-      lastSeenAt: c.lastSeenAt,
     );
     _online = c.online;
   }
@@ -402,6 +402,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _applyCache(ChatCacheEntry cached) {
     setState(() {
       _conversation = cached.conversation;
+      final seen = cached.conversation.lastSeenAt;
+      if (seen == null || DateTime.now().difference(seen) > const Duration(seconds: 40)) cached.conversation.online = false;
       _applyPartnerPresence(cached.conversation);
       _messages
         ..clear()
@@ -817,13 +819,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final recording = res.meta['recording'] is List ? (res.meta['recording'] as List).map((e) => asStr(e)).where((n) => n.isNotEmpty).toList() : <String>[];
       final typingUsers = asList(res.meta['typing_users'], User.fromJson);
       final typingChanged = typing.join('|') != _othersTyping.join('|') || recording.join('|') != _othersRecording.join('|');
-      final nextOnline = ChatPresence.resolveOnline(
-        isGroup: c?.isGroup ?? false,
-        available: c?.available ?? false,
-        serverOnline: res.meta.containsKey('online') ? asBool(res.meta['online']) : (c?.online ?? false),
-        lastSeenAt: asDate(res.meta['last_seen_at']) ?? c?.lastSeenAt,
-      );
-      final onlineChanged = nextOnline != _online;
+      final seePresence = context.read<AppState>().me?.setting('show_activity') ?? true;
+      final nextOnline = seePresence &&
+          ChatPresence.resolveOnline(
+            isGroup: c?.isGroup ?? false,
+            available: c?.available ?? false,
+            serverOnline: res.meta.containsKey('online') ? asBool(res.meta['online']) : (c?.online ?? false),
+          );
+      final nextSeen = seePresence ? asDate(res.meta['last_seen_at']) : null;
+      final onlineChanged = nextOnline != _online || (!nextOnline && c != null && nextSeen != c.lastSeenAt);
       if (fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged) _lastActivity = DateTime.now();
       final hasDelta = fresh.isNotEmpty || updated.isNotEmpty || deleted.isNotEmpty || typingChanged || pinned.isNotEmpty || keyChanged || onlineChanged;
       final edited = <Message>[];
@@ -938,8 +942,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return true;
   }
 
+  int _presenceDay = DateTime.now().day;
+
   void _dropExpired() {
-    if (!mounted || !_messages.any((m) => m.expired)) return;
+    if (!mounted) return;
+    final day = DateTime.now().day;
+    if (day != _presenceDay) setState(() => _presenceDay = day);
+    if (!_messages.any((m) => m.expired)) return;
     setState(() => _messages.removeWhere((m) => m.expired));
   }
 
@@ -1841,7 +1850,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             },
           ),
         ),
-        if (m.uploadProgress != null && !m.failed && (m.video == null || m.viewOnce != null))
+        if (m.uploadProgress != null && !m.failed && (m.video == null || m.viewOnce != null) && !ChatImage.shows(m))
           Padding(
             padding: const EdgeInsets.only(left: 48, right: 12, top: 4),
             child: ClipRRect(
@@ -2615,7 +2624,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return plural(n, 'miembro', 'miembros');
     }
     final seePresence = context.read<AppState>().me?.setting('show_activity') ?? true;
-    if (seePresence && _online) return tr('Activo ahora');
+    if (seePresence && c.available && !c.blocked) {
+      if (_online) return tr('en línea');
+      final seen = c.lastSeenAt;
+      if (seen != null) return lastSeenLabel(seen);
+    }
     return '@${c.user.username}';
   }
 
@@ -2771,10 +2784,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         ],
                         Flexible(
                           child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
+                            duration: Appearance.motionReduced(context) ? Duration.zero : const Duration(milliseconds: 220),
+                            switchInCurve: Curves.easeOutCubic,
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: Alignment.centerLeft,
+                              children: [...previous, if (current != null) current],
+                            ),
+                            transitionBuilder: (child, anim) => FadeTransition(
+                              opacity: anim,
+                              child: SlideTransition(
+                                position: Tween(begin: const Offset(0, .35), end: Offset.zero).animate(anim),
+                                child: child,
+                              ),
+                            ),
                             child: Text(
                               isIx ? (ixThinking ? tr('IX está pensando…') : tr('Asistente IA oficial · 24/7')) : _subtitle(),
-                              key: ValueKey(isIx ? ixThinking : _othersTyping.isNotEmpty),
+                              key: ValueKey(isIx ? '$ixThinking' : _subtitle()),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Tx.body(

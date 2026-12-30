@@ -53,6 +53,7 @@ import '../reels/reel_draft.dart';
 import '../xmas/xmas_create_screen.dart';
 import '../xmas/xmas_tree_screen.dart';
 import 'event_form_screen.dart';
+import 'scheduled_posts.dart';
 import '../editor/media_library_screen.dart';
 import '../../widgets/media_gallery.dart';
 import '../stories/story_collage.dart';
@@ -156,6 +157,9 @@ class _ComposerScreenState extends State<ComposerScreen> {
   bool _adult = false;
   bool _spoiler = false;
   bool _temporary = false;
+
+  /// Hora en que el servidor publicará sola esta publicación. null = se publica ahora.
+  DateTime? _scheduledAt;
 
   /// Producto en comunidad de ventas (datos del listing).
   static const _productCategories = [
@@ -896,6 +900,12 @@ class _ComposerScreenState extends State<ComposerScreen> {
       return;
     }
 
+    final scheduledAt = _scheduledAt;
+    if (scheduledAt != null && scheduledAt.isBefore(DateTime.now().add(scheduleMinLead))) {
+      setState(() => _error = tr('Programa la publicación para dentro de al menos 5 minutos.'));
+      return;
+    }
+
     // Editar / compartir: rápido y se espera en pantalla.
     if (_editing || _sharing) {
       await _submitBlocking(body: body, song: song, poll: poll);
@@ -1007,6 +1017,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
         if (_adult) 'is_adult': '1',
         if (_spoiler) 'spoiler': '1',
         if (_temporary) 'temporary': '1',
+        if (_scheduledAt != null) 'scheduled_at': scheduleValue(_scheduledAt!),
         if (poll != null) 'poll_days': '$_pollDays',
       },
       ..._listingFields(),
@@ -1057,6 +1068,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
     };
     final draftKind = _video != null ? 'reel' : 'post';
     final playlistIds = Set<int>.from(_playlistIds);
+    final scheduledAt = _scheduledAt;
     final videoPath = _video?.path;
     final thumbnail = _video != null
         ? _poster
@@ -1132,6 +1144,20 @@ class _ComposerScreenState extends State<ComposerScreen> {
             },
           );
         }
+        if (scheduledAt != null) {
+          confirmed = true;
+          if (draftId != null) {
+            await preserveUploadThumbnail(postUpload, uploadId);
+            unawaited(drafts.delete(draftId));
+          }
+          postUpload.success(uploadId);
+          scheduledPostsChanged.value++;
+          final overlay = navigatorKey.currentState?.overlay?.context;
+          if (overlay != null && overlay.mounted) {
+            toast(overlay, tr('Programada para {when}. La encuentras en Borradores.', {'when': scheduleLabel(scheduledAt)}));
+          }
+          return;
+        }
         final post = Post.fromJson(res.map);
         confirmed = true;
         postCreated.value = post;
@@ -1193,7 +1219,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: GradientButton(
-              label: _editing ? tr('Guardar') : tr('Publicar'),
+              label: _editing ? tr('Guardar') : (_scheduledAt != null ? tr('Programar') : tr('Publicar')),
               expand: false,
               height: 38,
               loading: _busy,
@@ -1371,6 +1397,36 @@ class _ComposerScreenState extends State<ComposerScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: LinkPreviewCard(url: link, delay: const Duration(milliseconds: 700)),
               ),
+            if (_scheduledAt != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(Tx.radiusMd),
+                    onTap: _chooseSchedule,
+                    child: Ink(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                      decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(Tx.radiusMd)),
+                      child: Row(children: [
+                        Icon(CupertinoIcons.calendar_badge_plus, size: 20, color: Tx.accent),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(tr('Se publicará'), style: Tx.body(12, color: Tx.muted)),
+                            Text(scheduleLabel(_scheduledAt!), style: Tx.body(14.5, weight: FontWeight.w600)),
+                          ]),
+                        ),
+                        IconButton(
+                          tooltip: tr('Quitar programación'),
+                          onPressed: () => setState(() => _scheduledAt = null),
+                          icon: Icon(CupertinoIcons.xmark, size: 16, color: Tx.muted),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
             if (_temporary || _spoiler || _adult)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -1395,6 +1451,7 @@ class _ComposerScreenState extends State<ComposerScreen> {
                   if (canAddPhotos)
                     _MediaTool(onTap: () => _openLibrary()),
                   _Tool(icon: CupertinoIcons.location_solid, onTap: _chooseLocation, active: _place != null, tooltip: tr('Ubicación precisa')),
+                  _Tool(icon: CupertinoIcons.calendar_badge_plus, onTap: _chooseSchedule, active: _scheduledAt != null, tooltip: tr('Programar')),
                 ]),
               ),
               if (_mediaSlotsUsed > 0)
@@ -1423,6 +1480,8 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     ],
                     if (canSong && !_isThread) _Tool(icon: CupertinoIcons.music_note_2, onTap: _chooseSong, active: _song != null, tooltip: tr('Música')),
                     if (!_isThread) _Tool(icon: CupertinoIcons.at, onTap: _insertMention, tooltip: tr('Mencionar')),
+                    if (!_editing && !_sharing)
+                      _Tool(icon: CupertinoIcons.calendar_badge_plus, onTap: _chooseSchedule, active: _scheduledAt != null, tooltip: tr('Programar')),
                     _Tool(icon: CupertinoIcons.plus, onTap: _moreOptions, active: _temporary || _spoiler || _adult || _place != null || _poll != null || _event != null || _lifeEvent != null, tooltip: tr('Más opciones')),
                   ]),
                 ),
@@ -1677,6 +1736,31 @@ class _ComposerScreenState extends State<ComposerScreen> {
                     ),
                   ),
                 if (!_editing && !_sharing) ...[
+                  heading(tr('Cuándo publicar')),
+                  InkWell(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _chooseSchedule();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                      child: Row(children: [
+                        Icon(CupertinoIcons.calendar_badge_plus, size: 21, color: _scheduledAt != null ? Tx.accent : Tx.muted),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(tr('Programar'), style: Tx.body(15, weight: FontWeight.w500)),
+                            const SizedBox(height: 2),
+                            Text(
+                              _scheduledAt != null ? scheduleLabel(_scheduledAt!) : tr('Elige la fecha y hora en que se publicará'),
+                              style: Tx.body(12.5, color: _scheduledAt != null ? Tx.accent : Tx.subtle),
+                            ),
+                          ]),
+                        ),
+                        Icon(CupertinoIcons.chevron_right, size: 14, color: Tx.subtle),
+                      ]),
+                    ),
+                  ),
                   heading(tr('Visibilidad del contenido')),
                   toggle(CupertinoIcons.eye_slash, tr('Ocultar con partículas'), tr('Se muestra cuando alguien lo toca'), _spoiler,
                       () async => setState(() => _spoiler = !_spoiler)),
@@ -1691,6 +1775,17 @@ class _ComposerScreenState extends State<ComposerScreen> {
         );
       }),
     );
+  }
+
+  Future<void> _chooseSchedule() async {
+    FocusScope.of(context).unfocus();
+    final at = await pickSchedule(context, initial: _scheduledAt);
+    if (at != null && mounted) {
+      setState(() {
+        _scheduledAt = at;
+        _error = null;
+      });
+    }
   }
 
   Future<void> _toggleTemporary() async {

@@ -541,8 +541,8 @@ return [
         'close_friends_max' => 200,
     ],
     // Una persona aparece "en línea" si tuvo actividad en los últimos N segundos. La app y la web renuevan la
-    // presencia cada ~25 s mientras están en primer plano y avisan al cerrarse (me/presence, api/presence.php).
-    'presence_window' => 75,
+    // presencia cada ~15 s mientras están en primer plano y avisan al cerrarse (me/presence, api/presence.php).
+    'presence_window' => 40,
 
     // Multimedia pública: local (disco del hosting) o Cloudflare R2. Credenciales en config/r2.credentials.php.
     'storage' => [

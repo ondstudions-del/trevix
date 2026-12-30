@@ -13,6 +13,7 @@ import '../../core/deeplinks.dart';
 import '../../core/e2ee.dart';
 import '../../core/events.dart';
 import '../../core/i18n.dart';
+import '../../core/location_share.dart';
 import '../../core/nav.dart';
 import '../../core/routes.dart';
 import '../../core/session.dart';
@@ -73,6 +74,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           await e2ee.load(uid);
         } catch (_) {}
       }
+      if (uid != null && mounted) _shareLocation(uid);
       // Precarga la bandeja en segundo plano para que al abrir la pestaña ya esté lista.
       if (mounted && !_visited.contains(3)) {
         setState(() => _visited.add(3));
@@ -98,11 +100,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  void _shareLocation(int uid) {
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (!mounted || context.read<AppState>().me?.id != uid) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
+      LocationShare.onEnter(context, uid);
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final app = context.read<AppState>();
     if (state == AppLifecycleState.resumed) {
       app.resumePolling();
+      final uid = app.me?.id;
+      if (uid != null) _shareLocation(uid);
     } else if (state == AppLifecycleState.paused) {
       app.pausePolling();
       songPlayer.pause();

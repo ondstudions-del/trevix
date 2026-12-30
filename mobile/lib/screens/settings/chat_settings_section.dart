@@ -1,8 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/api.dart';
 import '../../core/i18n.dart';
+import '../../core/location_share.dart';
+import '../../core/session.dart';
 import '../../core/nav.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
@@ -149,6 +152,71 @@ class _ChatSettingsSectionState extends State<ChatSettingsSection> {
     ]);
   }
 
+  Future<void> _chooseMap(String audience) async {
+    if (_saving) return;
+    final uid = context.read<AppState>().me?.id;
+    if (uid == null) return;
+    if (audience == 'nobody') {
+      await _save({'map_audience': 'nobody'});
+      if (asStr(_settings?['map_audience']) == 'nobody') await LocationShare.forget(uid);
+      return;
+    }
+    if (!_on('map_consent')) {
+      if (!await LocationShare.askConsent(context, audience) || !mounted) return;
+      await _save({'map_audience': audience, 'map_consent': true});
+      if (!_on('map_consent')) return;
+      final granted = await LocationShare.enable(uid);
+      if (!granted && mounted) {
+        toast(context, tr('TREVIX no tiene permiso de ubicación. Puedes activarlo en Ajustes.'), error: true);
+      }
+      return;
+    }
+    if (audience != asStr(_settings?['map_audience'])) await _save({'map_audience': audience});
+  }
+
+  Widget _mapSettings() {
+    final available = _on('map_available');
+    final audience = asStr(_settings?['map_audience'], 'friends');
+    final sharing = _on('map_consent') && audience != 'nobody';
+    final options = [
+      ('friends', tr('Amigos'), CupertinoIcons.person_2_fill),
+      ('followers', tr('Seguidores'), CupertinoIcons.person_3_fill),
+      ('nobody', tr('No mostrar'), CupertinoIcons.eye_slash_fill),
+    ];
+    return SettingsGroup(
+      title: tr('Mapa de ubicación'),
+      footer: available
+          ? tr('Muestra tu ubicación precisa de la última vez que entraste a TREVIX. Tus amigos son las personas que se siguen contigo mutuamente.')
+          : tr('El mapa de ubicación solo está disponible para cuentas de mayores de edad.'),
+      children: [
+        SettingsRow(
+          icon: CupertinoIcons.map_fill,
+          color: Tx.success,
+          label: tr('Mapa de ubicación'),
+          subtitle: !available
+              ? tr('No disponible')
+              : sharing
+                  ? (audience == 'followers' ? tr('Lo ven tus seguidores') : tr('Lo ven tus amigos'))
+                  : tr('No estás compartiendo tu ubicación'),
+        ),
+        if (available)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (key, label, icon) in options)
+                  PillChip(label: label, icon: icon, selected: audience == key, onTap: () => _chooseMap(key)),
+              ]),
+              if (!sharing && audience != 'nobody') ...[
+                const SizedBox(height: 12),
+                GradientButton(label: tr('Activar mapa'), height: 40, expand: false, loading: _saving, onPressed: () => _chooseMap(audience)),
+              ],
+            ]),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_settings == null) {
@@ -173,6 +241,7 @@ class _ChatSettingsSectionState extends State<ChatSettingsSection> {
           trailing: TxSwitch(value: _on('block_spam'), onChanged: _saving ? null : (v) => _save({'block_spam': v})),
         ),
       ]),
+      if (_settings!.containsKey('map_audience')) _mapSettings(),
       SettingsGroup(
         title: tr('Respuestas automáticas'),
         footer: tr('TREVIX las envía por ti y se identifican como respuesta automática. Se guardan sin cifrar, también en los chats cifrados.'),

@@ -13,6 +13,7 @@ import 'accounts.dart';
 import 'api.dart';
 import 'background.dart';
 import 'chat_cache.dart';
+import 'chat_presence.dart';
 import 'chat_translation.dart';
 import 'device.dart';
 import 'inbox_cache.dart';
@@ -335,6 +336,8 @@ class AppState extends ChangeNotifier {
   Future<void> _leaveAccount() async {
     _poll?.cancel();
     _poll = null;
+    _presence?.cancel();
+    _presence = null;
     e2ee.forget();
     privateChats.lock();
     await recentSearches.clear();
@@ -626,10 +629,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Con la app abierta, cada consulta de contadores también te mantiene «en línea» (el servidor lo anota a los 20 s
-  /// y te muestra desconectado a los 75 s sin actividad).
+  Timer? _presence;
+  Future<void> _presenceQueue = Future.value();
+
+  /// Las señales de presencia salen en orden para que una salida no pise la vuelta a la app.
+  void _sendPresence(String state) {
+    if (me == null || !(me?.setting('show_activity') ?? true)) return;
+    if (state == 'online') {
+      final life = WidgetsBinding.instance.lifecycleState;
+      if (life == AppLifecycleState.paused || life == AppLifecycleState.hidden || life == AppLifecycleState.detached) return;
+    }
+    final token = api.token;
+    _presenceQueue = _presenceQueue.then((_) async {
+      if (api.token != token || me == null) return;
+      if (state == 'online' && _presence == null) return;
+      await api.post('me/presence', {'state': state}).timeout(const Duration(seconds: 10));
+    }).catchError((_) {});
+  }
+
+  /// Con la app abierta se envía una señal de presencia cada 15 s; el servidor te muestra desconectado a los 40 s.
   void _startPolling() {
     _poll?.cancel();
+    _presence?.cancel();
+    _presence = Timer.periodic(ChatPresence.heartbeat, (_) => _sendPresence('online'));
+    _sendPresence('online');
     LiveKitIncoming.instance.bind(this);
     FcmPush.userId = me?.id;
     if (me != null) {
@@ -653,7 +676,7 @@ class AppState extends ChangeNotifier {
         if (maintenance || tick % (push ? 36 : 24) == 0) await refreshConfig();
         if (maintenance) return;
         if (tick % 6 == 0) await verifySession();
-        // Con push activo los avisos llegan solos: contadores cada 15 s, suficiente para seguir «en línea».
+        // Con push activo los avisos llegan solos: contadores cada 15 s.
         if (me != null && (!push || tick % 3 == 0)) await refreshCounts();
       } finally {
         busy = false;
@@ -665,7 +688,9 @@ class AppState extends ChangeNotifier {
   void pausePolling() {
     _poll?.cancel();
     _poll = null;
-    if (me != null) api.post('me/presence', {'state': 'away'}).then((_) {}, onError: (_) {});
+    _presence?.cancel();
+    _presence = null;
+    _sendPresence('away');
   }
 
   void resumePolling() {
@@ -673,15 +698,14 @@ class AppState extends ChangeNotifier {
     verifySession().then((_) {
       if (me != null) refreshCounts();
     });
-    if (me?.setting('show_activity') ?? true) {
-      api.post('me/presence', {'state': 'online'}).then((_) {}, onError: (_) {});
-    }
     _startPolling();
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _presence?.cancel();
+    _presence = null;
     super.dispose();
   }
 }

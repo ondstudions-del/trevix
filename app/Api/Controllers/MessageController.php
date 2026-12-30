@@ -458,6 +458,23 @@ final class MessageController extends ApiController
         Reply::ok(['unread' => Conversation::unreadCount($uid)]);
     }
 
+    /** PUT /me/location {lat, lng, accuracy?} — última ubicación para el mapa de los chats. */
+    public function saveLocation(): never
+    {
+        $saved = \Trevix\Services\UserLocationService::record($this->uid(), Input::raw('lat'), Input::raw('lng'), Input::raw('accuracy'));
+        Reply::ok(['saved' => $saved]);
+    }
+
+    /** GET /conversations/{id}/location — null si la otra persona no comparte su mapa con quien mira. */
+    public function location(string $id): never
+    {
+        $location = \Trevix\Services\UserLocationService::forConversation($this->conversation((int) $id), $this->uid());
+        if ($location !== null) {
+            $location['updated_at'] = Present::date($location['updated_at']);
+        }
+        Reply::ok(['location' => $location]);
+    }
+
     /** GET|PATCH /me/chat-settings {block_spam?, welcome_enabled?, welcome_text?, away_enabled?, away_text?} */
     public function chatSettings(): never
     {
@@ -465,12 +482,12 @@ final class MessageController extends ApiController
             Reply::ok(ChatSettings::of($this->uid()) + ['text_max' => ChatSettings::TEXT_MAX]);
         }
         $changes = [];
-        foreach (['block_spam', 'welcome_enabled', 'away_enabled'] as $key) {
+        foreach (['block_spam', 'welcome_enabled', 'away_enabled', 'map_consent'] as $key) {
             if (Input::has($key)) {
                 $changes[$key] = Input::bool($key) ?? false;
             }
         }
-        foreach (['welcome_text', 'away_text'] as $key) {
+        foreach (['welcome_text', 'away_text', 'map_audience'] as $key) {
             if (Input::has($key)) {
                 $changes[$key] = Input::str($key);
             }

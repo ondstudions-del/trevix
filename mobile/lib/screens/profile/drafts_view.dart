@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/drafts.dart';
+import '../../core/events.dart';
 import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
@@ -14,6 +15,7 @@ import '../../models/models.dart';
 import '../../widgets/common.dart';
 import '../../widgets/story_layers.dart' show filtered;
 import '../post/composer_screen.dart';
+import '../post/scheduled_posts.dart';
 import '../stories/story_create_screen.dart';
 
 import '../../widgets/emoji_text.dart';
@@ -28,17 +30,22 @@ class DraftsSliver extends StatefulWidget {
 
 class _DraftsSliverState extends State<DraftsSliver> {
   List<Draft>? _items;
+  int _scheduled = 0;
 
   @override
   void initState() {
     super.initState();
     drafts.addListener(_load);
+    storiesChanged.addListener(_refreshScheduled);
     _load();
   }
+
+  void _refreshScheduled() => scheduledPostsChanged.value++;
 
   @override
   void dispose() {
     drafts.removeListener(_load);
+    storiesChanged.removeListener(_refreshScheduled);
     super.dispose();
   }
 
@@ -70,9 +77,19 @@ class _DraftsSliverState extends State<DraftsSliver> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SliverMainAxisGroup(slivers: [
+        SliverToBoxAdapter(
+          child: ScheduledPostsSection(onCount: (n) {
+            if (mounted && n != _scheduled) setState(() => _scheduled = n);
+          }),
+        ),
+        _drafts(),
+      ]);
+
+  Widget _drafts() {
     final items = _items;
     if (items == null) return const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(40), child: Loading()));
+    if (items.isEmpty && _scheduled > 0) return const SliverToBoxAdapter(child: SizedBox(height: 20));
     if (items.isEmpty) {
       return SliverToBoxAdapter(
         child: EmptyState(

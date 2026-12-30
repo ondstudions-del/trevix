@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS users (
     suspension_reason VARCHAR(255)    NULL,
     email_verified_at DATETIME        NULL,
     last_seen_at      DATETIME        NULL,
+    presence_away     TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Salió de la app: last_seen_at conserva la hora real',
     followers_count   INT UNSIGNED    NOT NULL DEFAULT 0,
     following_count   INT UNSIGNED    NOT NULL DEFAULT 0,
     posts_count       INT UNSIGNED    NOT NULL DEFAULT 0,
@@ -437,7 +438,9 @@ CREATE TABLE IF NOT EXISTS posts (
     is_adult        TINYINT(1)      NOT NULL DEFAULT 0 COMMENT 'Contenido para adultos (+18): oculto a menores',
     adult_source    ENUM('author', 'ai', 'moderator') NULL COMMENT 'Quién lo marcó como +18',
     ai_checked_at   DATETIME        NULL COMMENT 'Cuándo la IA revisó la publicación (temas y +18)',
-    status          ENUM('published', 'hidden', 'removed') NOT NULL DEFAULT 'published',
+    status          ENUM('published', 'hidden', 'removed', 'scheduled') NOT NULL DEFAULT 'published',
+    scheduled_at    DATETIME        NULL COMMENT 'Publicaciones programadas: cuándo se publican',
+    schedule_meta   JSON            NULL COMMENT 'Datos que se aplican al publicar una programada',
     is_edited       TINYINT(1)      NOT NULL DEFAULT 0,
     edited_at       DATETIME        NULL,
     likes_count     INT UNSIGNED    NOT NULL DEFAULT 0,
@@ -454,6 +457,7 @@ CREATE TABLE IF NOT EXISTS posts (
     KEY idx_posts_user_created (user_id, created_at),
     KEY idx_posts_community_created (community_id, created_at),
     KEY idx_posts_status_created (status, created_at),
+    KEY idx_posts_scheduled (status, scheduled_at),
     KEY idx_posts_format_created (format, created_at),
     KEY idx_posts_shared (shared_post_id),
     KEY idx_posts_trending (status, likes_count, created_at),
@@ -688,6 +692,18 @@ CREATE TABLE IF NOT EXISTS conversation_participants (
     CONSTRAINT fk_participants_conversation FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE,
     CONSTRAINT fk_participants_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT fk_participants_last_read FOREIGN KEY (last_read_message_id) REFERENCES messages (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Última ubicación compartida en el mapa de los chats.
+CREATE TABLE IF NOT EXISTS user_locations (
+    user_id     BIGINT UNSIGNED NOT NULL,
+    lat         DECIMAL(9,6)    NOT NULL,
+    lng         DECIMAL(9,6)    NOT NULL,
+    accuracy    INT UNSIGNED    NULL COMMENT 'Metros',
+    place       VARCHAR(120)    NULL,
+    updated_at  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    CONSTRAINT fk_user_locations_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- PIN de los chats privados (hash). Al cambiarlo dejan de valer los desbloqueos anteriores.
