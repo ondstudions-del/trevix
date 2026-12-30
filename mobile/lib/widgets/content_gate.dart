@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../models/models.dart';
 import 'common.dart';
 
 /// Banner encima del medio: exclusivas (Suscríbete) o contenido +18 / explícito (Mirar).
@@ -20,6 +21,9 @@ class ContentGate extends StatelessWidget {
     this.onSubscribe,
     this.onRevealAdult,
     this.minHeight = 220,
+    this.creator,
+    this.price,
+    this.days,
   });
 
   final Widget child;
@@ -30,21 +34,32 @@ class ContentGate extends StatelessWidget {
   final VoidCallback? onSubscribe;
   final VoidCallback? onRevealAdult;
   final double minHeight;
+  final User? creator;
+  final Money? price;
+  final int? days;
 
   bool get _active => exclusive || adult;
 
   @override
   Widget build(BuildContext context) {
     if (!_active) return child;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(minHeight <= 0 ? 0 : 18),
+    final radius = minHeight <= 0 ? 0.0 : 18.0;
+    return DecoratedBox(
+      decoration: exclusive
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: Tx.alpha(Tx.brandColors.core, .55), width: 1.2),
+            )
+          : const BoxDecoration(),
+      child: ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: minHeight <= 0 ? 0 : minHeight),
         child: Stack(alignment: Alignment.center, fit: StackFit.passthrough, children: [
           ImageFiltered(
             imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
             child: ColorFiltered(
-              colorFilter: ColorFilter.mode(Colors.black.withAlpha(exclusive ? 90 : 70), BlendMode.darken),
+              colorFilter: ColorFilter.mode(Colors.black.withAlpha(exclusive ? 70 : 70), BlendMode.darken),
               child: child,
             ),
           ),
@@ -54,11 +69,17 @@ class ContentGate extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withAlpha(40),
-                    Colors.black.withAlpha(110),
-                    Colors.black.withAlpha(150),
-                  ],
+                  colors: exclusive
+                      ? [
+                          Tx.alpha(Tx.brandColors.core, .28),
+                          Colors.black.withAlpha(120),
+                          Colors.black.withAlpha(168),
+                        ]
+                      : [
+                          Colors.black.withAlpha(40),
+                          Colors.black.withAlpha(110),
+                          Colors.black.withAlpha(150),
+                        ],
                 ),
               ),
             ),
@@ -66,11 +87,14 @@ class ContentGate extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(
-                exclusive ? CupertinoIcons.lock_fill : CupertinoIcons.exclamationmark_triangle_fill,
-                color: Colors.white,
-                size: exclusive ? 52 : 48,
-              ),
+              if (exclusive && creator != null)
+                Avatar(user: creator!, size: 56, ring: true)
+              else
+                Icon(
+                  exclusive ? CupertinoIcons.star_circle_fill : CupertinoIcons.exclamationmark_triangle_fill,
+                  color: Colors.white,
+                  size: exclusive ? 42 : 48,
+                ),
               const SizedBox(height: 14),
               Text(
                 exclusive
@@ -82,7 +106,9 @@ class ContentGate extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 exclusive
-                    ? tr('Suscríbete para desbloquear este contenido')
+                    ? (price != null && days != null
+                        ? tr('Suscríbete por {price} · {n} días', {'price': price!.formatted, 'n': '$days'})
+                        : tr('Suscríbete para desbloquear este contenido'))
                     : (explicit
                         ? tr('Este contenido puede ser explícito. Solo se te pedirá una vez.')
                         : tr('Contenido +18. Solo se te pedirá una vez. ¿Quieres seguir viendo?')),
@@ -91,12 +117,7 @@ class ContentGate extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               if (exclusive)
-                _GateButton(
-                  label: tr('Suscríbete'),
-                  icon: CupertinoIcons.star_circle_fill,
-                  gradient: true,
-                  onPressed: onSubscribe,
-                )
+                GradientButton(label: tr('Suscríbete'), onPressed: onSubscribe, height: 46)
               else
                 _GateButton(
                   label: tr('Mirar'),
@@ -108,6 +129,7 @@ class ContentGate extends StatelessWidget {
           ),
         ]),
       ),
+    ),
     );
   }
 }

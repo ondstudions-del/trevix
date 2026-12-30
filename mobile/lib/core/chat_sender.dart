@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 
 import '../models/models.dart';
+import '../widgets/logo.dart';
 import 'api.dart';
 import 'chat_media.dart';
 import 'e2ee.dart';
@@ -91,7 +92,10 @@ class ChatSender {
     if (id == null && to != null && e2ee.ready) {
       final c = Conversation.fromJson((await api.post('conversations', {'to': to})).map);
       id = c.id;
-      encrypted = c.e2ee;
+      encrypted = c.e2ee && !c.ixChat;
+    }
+    if (id != null && !encrypted && to != null && isIxAccount(to)) {
+      return _plain(id, to, out, onProgress: onProgress);
     }
     if (id != null && await e2ee.shouldEncrypt(id, chatEncrypted: encrypted)) {
       return _encrypted(id, myId, out, onProgress: onProgress);

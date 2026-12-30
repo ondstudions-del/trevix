@@ -957,7 +957,7 @@ class ConversationTile extends StatelessWidget {
     );
     final showReceipt = receipt != OutgoingReceipt.none && match == null && !c.typing;
     final canSeePresence = context.select<AppState, bool>((s) => s.me?.setting('show_activity') ?? true);
-    final isIx = !c.isGroup && isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername);
+    final isIx = !c.isGroup && (c.ixChat || isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername));
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 12, vertical: Appearance.instance.liquidGlass ? 4 : 2),
       child: ChatGlass(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -646,6 +647,28 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ]),
         ),
       _header(),
+      if (p.visibility == 'subscribers' && p.community == null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(60, 8, 16, 0),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: Tx.brandSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Tx.alpha(Tx.brandColors.core, .28)),
+            ),
+            child: Row(children: [
+              Icon(CupertinoIcons.star_circle_fill, size: 14, color: Tx.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  p.locked ? tr('Exclusiva para suscriptores') : tr('Contenido exclusivo'),
+                  style: Tx.body(12.5, weight: FontWeight.w700, color: Tx.accent),
+                ),
+              ),
+            ]),
+          ),
+        ),
       if (p.listing != null) _listingBanner(p.listing!),
       if (_needsAdultGate && p.media.isEmpty)
         Padding(
@@ -726,14 +749,33 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
           ),
         )
       else if ((YouTubeCard.extractId(body) != null ? YouTubeCard.stripUrl(body) : body).isNotEmpty && !_lyricsFromBody)
-        _textBody(body),
+        _needsAdultGate
+            ? ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: IgnorePointer(child: _textBody(body)),
+              )
+            : _textBody(body),
       if (p.gif != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
-          child: GifView(
-            gif: p.gif!,
-            maxWidth: p.gif!.isSticker ? 148 : 280,
-            maxHeight: p.gif!.isSticker ? 148 : 280,
+          child: ContentGate(
+            exclusive: p.locked,
+            adult: _needsAdultGate,
+            explicit: p.adultLabel == 'explicit',
+            creator: p.locked ? p.user : null,
+            price: p.subscribePrice,
+            days: p.subscribeDays,
+            minHeight: p.gif!.isSticker ? 148 : 180,
+            onSubscribe: p.locked ? _subscribeExclusive : null,
+            onRevealAdult: () async {
+              setState(() => _adultRevealed = true);
+              await AdultConsent.instance.accept(p.user.id);
+            },
+            child: GifView(
+              gif: p.gif!,
+              maxWidth: p.gif!.isSticker ? 148 : 280,
+              maxHeight: p.gif!.isSticker ? 148 : 280,
+            ),
           ),
         ),
       if (YouTubeCard.extractId(body) case final ytId?)
@@ -746,8 +788,6 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
       if (_autoSong != null && p.media.isNotEmpty) PostMusicChip(song: _autoSong!, soundKey: _soundKey),
       if (_autoSong != null && p.media.isEmpty)
         PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _lyrics),
-      if (_autoSong != null && p.media.isNotEmpty && _autoSong!.lyrics.trim().isNotEmpty)
-        PostMusicDeck(song: _autoSong!, soundKey: _soundKey, lyrics: _autoSong!.lyrics),
       if (p.media.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(60, 10, 16, 0),
@@ -756,6 +796,9 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
               exclusive: p.locked,
               adult: _needsAdultGate,
               explicit: p.adultLabel == 'explicit',
+              creator: p.locked ? p.user : null,
+              price: p.subscribePrice,
+              days: p.subscribeDays,
               onSubscribe: p.locked ? _subscribeExclusive : null,
               onRevealAdult: () async {
                 setState(() => _adultRevealed = true);
@@ -1201,10 +1244,21 @@ class _BigHeart extends StatelessWidget {
   }
 }
 
-class _SharedEmbed extends StatelessWidget {
+class _SharedEmbed extends StatefulWidget {
   const _SharedEmbed({required this.post});
 
   final Post post;
+
+  @override
+  State<_SharedEmbed> createState() => _SharedEmbedState();
+}
+
+class _SharedEmbedState extends State<_SharedEmbed> {
+  bool _adultRevealed = false;
+
+  Post get post => widget.post;
+  bool get _adultOk => _adultRevealed || AdultConsent.instance.accepted(post.user.id);
+  bool get _needsAdultGate => post.adultGate && !_adultOk && !post.locked;
 
   @override
   Widget build(BuildContext context) {
@@ -1251,16 +1305,35 @@ class _SharedEmbed extends StatelessWidget {
           ]),
           if (post.body.trim().isNotEmpty) ...[
             const SizedBox(height: 8),
-            ExpandableRichBody(post.body.trim(), collapsedLines: 6, style: Tx.body(14.5, height: 1.4)),
+            _needsAdultGate
+                ? ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: IgnorePointer(child: ExpandableRichBody(post.body.trim(), collapsedLines: 6, style: Tx.body(14.5, height: 1.4))),
+                  )
+                : ExpandableRichBody(post.body.trim(), collapsedLines: 6, style: Tx.body(14.5, height: 1.4)),
           ],
           if (post.media.isNotEmpty) ...[
             const SizedBox(height: 10),
-            MediaGallery(
-              media: post.media,
-              radius: 14,
-              maxHeight: MediaGallery.sharedMaxHeight,
-              onVideoTap: () => openReels(context, start: post),
-              onImageTap: (i) => pushFade(context, PostMediaViewer(post: post, initial: i)),
+            ContentGate(
+              exclusive: post.locked,
+              adult: _needsAdultGate,
+              explicit: post.adultLabel == 'explicit',
+              creator: post.locked ? post.user : null,
+              price: post.subscribePrice,
+              days: post.subscribeDays,
+              onSubscribe: post.locked ? () => openProfile(context, post.user.username) : null,
+              onRevealAdult: () async {
+                setState(() => _adultRevealed = true);
+                await AdultConsent.instance.accept(post.user.id);
+              },
+              child: MediaGallery(
+                media: post.media,
+                radius: 14,
+                maxHeight: MediaGallery.sharedMaxHeight,
+                autoplay: !post.locked && !_needsAdultGate,
+                onVideoTap: (post.locked || _needsAdultGate) ? null : () => openReels(context, start: post),
+                onImageTap: (post.locked || _needsAdultGate) ? null : (i) => pushFade(context, PostMediaViewer(post: post, initial: i)),
+              ),
             ),
           ],
           if (post.song != null && !post.hasVideo) ...[

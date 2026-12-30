@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/api.dart';
@@ -12,6 +13,7 @@ import '../../core/format.dart';
 import '../../core/i18n.dart';
 import '../../core/nav.dart';
 import '../../core/routes.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../models/pet_streak.dart';
@@ -19,6 +21,7 @@ import '../../widgets/chat_glass.dart';
 import '../../widgets/chat_wallpaper.dart';
 import '../../widgets/liquid_glass.dart';
 import '../../widgets/common.dart';
+import '../../widgets/logo.dart';
 import '../../widgets/report_sheet.dart';
 import '../../widgets/settings_tiles.dart';
 import 'chat_location_map.dart';
@@ -458,7 +461,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18),
                 child: LiquidGlassGroup(child: Row(children: [
-                  if (!c.isGroup && c.available) _quick(CupertinoIcons.person_fill, tr('Perfil'), () => openProfile(context, c.user.username)),
+                  if (!c.isGroup && c.available) _quick(CupertinoIcons.person_fill, tr('Perfil'), () => openProfile(context, (c.ixChat || isIxAccount(c.user.username, supportUsername: context.read<AppState>().supportUsername)) ? context.read<AppState>().supportUsername : c.user.username)),
                   if (c.isGroup && c.allows('add_members')) _quick(CupertinoIcons.person_add_solid, tr('Añadir'), _addMembers),
                   _quick(c.muted ? CupertinoIcons.bell_fill : CupertinoIcons.bell_slash_fill, c.muted ? tr('Reactivar') : tr('Silenciar'), _toggleMute),
                   _quick(CupertinoIcons.search, tr('Buscar'), () => Navigator.of(context).pop(const ChatInfoResult(search: true))),

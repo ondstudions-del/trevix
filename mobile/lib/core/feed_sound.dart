@@ -6,18 +6,14 @@ import 'audio.dart';
 
 /// Música de las fotos y textos con canción en el feed: suena sola, en bucle, la de la última publicación que quedó a
 /// la vista, y se calla al salir de la pantalla, al abrir otra pantalla o al pasar la app a segundo plano.
-/// El botón de sonido la silencia en todas las publicaciones (se guarda en el teléfono).
+/// Arranca en silencio (el fragmento sigue sonando a volumen 0 para que el disco gire). El botón de sonido quita o
+/// vuelve a poner el silencio en todas las publicaciones (se guarda en el teléfono).
 class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
   FeedSound._() {
     WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance().then((prefs) {
-      _muted = prefs.getBool(_prefKey) ?? false;
+      _muted = prefs.getBool(_prefKey) ?? true;
       _prefsReady = true;
-      if (_muted) {
-        for (final key in List<String>.from(_visible)) {
-          songPlayer.stop(key);
-        }
-      }
       notifyListeners();
       _sync();
     }).catchError((_) {
@@ -27,9 +23,9 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   static final FeedSound instance = FeedSound._();
-  static const _prefKey = 'feed_sound_muted';
+  static const _prefKey = 'feed_sound_muted_v2';
 
-  bool _muted = false;
+  bool _muted = true;
   bool _prefsReady = false;
   bool _foreground = true;
 
@@ -39,12 +35,15 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get muted => _muted;
 
+  double get _volume => _muted ? 0 : 1;
+
   void show(String key, Song song) {
     if (!song.available || song.audioUrl.isEmpty) return;
     songPlayer.prefetch(song);
     _songs[key] = song;
     if (_visible.isNotEmpty && _visible.last == key) {
-      if (_muted || !_prefsReady) songPlayer.stop(key);
+      if (!_prefsReady) return;
+      _sync();
       return;
     }
     _visible
@@ -63,23 +62,22 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> toggleMute() async {
     _muted = !_muted;
     notifyListeners();
-    if (_muted) {
-      for (final key in _visible) {
-        songPlayer.stop(key);
-      }
+    if (_visible.isEmpty) {
+      await _persist();
+      return;
+    }
+    if (songPlayer.currentKey == _visible.last && songPlayer.playing) {
+      await songPlayer.setVolume(_volume);
     } else {
       _sync();
     }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_prefKey, _muted);
-    } catch (_) {}
+    await _persist();
   }
 
   /// Control de una publicación concreta: la hace sonar o silencia la música del feed.
   Future<void> toggleFor(String key, Song song) async {
-    if (songPlayer.isPlaying(key)) {
-      if (!_muted) await toggleMute();
+    if (songPlayer.isPlaying(key) && !_muted) {
+      await toggleMute();
       return;
     }
     if (!song.available || song.audioUrl.isEmpty) return;
@@ -95,11 +93,22 @@ class FeedSound extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _sync() {
-    if (!_prefsReady || _muted || !_foreground || _visible.isEmpty) return;
+    if (!_prefsReady || !_foreground || _visible.isEmpty) return;
     final key = _visible.last;
     final song = _songs[key];
-    if (song == null || songPlayer.currentKey == key) return;
-    songPlayer.play(key, song, clip: true, loop: true);
+    if (song == null) return;
+    if (songPlayer.currentKey == key && songPlayer.playing) {
+      songPlayer.setVolume(_volume);
+      return;
+    }
+    songPlayer.play(key, song, clip: true, loop: true, volume: _volume);
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefKey, _muted);
+    } catch (_) {}
   }
 
   @override

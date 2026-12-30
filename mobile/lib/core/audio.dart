@@ -226,7 +226,7 @@ class SongPlayer extends ChangeNotifier {
     await play(key, song, clip: clip);
   }
 
-  Future<void> play(String key, Song song, {bool clip = false, bool loop = false}) async {
+  Future<void> play(String key, Song song, {bool clip = false, bool loop = false, double volume = 1}) async {
     if (!song.available || song.audioUrl.isEmpty) return;
     await _configure();
     error = null;
@@ -239,7 +239,7 @@ class SongPlayer extends ChangeNotifier {
         await _load(song, clip);
         if (currentKey != key) return;
         await _player.setLoopMode(loop ? LoopMode.one : LoopMode.off);
-        await _player.setVolume(1);
+        await _player.setVolume(volume.clamp(0, 1));
         if (currentKey == key) unawaited(_player.play());
       } catch (_) {
         if (currentKey == key) {

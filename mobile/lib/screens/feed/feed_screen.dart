@@ -122,9 +122,9 @@ class _FeedScreenState extends State<FeedScreen> with WidgetsBindingObserver {
     if (_prefetchedPosts.length > 500) _prefetchedPosts.clear();
     for (var i = from; i < end; i++) {
       final post = items[i];
-      if (!_prefetchedPosts.add(post.id) || post.locked || post.spoiler || post.adultGate) continue;
+      if (!_prefetchedPosts.add(post.id) || post.locked || post.spoiler || post.adultGate || post.isAdult) continue;
       final source = post.media.isNotEmpty ? post : post.shared;
-      if (source != null && !source.locked && !source.adultGate) {
+      if (source != null && !source.locked && !source.adultGate && !source.isAdult) {
         for (final m in source.media.take(saver ? 1 : 2)) {
           MediaGallery.prefetch(context, m);
         }

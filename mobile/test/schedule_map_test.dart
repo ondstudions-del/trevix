@@ -230,12 +230,10 @@ void main() {
       )));
       await settle(tester, 2);
       expect(find.text('Noche de verano'), findsOneWidget);
-      expect(find.text('Pop'), findsOneWidget);
-      expect(find.text('3:05'), findsOneWidget);
-      expect(find.text('Cinco'), findsNothing);
-      await tester.tap(find.text('Ver más'));
-      await settle(tester, 2);
+      expect(find.text('Uno'), findsOneWidget);
       expect(find.text('Cinco'), findsOneWidget);
+      expect(find.text('Pop'), findsNothing);
+      expect(find.textContaining('Escuchar'), findsOneWidget);
       await clear(tester);
     });
   }

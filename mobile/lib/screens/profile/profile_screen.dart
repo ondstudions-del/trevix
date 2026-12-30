@@ -902,11 +902,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (u.website != null)
                 GestureDetector(
                   onTap: () => openUrl(context, u.website!),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(CupertinoIcons.link, size: 14, color: Tx.accent),
-                    const SizedBox(width: 4),
-                    Text(u.website!.replaceFirst(RegExp(r'^https?://(www\.)?'), ''), style: Tx.body(13.5, color: Tx.accent)),
-                  ]),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width - 72),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(CupertinoIcons.link, size: 14, color: Tx.accent),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          prettyUrl(u.website!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Tx.body(13.5, color: Tx.accent),
+                        ),
+                      ),
+                    ]),
+                  ),
                 ),
               if (u.country != null)
                 _Meta(icon: CupertinoIcons.location, text: '${countryFlag(u.country!)} ${context.read<AppState>().countryName(u.country!)}'.trim()),

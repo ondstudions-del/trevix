@@ -91,7 +91,7 @@ class AppState extends ChangeNotifier {
   /// Funciones que el servidor tiene activas (gifs, voice_notes).
   bool feature(String key) => asBool(asMap(config['features'])[key]);
 
-  String get supportUsername => asStr(asMap(config['support'])['username'], 'soport');
+  String get supportUsername => asStr(asMap(config['support'])['username'], 'ix1');
 
   String get supportName => asStr(asMap(config['support'])['name'], 'IX');
 

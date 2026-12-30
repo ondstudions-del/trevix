@@ -105,7 +105,7 @@ class ChatAvatar extends StatelessWidget {
     final c = conversation;
     if (!c.isGroup) {
       final supportUser = context.read<AppState>().supportUsername;
-      if (isIxAccount(c.user.username, supportUsername: supportUser)) {
+      if (c.ixChat || isIxAccount(c.user.username, supportUsername: supportUser)) {
         return Stack(clipBehavior: Clip.none, children: [
           IxLogo(size: size, circular: true, glow: size >= 46),
           Positioned(

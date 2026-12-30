@@ -119,7 +119,7 @@ Future<void> showProfileAbout(BuildContext context, User user, ProfileDetails d)
             const SizedBox(height: 4),
             Text(tr('Enlaces'), style: Tx.body(13.5, weight: FontWeight.w600, color: Tx.muted)),
             for (final l in d.links)
-              _AboutRow(icon: CupertinoIcons.link, label: l.title, value: l.url.replaceFirst(RegExp(r'^https?://(www\.)?'), ''), onTap: () => openUrl(ctx, l.url)),
+              _AboutRow(icon: CupertinoIcons.link, label: l.title, value: prettyUrl(l.url), onTap: () => openUrl(ctx, l.url)),
           ],
           if (d.contacts.isNotEmpty) ...[
             const SizedBox(height: 8),

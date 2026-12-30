@@ -1,6 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'dart:ui';
+
+import '../core/adult_consent.dart';
 import '../core/api.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
@@ -155,12 +158,21 @@ class _CommunityRecoCard extends StatelessWidget {
                       child: SizedBox(
                         width: 72,
                         height: 72,
-                        child: media.isVideo
-                            ? Stack(fit: StackFit.expand, children: [
-                                NetImage(media.posterUrl ?? media.url, fit: BoxFit.cover),
-                                const Center(child: Icon(CupertinoIcons.play_fill, color: Colors.white, size: 22)),
-                              ])
-                            : NetImage(media.url, fit: BoxFit.cover),
+                        child: Builder(builder: (context) {
+                          final hidden = post.locked ||
+                              (!post.isAuthor && post.adultGate && !AdultConsent.instance.accepted(post.user.id));
+                          final image = media.isVideo
+                              ? Stack(fit: StackFit.expand, children: [
+                                  NetImage(media.posterUrl ?? media.url, fit: BoxFit.cover),
+                                  if (!hidden) const Center(child: Icon(CupertinoIcons.play_fill, color: Colors.white, size: 22)),
+                                ])
+                              : NetImage(media.url, fit: BoxFit.cover);
+                          if (!hidden) return image;
+                          return ImageFiltered(
+                            imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                            child: image,
+                          );
+                        }),
                       ),
                     ),
                   if (media != null) const SizedBox(width: 10),

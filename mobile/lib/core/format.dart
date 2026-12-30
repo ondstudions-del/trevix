@@ -166,6 +166,24 @@ String clock(num seconds) {
 /// «1 seguidor», «12 seguidores»: [one] y [many] se escriben en español y se traducen con [tr].
 String plural(int n, String one, String many) => '${compact(n)} ${tr(n == 1 ? one : many)}';
 
+/// Enlace de perfil: dominio y ruta, sin https, www ni parámetros de seguimiento.
+String prettyUrl(String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) return value;
+  final uri = Uri.tryParse(value.contains('://') ? value : 'https://$value');
+  final host = (uri?.host ?? '').replaceFirst(RegExp(r'^www\.', caseSensitive: false), '');
+  if (uri == null || host.isEmpty) {
+    return value.replaceFirst(RegExp(r'^https?://(www\.)?', caseSensitive: false), '');
+  }
+  var path = uri.path;
+  if (path == '/' || path.isEmpty) {
+    path = '';
+  } else if (path.endsWith('/')) {
+    path = path.substring(0, path.length - 1);
+  }
+  return '$host$path';
+}
+
 String fileSize(int bytes) {
   if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
   return '${_decimal((bytes / 1048576).toStringAsFixed(1))} MB';

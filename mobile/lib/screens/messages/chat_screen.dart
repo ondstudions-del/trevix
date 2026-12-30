@@ -193,7 +193,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final sender = m.isMine ? _myId : (m.senderId ?? 0);
     return g.roleOf(sender) != 'member';
   }
-  bool get _isIxChat => !_isGroup && isIxAccount(_user?.username, supportUsername: context.read<AppState>().supportUsername);
+  bool get _isIxChat => !_isGroup && ((_conversation?.ixChat ?? false) || isIxAccount(_user?.username, supportUsername: context.read<AppState>().supportUsername) || isIxAccount(_conversation?.user.username, supportUsername: context.read<AppState>().supportUsername));
   bool get _canWrite => _conversation?.blockedReason == null;
   ChatPalette get _palette => ChatPalette.of(_conversation?.theme);
   int get _myId => context.read<AppState>().me?.user.id ?? 0;

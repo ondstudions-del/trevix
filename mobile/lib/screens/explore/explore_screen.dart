@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
 import '../../widgets/tx_refresh.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/adult_consent.dart';
 import '../../core/api.dart';
 import '../../core/livekit_api.dart';
 import '../../core/format.dart';
@@ -609,21 +611,71 @@ class MediaTile extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  bool get _adultHidden =>
+      !post.isAuthor && post.adultGate && !AdultConsent.instance.accepted(post.user.id) && !post.locked;
+
+  Future<void> _open(BuildContext context) async {
+    if (_adultHidden) {
+      final explicit = post.adultLabel == 'explicit';
+      final ok = await confirm(
+        context,
+        explicit ? tr('Contenido explícito') : tr('Contenido para adulto'),
+        explicit
+            ? tr('Este contenido puede ser explícito. Solo se te pedirá una vez.')
+            : tr('Contenido +18. Solo se te pedirá una vez. ¿Quieres seguir viendo?'),
+        action: tr('Mirar'),
+      );
+      if (!ok) return;
+      await AdultConsent.instance.accept(post.user.id);
+    }
+    if (!context.mounted) return;
+    if (onTap != null) {
+      onTap!();
+      return;
+    }
+    final first = post.media.first;
+    if (first.isVideo) {
+      openReels(context, start: post);
+    } else {
+      openPost(context, post.id, post: post);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final first = post.media.first;
-    return GestureDetector(
-      onTap: onTap ?? () => first.isVideo ? openReels(context, start: post) : openPost(context, post.id, post: post),
+    return ListenableBuilder(
+      listenable: AdultConsent.instance,
+      builder: (context, _) {
+        final hidden = _adultHidden || post.locked;
+        return GestureDetector(
+      onTap: () => _open(context),
       onLongPress: onLongPress,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Stack(fit: StackFit.expand, children: [
           if (first.isVideo) ...[
             const ColoredBox(color: Colors.black),
-            VideoPoster(media: first),
-            const Center(child: Icon(CupertinoIcons.play_fill, color: Colors.white, size: 26, shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)])),
-          ] else
+            hidden
+                ? ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                    child: VideoPoster(media: first),
+                  )
+                : VideoPoster(media: first),
+            if (!hidden) const Center(child: Icon(CupertinoIcons.play_fill, color: Colors.white, size: 26, shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)])),
+          ] else if (hidden)
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: NetImage(first.url),
+            )
+          else
             NetImage(first.url),
+          if (hidden)
+            const ColoredBox(color: Color(0x66000000)),
+          if (hidden)
+            Center(
+              child: Icon(post.locked ? CupertinoIcons.lock_fill : CupertinoIcons.eye_slash_fill, color: Colors.white, size: 22),
+            ),
           if (post.media.length > 1)
             const Positioned(top: 6, right: 6, child: Icon(CupertinoIcons.square_stack_fill, color: Colors.white, size: 16)),
           if (first.isVideo)
@@ -639,6 +691,8 @@ class MediaTile extends StatelessWidget {
             ),
         ]),
       ),
+        );
+      },
     );
   }
 }

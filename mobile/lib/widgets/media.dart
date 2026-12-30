@@ -410,17 +410,17 @@ class _MediaGalleryState extends State<MediaGallery> {
         ? (_real(first) ?? first.aspect).clamp(MediaGallery.minCarousel, MediaGallery.maxCarousel).toDouble()
         : _frame(first);
     Widget item(Media m, int i) => m.isVideo
-        ? (onVideoTap != null
-            ? (widget.autoplay && !DataSaver.instance.active
-                ? FeedAutoVideo(
-                    media: m,
-                    onTap: onVideoTap,
-                    onDoubleTap: widget.onDoubleTap,
-                    fill: carousel,
-                    onAspect: i == 0 && _real(m) == null ? (r) => _remember(m.url, r) : null,
-                  )
-                : ReelThumb(media: m, onTap: onVideoTap, onDoubleTap: widget.onDoubleTap))
-            : InlineVideo(url: m.url, aspect: ratio, fill: carousel))
+        ? (onVideoTap != null && widget.autoplay && !DataSaver.instance.active
+            ? FeedAutoVideo(
+                media: m,
+                onTap: onVideoTap,
+                onDoubleTap: widget.onDoubleTap,
+                fill: carousel,
+                onAspect: i == 0 && _real(m) == null ? (r) => _remember(m.url, r) : null,
+              )
+            : onVideoTap != null || !widget.autoplay
+                ? ReelThumb(media: m, onTap: onVideoTap ?? () {}, onDoubleTap: widget.onDoubleTap)
+                : InlineVideo(url: m.url, aspect: ratio, fill: carousel))
         : GestureDetector(
             onTap: () => _openImage(i),
             onDoubleTap: widget.onDoubleTap,

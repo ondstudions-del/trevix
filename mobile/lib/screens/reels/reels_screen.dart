@@ -435,7 +435,7 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
   @override
   void initState() {
     super.initState();
-    if (widget.near) _load();
+    if (widget.near && !_gated) _load();
     if (widget.active && _video.songSync) songPlayer.prefetch(p.song);
     if (widget.active) _time.start();
   }
@@ -443,7 +443,8 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
   @override
   void didUpdateWidget(covariant _ReelPage old) {
     super.didUpdateWidget(old);
-    if (widget.near && _c == null && !_failed) _load();
+    if (widget.near && !_gated && _c == null && !_failed) _load();
+    if (_gated && _c != null) _release();
     if (!old.active && widget.active && _video.songSync) songPlayer.prefetch(p.song);
     if (!widget.near && _c != null) _release();
     if (old.active && !widget.active) _pausedByUser = false;
@@ -836,7 +837,11 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
     final fit = fill ? BoxFit.cover : BoxFit.contain;
 
     Widget picture;
-    if (ready) {
+    if (_gated) {
+      picture = media.posterUrl != null
+          ? SizedBox.expand(child: filtered(media.filter, NetImage(media.posterUrl, fit: fit)))
+          : const SizedBox.expand();
+    } else if (ready) {
       final size = c.value.size;
       picture = SizedBox.expand(
         child: FittedBox(fit: fit, clipBehavior: Clip.hardEdge, child: SizedBox(width: size.width, height: size.height, child: filtered(media.filter, VideoPlayer(c)))),
@@ -863,6 +868,9 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
           exclusive: p.locked,
           adult: p.adultGate && !_adultOk && !p.locked,
           explicit: p.adultLabel == 'explicit',
+          creator: p.locked ? p.user : null,
+          price: p.subscribePrice,
+          days: p.subscribeDays,
           minHeight: 0,
           onSubscribe: p.locked
               ? () async {
@@ -878,6 +886,7 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
                       p.locked = false;
                       _adultRevealed = true;
                     });
+                    if (_c == null) _load();
                     _applyPlayback();
                   }
                 }
@@ -885,7 +894,10 @@ class _ReelPageState extends State<_ReelPage> with SingleTickerProviderStateMixi
           onRevealAdult: () async {
             setState(() => _adultRevealed = true);
             await AdultConsent.instance.accept(p.user.id);
-            if (mounted) _applyPlayback();
+            if (mounted) {
+              if (_c == null) _load();
+              _applyPlayback();
+            }
           },
           child: picture,
         )

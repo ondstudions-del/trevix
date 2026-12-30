@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../core/twemoji.dart';
 import 'emoji_text.dart';
+import 'logo.dart';
 import 'chat_glass.dart';
 import 'liquid_glass.dart';
 import 'twemoji_emoji.dart';
@@ -267,7 +268,9 @@ class Avatar extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: user.avatarUrl != null
+        child: isIxAccount(user.username)
+            ? IxLogo(size: size, circular: true)
+            : user.avatarUrl != null
             ? NetImage(user.avatarUrl, width: size, height: size)
             : DecoratedBox(
                 decoration: BoxDecoration(gradient: Tx.brand),
@@ -341,6 +344,14 @@ class NameLine extends StatelessWidget {
       if (user.isVerified) ...[
         const SizedBox(width: 4),
         VerifiedBadge(size: size * .95),
+      ],
+      if (isIxAccount(user.username)) ...[
+        const SizedBox(width: 4),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(gradient: Tx.brandSoft, borderRadius: BorderRadius.circular(6)),
+          child: Text(tr('IA oficial'), style: Tx.body(size - 4, weight: FontWeight.w800, color: Tx.accent)),
+        ),
       ],
       if (showUsername) ...[
         const SizedBox(width: 6),

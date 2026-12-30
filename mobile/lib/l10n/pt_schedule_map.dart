@@ -1,5 +1,8 @@
 /// Publicaciones programadas, mapa de ubicación y presencia.
 const Map<String, String> ptScheduleMap = {
+  'Suscríbete por {price} · {n} días': 'Assine por {price} · {n} dias',
+  'Exclusiva para suscriptores': 'Exclusiva para assinantes',
+  'IA oficial': 'IA oficial',
   'Hoy a las {time}': 'Hoje às {time}',
   'Mañana a las {time}': 'Amanhã às {time}',
   '{day} a las {time}': '{day} às {time}',

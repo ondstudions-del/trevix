@@ -73,7 +73,7 @@ void openSong(BuildContext context, int id, {Song? song}) => push(context, SongS
 void openChat(BuildContext context, int conversationId, {User? user}) =>
     push(context, ChatScreen(conversationId: conversationId, user: user));
 
-/// Chat de soporte con IX (@soport).
+/// Chat de soporte con IX (@ix1).
 void openSupportChat(BuildContext context) {
   final state = context.read<AppState>();
   push(

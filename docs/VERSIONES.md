@@ -9,6 +9,15 @@
   - `mobile/lib/core/config.dart`: `AppConfig.version = 'Alpha X.Y'` (se muestra en Ajustes de la app).
 - El Release de iOS en GitHub se llama «TREVIX iOS Alpha X.Y · compilación R».
 
+## UNIVERSE 6.0.33 (compilación de Android 252)
+- Las publicaciones de solo música vuelven a mostrar la portada y el disco. La canción suena sola en silencio y el botón del altavoz quita el silencio.
+- Las publicaciones +18 vuelven a salir desenfocadas hasta que se confirma «Mirar».
+- Las publicaciones exclusivas bloqueadas tienen un diseño más claro, con el creador, el precio y el botón Suscríbete.
+- IX pasa a la cuenta @ix1, como IA oficial. Comenta cuando la mencionan, lee fotos y notas de voz, y habla con naturalidad.
+- El chat y el perfil de IX conservan el diseño anterior y ahora muestran la imagen nueva de IX.
+- El chat con IX vuelve a responder, no pide cifrado, y al abrir el perfil se muestra @ix1. Los enlaces del perfil se ven cortos.
+- @soport queda solo como la marca TREVIX, sin respuestas de IX. La bienvenida a cada cuenta nueva la envía @ix1 de parte de OOODAAA.
+
 ## UNIVERSE 6.0.32 (compilación de Android 251)
 - Publicaciones programadas: se elige fecha y hora y el servidor las publica solas. Se gestionan en «Programadas», dentro de los borradores del perfil.
 - Mapa 3D de la última ubicación en la información del chat, con ajuste para mostrarlo a amigos, seguidores o a nadie.

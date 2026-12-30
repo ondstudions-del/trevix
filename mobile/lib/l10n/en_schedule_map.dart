@@ -1,5 +1,8 @@
 /// Publicaciones programadas, mapa de ubicación y presencia.
 const Map<String, String> enScheduleMap = {
+  'Suscríbete por {price} · {n} días': 'Subscribe for {price} · {n} days',
+  'Exclusiva para suscriptores': 'Exclusive for subscribers',
+  'IA oficial': 'Official AI',
   'Hoy a las {time}': 'Today at {time}',
   'Mañana a las {time}': 'Tomorrow at {time}',
   '{day} a las {time}': '{day} at {time}',

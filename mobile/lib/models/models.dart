@@ -1113,7 +1113,7 @@ class Post {
       isAdult: asBool(j['is_adult']),
       adultLabel: labelRaw == 'explicit' || labelRaw == 'adult' ? labelRaw : (asBool(j['is_adult']) ? 'adult' : null),
       locked: asBool(j['locked']),
-      adultGate: asBool(j['adult_gate']),
+      adultGate: asBool(j['adult_gate']) || (asBool(j['is_adult']) && !asBool(viewer['is_author'])),
       spoiler: asBool(j['spoiler']),
       temporary: asBool(j['temporary']),
       expiresAt: asDate(j['expires_at']),
@@ -1575,6 +1575,7 @@ class Conversation {
     this.type = 'direct',
     this.theme = 'trevix',
     this.e2ee = false,
+    this.ixChat = false,
     this.keyEpoch = 0,
     this.group,
     this.readStates = const [],
@@ -1599,6 +1600,7 @@ class Conversation {
         type: type,
         theme: asStrOrNull(j['theme']) ?? 'trevix',
         e2ee: asBool(j['e2ee']),
+        ixChat: asBool(j['ix_chat']),
         keyEpoch: asInt(j['key_epoch']),
         group: j['group'] is Map ? GroupInfo.fromJson(asMap(j['group'])) : null,
         readStates: asList(j['read_states'], ReadState.fromJson),
@@ -1692,6 +1694,9 @@ class Conversation {
 
   /// Cifrado de extremo a extremo activo y época vigente de la clave.
   bool e2ee;
+
+  /// Chat con IX (@ix1). @soport es la marca TREVIX y no es un chat de IX.
+  final bool ixChat;
   int keyEpoch;
   GroupInfo? group;
 
